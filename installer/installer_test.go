@@ -293,6 +293,41 @@ func TestUninstallNeedsConfirmationAndKeepsIdentity(t *testing.T) {
 	}
 }
 
+// Found on the test VPS: StateDirectory=mimas-node made systemd chown the whole
+// /var/lib/mimas-node — including the net/ copy of this script that root runs
+// from the boot unit and the rollback timer — to the agent user, and the
+// installer chowned /etc/mimas-node (with root's firewall.nft) to the agent.
+// The agent may own only its own state and its identity.
+func TestAgentOwnsOnlyItsOwnDirectories(t *testing.T) {
+	r, root := newRelease(t), t.TempDir()
+	mustOK(t, install(t, r, root, r.publish(t, "0.1.0"), "--token", "tok-AAAA"))
+	b, _ := os.ReadFile(filepath.Join(root, "etc/systemd/system/mimas-node.service"))
+	unit := string(b)
+	for _, bad := range []string{"StateDirectory=mimas-node\n", "ConfigurationDirectory="} {
+		if strings.Contains(unit, bad) {
+			t.Errorf("unit hands an installer directory to the agent: %q", strings.TrimSpace(bad))
+		}
+	}
+	for _, want := range []string{"StateDirectory=mimas-node/agent\n", "ReadWritePaths=-/etc/mimas-node/identity\n"} {
+		if !strings.Contains(unit, want) {
+			t.Errorf("unit lacks %q", strings.TrimSpace(want))
+		}
+	}
+	// start limits belong to [Unit]; in [Service] systemd ignores them
+	unitSec, _, _ := strings.Cut(unit, "[Service]")
+	if !strings.Contains(unitSec, "StartLimitIntervalSec=") || !strings.Contains(unitSec, "StartLimitBurst=") {
+		t.Errorf("StartLimit* not in [Unit]:\n%s", unit)
+	}
+	st, _ := os.Stat(filepath.Join(root, "etc/mimas-node"))
+	if st.Mode().Perm() != 0o755 {
+		t.Errorf("/etc/mimas-node mode %v, want 0755 (root-owned; the agent only needs to traverse it)", st.Mode().Perm())
+	}
+	id, err := os.Stat(filepath.Join(root, "etc/mimas-node/identity"))
+	if err != nil || id.Mode().Perm() != 0o700 {
+		t.Errorf("identity directory for the agent: %v %v", err, id)
+	}
+}
+
 // A re-run that changes nothing must not restart the running agent (it would
 // drop active connections); an upgrade or rollback must.
 func TestRestartOnlyWhenSomethingChanged(t *testing.T) {

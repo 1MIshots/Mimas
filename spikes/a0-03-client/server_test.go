@@ -140,6 +140,20 @@ func TestRequestLogKeepsMetadataNotSecrets(t *testing.T) {
 	}
 }
 
+// Found with Happ 4.11.2 on Android: its User-Agent ends with a 20-digit
+// identifier ("Happ/4.11.2/Android/<digits>"); the log keeps only its length.
+func TestUserAgentIdentifierNotLogged(t *testing.T) {
+	c, logPath := newTestServer(t)
+	get(t, c, "/sub/"+testToken, map[string]string{"User-Agent": "Happ/4.11.2/Android/12345678901234567890"})
+	b, _ := os.ReadFile(logPath)
+	if strings.Contains(string(b), "12345678901234567890") {
+		t.Fatalf("identifier from User-Agent logged:\n%s", b)
+	}
+	if !strings.Contains(string(b), `Happ/4.11.2/Android/<20 digits>`) {
+		t.Fatalf("User-Agent shape lost:\n%s", b)
+	}
+}
+
 func TestSummaryHidesAddresses(t *testing.T) {
 	c, logPath := newTestServer(t)
 	get(t, c, "/sub/"+testToken, map[string]string{"User-Agent": "Happ/3.0.0", "X-Forwarded-For": "203.0.113.9"})

@@ -27,6 +27,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -57,6 +58,10 @@ var secretHeaders = map[string]bool{"Authorization": true, "Cookie": true, "Prox
 // identifying headers: the log keeps only a short hash, the report only
 // presence and shape
 var identifyingHeaders = map[string]bool{"X-Hwid": true, "X-Device-Id": true}
+
+// long digit runs in other headers (Happ 4.11.2 puts a 20-digit identifier at
+// the end of its User-Agent) are logged only by length
+var longDigits = regexp.MustCompile(`[0-9]{10,}`)
 
 func (c *config) handler() http.Handler {
 	mux := http.NewServeMux()
@@ -155,6 +160,8 @@ func (c *config) record(r *http.Request, status int) {
 		case identifyingHeaders[k]:
 			sum := sha256.Sum256([]byte(val))
 			val = fmt.Sprintf("<sha256:%s… len=%d>", hex.EncodeToString(sum[:])[:12], len(val))
+		default:
+			val = longDigits.ReplaceAllStringFunc(val, func(d string) string { return fmt.Sprintf("<%d digits>", len(d)) })
 		}
 		e.Headers[k] = val
 	}

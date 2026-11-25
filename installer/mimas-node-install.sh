@@ -160,20 +160,22 @@ write_unit() {
 Description=Mimas Node Agent
 After=network-online.target
 Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
 
 [Service]
 User=mimas-node
 ExecStart=/opt/mimas-node/current/mimas-node
 Restart=on-failure
 RestartSec=5s
-StartLimitIntervalSec=300
-StartLimitBurst=5
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-StateDirectory=mimas-node
-ConfigurationDirectory=mimas-node
+# Only the agent's own directories: /var/lib/mimas-node itself (installer
+# state, the root-run net/ script copy) and /etc/mimas-node stay root's.
+StateDirectory=mimas-node/agent
+ReadWritePaths=-/etc/mimas-node/identity
 
 [Install]
 WantedBy=multi-user.target
@@ -241,12 +243,15 @@ cmd_install() {
     say "installed mimas-node $M_VERSION${cur:+ (previous: $cur)}"
   fi
 
+  # /etc/mimas-node is root's (0755, also holds the net firewall); the agent
+  # owns only identity/ and the one-time enroll.token.
+  mkdir -p "$ETC/identity"
+  chmod 0755 "$ETC"
+  chmod 0700 "$ETC/identity"
   if [[ -n "$token" ]]; then
-    if [[ -d "$ETC/identity" && -n "$(ls -A "$ETC/identity" 2>/dev/null)" ]]; then
+    if [[ -n "$(ls -A "$ETC/identity" 2>/dev/null)" ]]; then
       say "node is already enrolled — enrollment token ignored (re-enroll from the panel to replace the identity)"
     else
-      mkdir -p "$ETC"
-      chmod 0700 "$ETC"
       (umask 077 && printf '%s' "$token" >"$ETC/enroll.token.tmp")
       mv -f "$ETC/enroll.token.tmp" "$ETC/enroll.token"
       say "enrollment token stored for the agent (not shown)"
@@ -256,7 +261,9 @@ cmd_install() {
   if [[ $changed -eq 1 ]]; then say "service restart: yes"; else say "service restart: not needed"; fi
   if ! test_mode; then
     id mimas-node >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin mimas-node
-    if [[ -d "$ETC" ]]; then chown -R mimas-node: "$ETC"; fi
+    chown root: "$ETC"
+    chown -R mimas-node: "$ETC/identity"
+    if [[ -f "$ETC/enroll.token" ]]; then chown mimas-node: "$ETC/enroll.token"; fi
     systemctl daemon-reload
     systemctl enable mimas-node >/dev/null
     if [[ $changed -eq 1 ]]; then
@@ -660,7 +667,7 @@ cmd_net_confirm() {
   local p
   for p in $N_NEW; do wait_listening "$p" || net_fail "sshd is not listening on port $p"; done
   mkdir -p "$ETC"
-  chmod 0700 "$ETC"
+  chmod 0755 "$ETC" # root-owned; firewall.nft itself is 0600
   put_file "$NET_CAND/fw.final" "$FW_FILE" 0600 || net_fail "cannot save $FW_FILE"
   net_state_write committed "confirmed$([[ $console -eq 1 ]] && echo ' from the console')"
   disarm_timer

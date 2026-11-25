@@ -8,12 +8,13 @@
 | [0002](0002-postgresql-migrations-restore.md) | PostgreSQL 18, goose, pg_dump, роли БД | accepted | 6 |
 | [0003](0003-keys-secrets-backup-encryption.md) | KEK/DEK, токены, age-шифрование бэкапов | accepted | 6 |
 | [0004](0004-repository-and-workflow.md) | Monorepo, порядок работы; лицензия — открыта | accepted / лицензия открыта | 7 |
+| [0005](0005-node-installer-trust-and-network-changes.md) | Доверие при установке ноды, транзакция SSH/firewall | proposed | — (A0-04) |
 
 ## Ожидают A0
 
 | Решение | Спайк |
 |---|---|
-| Управляющий канал, mTLS-схема, enrollment, версионирование | A0-02, A0-04 |
+| Управляющий канал, mTLS-схема, enrollment, версионирование | A0-02 (часть установщика — ADR-0005) |
 | Access State, отзыв, TTL AuthorizationLease | A0-01, A0-03, A0-06 |
 | Control epoch / fencing, перенос счётного узла | A0-02, A0-06 |
 | Mimas Spec, overrides, интерфейс адаптера | A0-05 |

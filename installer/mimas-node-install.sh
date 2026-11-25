@@ -1,0 +1,308 @@
+#!/usr/bin/env bash
+# Mimas Node installer — A0-04 prototype (§6, MIM-NODE-005, MIM-SEC-003).
+#
+#   mimas-node-install.sh install  --manifest URL --trusted-key KEY [--token TOKEN] [--allow-downgrade]
+#   mimas-node-install.sh rollback
+#   mimas-node-install.sh uninstall [--yes] [--purge]
+#
+# Trust: KEY is the base64 Ed25519 public key (SPKI DER) of the release signer,
+# shown in the panel's admin UI next to the install command. The manifest
+# signature is checked with this key BEFORE anything else is read from the
+# manifest; artifacts are checked against SHA-256 values from the verified
+# manifest. A checksum downloaded next to a file is never trusted on its own.
+#
+# URLs: https:// or file:// (offline bundle copied to the server). Plain http
+# is refused. Integrity always comes from the signature, never the transport.
+#
+# MIMAS_ROOT (tests only) installs into a temporary root and skips systemd and
+# user creation.
+# Not in this prototype: SSH/firewall changes with automatic rollback.
+set -euo pipefail
+umask 022
+
+ROOT="${MIMAS_ROOT:-}"
+OS_RELEASE="${MIMAS_OS_RELEASE:-/etc/os-release}"
+OPT="$ROOT/opt/mimas-node"
+STATE_DIR="$ROOT/var/lib/mimas-node"
+STATE="$STATE_DIR/installed"
+ETC="$ROOT/etc/mimas-node"
+UNIT="$ROOT/etc/systemd/system/mimas-node.service"
+KEEP_RELEASES=3
+
+E_USAGE=2 E_PREFLIGHT=3 E_SIGNATURE=10 E_ARTIFACT=11 E_DOWNGRADE=12
+
+say() { printf 'mimas-install: %s\n' "$*"; }
+die() { local code=$1; shift; printf 'mimas-install: ERROR: %s\n' "$*" >&2; exit "$code"; }
+test_mode() { [[ -n "$ROOT" ]]; }
+
+usage() {
+  sed -n '3,7p' "$0" | sed 's/^# \{0,1\}//'
+  exit "$E_USAGE"
+}
+
+# ---------------------------------------------------------------- preflight
+preflight() {
+  [[ "${BASH_VERSINFO[0]}" -ge 4 ]] || die "$E_PREFLIGHT" "bash 4+ required"
+  if ! test_mode && [[ "$EUID" -ne 0 ]]; then die "$E_PREFLIGHT" "run as root (sudo)"; fi
+  for t in curl sha256sum openssl sort; do
+    command -v "$t" >/dev/null || die "$E_PREFLIGHT" "missing tool: $t (apt-get install -y $t)"
+  done
+  local id="" ver=""
+  if [[ -r "$OS_RELEASE" ]]; then
+    id=$(. "$OS_RELEASE" && echo "${ID:-}")
+    ver=$(. "$OS_RELEASE" && echo "${VERSION_ID:-}")
+  fi
+  case "$id:$ver" in
+    ubuntu:22.04 | ubuntu:24.04) ;;
+    *) die "$E_PREFLIGHT" "OS '$id $ver' is not supported (Ubuntu 22.04 / 24.04 only, ADR-0001)" ;;
+  esac
+  case "$(uname -m)" in
+    x86_64) ARCH=linux-amd64 ;;
+    aarch64) ARCH=linux-arm64 ;;
+    *) die "$E_PREFLIGHT" "architecture $(uname -m) is not supported" ;;
+  esac
+  mkdir -p "$STATE_DIR"
+  local avail
+  avail=$(df -Pk "$STATE_DIR" | awk 'NR==2 {print $4}')
+  [[ "$avail" -ge 102400 ]] || die "$E_PREFLIGHT" "less than 100 MiB free on $(df -P "$STATE_DIR" | awk 'NR==2 {print $6}')"
+}
+
+lock() {
+  mkdir -p "$STATE_DIR"
+  if command -v flock >/dev/null; then
+    exec 9>"$STATE_DIR/.lock"
+    flock -n 9 || die "$E_PREFLIGHT" "another installer run is in progress"
+  fi
+}
+
+# ---------------------------------------------------------------- download
+check_url() {
+  case "$1" in
+    https://*) ;;
+    file://*) ;;
+    *) die "$E_USAGE" "manifest URL must use https: $1" ;;
+  esac
+}
+
+fetch() { # url dest
+  curl -fsSL --proto "=https,file" --proto-redir "=https" --tlsv1.2 --retry 3 --max-time 300 -o "$2" "$1"
+}
+
+# ---------------------------------------------------------------- trust
+verify_signature() { # manifest sig key
+  local key=$3 pem
+  [[ "$key" =~ ^[A-Za-z0-9+/]{59}=?$|^[A-Za-z0-9+/]{60}$ ]] || die "$E_SIGNATURE" "trusted key has an unexpected format"
+  pem="$STAGE/trusted.pem"
+  printf -- '-----BEGIN PUBLIC KEY-----\n%s\n-----END PUBLIC KEY-----\n' "$key" >"$pem"
+  openssl pkey -pubin -in "$pem" -noout -text 2>/dev/null | grep -q 'ED25519' ||
+    die "$E_SIGNATURE" "trusted key is not an Ed25519 public key"
+  [[ -s "$2" ]] || die "$E_SIGNATURE" "signature file is missing or empty"
+  openssl pkeyutl -verify -pubin -inkey "$pem" -rawin -in "$1" -sigfile "$2" >/dev/null 2>&1 ||
+    die "$E_SIGNATURE" "manifest signature is INVALID for the trusted key — refusing to install"
+}
+
+parse_manifest() { # file → M_VERSION M_SHA M_FILE
+  local line n=0
+  M_VERSION="" M_SHA="" M_FILE=""
+  while IFS= read -r line; do
+    n=$((n + 1))
+    if [[ $n -eq 1 && "$line" != "mimas-manifest v1" ]]; then die "$E_SIGNATURE" "unknown manifest format"; fi
+    read -r k a b c d <<<"$line" || true
+    case "$k" in
+      product) [[ "$a" == mimas-node ]] || die "$E_SIGNATURE" "manifest is for product '$a'" ;;
+      version) M_VERSION=$a ;;
+      artifact)
+        if [[ "$a" == "$ARCH" ]]; then M_SHA=$b M_FILE=$c; fi
+        [[ -z "${d:-}" ]] || die "$E_SIGNATURE" "malformed artifact line"
+        ;;
+    esac
+  done <"$1"
+  [[ "$M_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || die "$E_SIGNATURE" "invalid version '$M_VERSION'"
+  [[ "$M_SHA" =~ ^[0-9a-f]{64}$ ]] || die "$E_SIGNATURE" "no artifact for $ARCH in manifest"
+  [[ "$M_FILE" =~ ^[A-Za-z0-9._-]+$ && "$M_FILE" != *..* ]] || die "$E_SIGNATURE" "unsafe artifact name '$M_FILE'"
+}
+
+# ---------------------------------------------------------------- state
+state_get() { [[ -f "$STATE" ]] && awk -F= -v k="$1" '$1==k {print $2}' "$STATE" || true; }
+state_set() { # current previous
+  local tmp="$STATE.tmp"
+  printf 'current=%s\nprevious=%s\nupdated=%s\n' "$1" "$2" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$tmp"
+  mv -f "$tmp" "$STATE"
+}
+
+switch_to() { # version
+  ln -sfn "releases/$1" "$OPT/current.new"
+  mv -Tf "$OPT/current.new" "$OPT/current"
+}
+
+prune() { # keep current, previous and the newest KEEP_RELEASES
+  local cur prev keep v
+  cur=$(state_get current) prev=$(state_get previous)
+  keep=$(ls -1 "$OPT/releases" | sort -V | tail -n "$KEEP_RELEASES")
+  for v in $(ls -1 "$OPT/releases"); do
+    [[ "$v" == "$cur" || "$v" == "$prev" ]] && continue
+    grep -qx -- "$v" <<<"$keep" && continue
+    rm -rf -- "${OPT:?}/releases/$v"
+  done
+}
+
+write_unit() {
+  mkdir -p "$(dirname "$UNIT")"
+  cat >"$UNIT.tmp" <<'EOF'
+[Unit]
+Description=Mimas Node Agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=mimas-node
+ExecStart=/opt/mimas-node/current/mimas-node
+Restart=on-failure
+RestartSec=5s
+StartLimitIntervalSec=300
+StartLimitBurst=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+StateDirectory=mimas-node
+ConfigurationDirectory=mimas-node
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  mv -f "$UNIT.tmp" "$UNIT"
+}
+
+# ---------------------------------------------------------------- commands
+cmd_install() {
+  local manifest="" key="" token="" allow_downgrade=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --manifest) manifest=${2:-}; shift 2 ;;
+      --trusted-key) key=${2:-}; shift 2 ;;
+      --token) token=${2:-}; shift 2 ;;
+      --allow-downgrade) allow_downgrade=1; shift ;;
+      *) usage ;;
+    esac
+  done
+  [[ -n "$manifest" && -n "$key" ]] || usage
+  check_url "$manifest"
+  preflight
+  lock
+
+  STAGE=$(mktemp -d "$STATE_DIR/stage.XXXXXX")
+  trap 'rm -rf -- "$STAGE"' EXIT
+  fetch "$manifest" "$STAGE/manifest" || die "$E_SIGNATURE" "cannot download manifest"
+  fetch "$manifest.sig" "$STAGE/manifest.sig" || die "$E_SIGNATURE" "cannot download manifest signature"
+  verify_signature "$STAGE/manifest" "$STAGE/manifest.sig" "$key" # nothing is parsed before this
+  parse_manifest "$STAGE/manifest"
+  say "manifest signature OK: mimas-node $M_VERSION ($ARCH)"
+
+  local cur prev
+  cur=$(state_get current)
+  if [[ -n "$cur" && "$cur" != "$M_VERSION" && $allow_downgrade -eq 0 ]]; then
+    if [[ "$(printf '%s\n%s\n' "$cur" "$M_VERSION" | sort -V | tail -n1)" == "$cur" ]]; then
+      die "$E_DOWNGRADE" "refusing downgrade $cur → $M_VERSION (old signed manifest?); use --allow-downgrade deliberately"
+    fi
+  fi
+
+  local rel="$OPT/releases/$M_VERSION" changed=0
+  if [[ "$cur" == "$M_VERSION" && -f "$rel/mimas-node" ]] &&
+    [[ "$(sha256sum "$rel/mimas-node" | awk '{print $1}')" == "$M_SHA" ]]; then
+    say "mimas-node $M_VERSION already installed and intact — nothing to do"
+  else
+    fetch "${manifest%/*}/$M_FILE" "$STAGE/artifact" || die "$E_ARTIFACT" "cannot download $M_FILE"
+    local got
+    got=$(sha256sum "$STAGE/artifact" | awk '{print $1}')
+    [[ "$got" == "$M_SHA" ]] || die "$E_ARTIFACT" "SHA-256 mismatch for $M_FILE (got $got) — refusing to install"
+
+    mkdir -p "$OPT/releases"
+    local tmp="$OPT/releases/.tmp-$M_VERSION-$$"
+    rm -rf -- "$tmp"
+    mkdir -p "$tmp"
+    install -m 0755 "$STAGE/artifact" "$tmp/mimas-node"
+    install -m 0644 "$STAGE/manifest" "$tmp/manifest"
+    rm -rf -- "$rel"
+    mv -T "$tmp" "$rel"
+    write_unit
+    switch_to "$M_VERSION"
+    if [[ "$cur" == "$M_VERSION" ]]; then prev=$(state_get previous); else prev=$cur; fi
+    state_set "$M_VERSION" "$prev"
+    prune
+    changed=1
+    say "installed mimas-node $M_VERSION${cur:+ (previous: $cur)}"
+  fi
+
+  if [[ -n "$token" ]]; then
+    if [[ -d "$ETC/identity" && -n "$(ls -A "$ETC/identity" 2>/dev/null)" ]]; then
+      say "node is already enrolled — enrollment token ignored (re-enroll from the panel to replace the identity)"
+    else
+      mkdir -p "$ETC"
+      chmod 0700 "$ETC"
+      (umask 077 && printf '%s' "$token" >"$ETC/enroll.token.tmp")
+      mv -f "$ETC/enroll.token.tmp" "$ETC/enroll.token"
+      say "enrollment token stored for the agent (not shown)"
+    fi
+  fi
+
+  if [[ $changed -eq 1 ]]; then say "service restart: yes"; else say "service restart: not needed"; fi
+  if ! test_mode; then
+    id mimas-node >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin mimas-node
+    if [[ -d "$ETC" ]]; then chown -R mimas-node: "$ETC"; fi
+    systemctl daemon-reload
+    systemctl enable mimas-node >/dev/null
+    if [[ $changed -eq 1 ]]; then
+      systemctl restart mimas-node
+    else
+      systemctl start mimas-node # no-op when already running
+    fi
+    say "check: systemctl status mimas-node"
+  fi
+}
+
+cmd_rollback() {
+  lock
+  local cur prev
+  cur=$(state_get current) prev=$(state_get previous)
+  [[ -n "$prev" && -d "$OPT/releases/$prev" ]] || die "$E_PREFLIGHT" "no previous release to roll back to"
+  switch_to "$prev"
+  state_set "$prev" "$cur"
+  say "service restart: yes"
+  test_mode || systemctl restart mimas-node
+  say "rolled back $cur → $prev"
+}
+
+cmd_uninstall() {
+  local yes=0 purge=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --yes) yes=1; shift ;;
+      --purge) purge=1; shift ;;
+      *) usage ;;
+    esac
+  done
+  say "uninstall plan:"
+  say "  stop and disable service mimas-node"
+  say "  remove $OPT, $UNIT, $STATE_DIR"
+  if [[ $purge -eq 1 ]]; then
+    say "  REMOVE node identity and configuration in $ETC (--purge): the node must be re-enrolled"
+  else
+    say "  keep $ETC (node identity); add --purge to remove it"
+  fi
+  [[ $yes -eq 1 ]] || { say "nothing changed; repeat with --yes to proceed"; exit "$E_USAGE"; }
+  if ! test_mode; then
+    systemctl disable --now mimas-node 2>/dev/null || true
+  fi
+  rm -rf -- "${OPT:?}" "$UNIT" "${STATE_DIR:?}"
+  [[ $purge -eq 1 ]] && rm -rf -- "${ETC:?}"
+  test_mode || systemctl daemon-reload
+  say "uninstalled"
+}
+
+case "${1:-}" in
+  install) shift; cmd_install "$@" ;;
+  rollback) shift; cmd_rollback "$@" ;;
+  uninstall) shift; cmd_uninstall "$@" ;;
+  *) usage ;;
+esac

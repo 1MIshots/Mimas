@@ -20,7 +20,7 @@ Mimas — self-hosted система управления сетевыми но�
 | A0-01 Xray | `spikes/a0-01-engine` | часть 1 (loopback) готова; часть 2 — на VPS у владельца |
 | A0-02 канал Panel↔Node | `spikes/a0-02-channel` | готов на loopback; нет реальной сети/NAT, Nginx-варианта, heartbeat по таймеру, N/N−1 |
 | A0-03 клиент Happ | — | не начат; нужен телефон владельца и пошаговая инструкция |
-| A0-04 установщик | `installer/`, `spikes/a0-04-installer` | часть 1 готова; 1b (`net`: SSH/firewall с автооткатом) готова во временном корне; части 2 и 2b — на VPS (`vps-test.sh`, `vps-net-test.sh`, нужен sudo) |
+| A0-04 установщик | `installer/`, `spikes/a0-04-installer` | части 1 и 2 (реальный VPS) готовы; 1b (`net`: SSH/firewall с автооткатом) готова во временном корне; 2b на VPS (`vps-net-test.sh`) ждёт согласия владельца; находка: изоляция unit 8.3 EXPOSED |
 | A0-05 компилятор | `spikes/a0-05-compiler` | готов, конфиг принят реальным Xray 26.10.31 |
 | A0-06 квоты/restore | `spikes/a0-06-quota` | модель готова (400 сценариев симуляции) |
 
@@ -80,7 +80,7 @@ SSH-алиас `mimas-test` (пользователь `mimas-test`, Ubuntu 24.04
 
 ## Следующие шаги
 
-1. A0-04: запустить `spikes/a0-04-installer/vps-net-test.sh` и `vps-test.sh` на тестовом VPS, внести результаты; затем `net remove` (снятие своих SSH/firewall-настроек транзакцией).
+1. A0-04: с согласия владельца запустить `spikes/a0-04-installer/vps-net-test.sh` на тестовом VPS и внести результаты; затем `net remove` (снятие своих SSH/firewall-настроек транзакцией) и усиление изоляции unit агента.
 2. A0-03: пошаговая инструкция для проверки подписки в Happ на телефоне. Нужен минимальный сервер подписки на тестовом VPS.
 3. Получить от владельца результаты VPS-тестов, внести их в REPORT.md и `docs/compatibility.md`.
 4. По итогам A0 — ADR канала, Access State/отзыва, AuthorizationLease, fencing эпохи. Затем Foundation A1 (§16): схема БД (ADR-0002), минимальный API, авторизация.

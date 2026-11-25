@@ -5,7 +5,7 @@
 #   mimas-node-install.sh rollback
 #   mimas-node-install.sh uninstall [--yes] [--purge]
 #   mimas-node-install.sh net apply [--ssh-port N] [--allow tcp:P|udp:P]... [--no-password-login] [--rollback-after SEC]
-#   mimas-node-install.sh net confirm [--from-console] | net rollback | net status
+#   mimas-node-install.sh net remove [--rollback-after SEC] | net confirm [--from-console] | net rollback | net status
 #
 # Trust: KEY is the base64 Ed25519 public key (SPKI DER) of the release signer,
 # shown in the panel's admin UI next to the install command. The manifest
@@ -345,7 +345,7 @@ BOOT_UNIT="$ROOT/etc/systemd/system/mimas-net-boot.service"
 NFT_FAMILY=inet NFT_NAME=mimas_node
 TIMER_UNIT=mimas-net-rollback
 NET_FILES=("$SSH_DROPIN" "$FW_FILE" "$BOOT_UNIT")
-N_OLD="" N_NEW="" N_ALLOW="" N_PWD="" N_SESSION=""
+N_OLD="" N_NEW="" N_ALLOW="" N_PWD="" N_SESSION="" N_MODE=""
 
 valid_port() { [[ "$1" =~ ^[1-9][0-9]{0,4}$ ]] && (($1 <= 65535)); }
 words() { tr ' ' '\n' <<<"$*" | sed '/^$/d' | sort -un | paste -sd' ' -; } # unique, sorted
@@ -367,7 +367,7 @@ net_lock() { # waits: the timer's rollback must not give up while confirm runs
 net_state_get() { [[ -f "$NET_STATE" ]] && awk -v k="$1" 'index($0, k "=") == 1 {print substr($0, length(k) + 2)}' "$NET_STATE" || true; }
 net_state_load() {
   N_OLD=$(net_state_get old_ports) N_NEW=$(net_state_get new_port) N_ALLOW=$(net_state_get allow)
-  N_PWD=$(net_state_get password_login) N_SESSION=$(net_state_get session)
+  N_PWD=$(net_state_get password_login) N_SESSION=$(net_state_get session) N_MODE=$(net_state_get mode)
 }
 net_state_write() { # status reason
   local tmp="$NET_STATE.tmp"
@@ -606,31 +606,101 @@ cmd_net_apply() {
   [[ -z "$blocked" ]] ||
     say "WARNING: these services listen on public addresses and will be BLOCKED by the new firewall: ${blocked% } (add --allow PROTO:PORT to keep them reachable)"
 
+  N_MODE=apply
+  net_begin "$secs"
+  say "applied (NOT yet confirmed): sshd ports $pending, firewall allows ssh $pending${N_ALLOW:+ and $N_ALLOW}"
+  net_confirm_hint "$secs"
+}
+
+# The live part shared by apply and remove. Candidates are in $NET_CAND:
+# dropin.pending (always), fw.pending (absent = no Mimas table while pending).
+net_begin() { # seconds
+  local p
   net_backup
   install -m 0700 "${BASH_SOURCE[0]}" "$NET_SELF" # stable copy for the timer and the boot unit
   net_state_write pending "arming rollback timer"
   # Both safety nets exist before the first live change: the boot hook (a
   # reboot loses the transient timer) and the timer (a lost session).
   write_boot_unit
-  if ! systemctl enable mimas-net-boot.service >/dev/null 2>&1 || ! arm_timer "$secs"; then
+  if ! systemctl enable mimas-net-boot.service >/dev/null 2>&1 || ! arm_timer "$1"; then
     restore_file 2 || true
     net_state_write failed "boot hook or rollback timer could not be set up"
     die "$E_NET" "cannot set up the boot hook or the rollback timer (systemd-run); nothing changed"
   fi
-  say "rollback timer armed: the change is undone in ${secs}s unless confirmed"
+  say "rollback timer armed: the change is undone in ${1}s unless confirmed"
 
   # ---- live changes start here; every failure rolls back immediately
   put_file "$NET_CAND/dropin.pending" "$SSH_DROPIN" 0644 || net_fail "cannot write $SSH_DROPIN"
   sshd -t || net_fail "sshd rejected the new configuration (sshd -t)"
   ssh_reload || net_fail "ssh could not be reloaded"
-  nft -f "$NET_CAND/fw.pending" || net_fail "the firewall could not be applied"
+  nft_put "$NET_CAND/fw.pending" || net_fail "the firewall could not be applied"
   for p in $N_NEW; do wait_listening "$p" || net_fail "sshd is not listening on port $p"; done
   net_state_write pending "waiting for confirmation"
+}
 
-  say "applied (NOT yet confirmed): sshd ports $pending, firewall allows ssh $pending${N_ALLOW:+ and $N_ALLOW}"
-  say "KEEP THIS SESSION OPEN. Within ${secs}s open a NEW SSH connection to port $N_NEW and run there:"
+net_confirm_hint() { # seconds
+  say "KEEP THIS SESSION OPEN. Within ${1}s open a NEW SSH connection to port ${N_NEW// / or } and run there:"
   say "  sudo $NET_SELF net confirm"
   say "If the new connection does not work, do nothing: the change is undone automatically."
+}
+
+nft_put() { # candidate file: apply it, or (absent) remove the Mimas table
+  if [[ -f "$1" ]]; then
+    nft -f "$1"
+  elif nft list table "$NFT_FAMILY" "$NFT_NAME" >/dev/null 2>&1; then
+    nft delete table "$NFT_FAMILY" "$NFT_NAME"
+  fi
+}
+
+# Ports sshd would listen on without the Mimas drop-in: the main config with
+# every other drop-in, checked by sshd itself on a copy.
+base_ssh_ports() {
+  local main="$ROOT/etc/ssh/sshd_config" dir="$ROOT/etc/ssh/sshd_config.d" tmp f
+  [[ -f "$main" ]] || return 0
+  tmp=$(mktemp -d "$NET_DIR/base.XXXXXX")
+  mkdir "$tmp/d"
+  for f in "$dir"/*.conf; do
+    if [[ -e "$f" && "$f" != "$SSH_DROPIN" ]]; then cp -p -- "$f" "$tmp/d/"; fi
+  done
+  sed "s#/etc/ssh/sshd_config.d/#$tmp/d/#g" "$main" >"$tmp/sshd_config"
+  { sshd -T -f "$tmp/sshd_config" 2>/dev/null || true; } | awk '$1 == "port" {print $2}' | sort -un | paste -sd' ' -
+  rm -rf -- "$tmp"
+}
+
+cmd_net_remove() {
+  local secs=120
+  case "${1:-}" in
+    "") ;;
+    --rollback-after)
+      secs=${2:-}
+      { [[ "$secs" =~ ^[0-9]+$ ]] && ((secs >= 30 && secs <= 900)); } ||
+        die "$E_USAGE" "--rollback-after must be 30..900 seconds" ;;
+    *) usage ;;
+  esac
+  [[ -f "${BASH_SOURCE[0]}" ]] || die "$E_USAGE" "run the installer from a file, not from a pipe (the rollback timer needs a copy)"
+  net_preflight
+  net_lock
+  ! net_open "$(net_state_get status)" ||
+    die "$E_NET" "a network change is already pending: confirm it (net confirm) or undo it (net rollback) first"
+  if [[ ! -e "$SSH_DROPIN" && ! -e "$FW_FILE" ]] && ! nft list table "$NFT_FAMILY" "$NFT_NAME" >/dev/null 2>&1; then
+    die "$E_NET" "nothing to remove: no Mimas SSH or firewall settings on this server"
+  fi
+
+  local cur base conn pending
+  cur=$(ssh_ports_now)
+  base=$(base_ssh_ports)
+  [[ -n "$cur" && -n "$base" ]] || die "$E_NET" "cannot read the sshd ports with and without the Mimas settings (sshd -T)"
+  conn=$(session_conn)
+  N_MODE=remove N_SESSION=$conn N_NEW=$base N_ALLOW="" N_PWD=keep
+  N_OLD=$(words "$cur" "$(awk '{print $4}' <<<"$conn")")
+  pending=$(words "$N_OLD" "$N_NEW")
+
+  rm -rf -- "$NET_CAND"
+  mkdir -p "$NET_CAND"
+  render_dropin "$pending" keep >"$NET_CAND/dropin.pending" # no dropin.final, fw.*: they go away
+  net_begin "$secs"
+  say "removing (NOT yet confirmed): sshd ports $pending until confirmed, then $N_NEW without Mimas settings; Mimas firewall table removed"
+  net_confirm_hint "$secs"
 }
 
 cmd_net_confirm() {
@@ -653,20 +723,35 @@ cmd_net_confirm() {
     [[ "$conn" != "$N_SESSION" ]] || die "$E_NET" "this is the session that applied the change; open a NEW SSH connection to port $N_NEW and confirm from there"
   fi
 
-  put_file "$NET_CAND/dropin.final" "$SSH_DROPIN" 0644 || net_fail "cannot write $SSH_DROPIN"
+  # final candidates: absent dropin.final / fw.final mean "remove" (net remove)
+  if [[ -f "$NET_CAND/dropin.final" ]]; then
+    put_file "$NET_CAND/dropin.final" "$SSH_DROPIN" 0644 || net_fail "cannot write $SSH_DROPIN"
+  else
+    rm -f -- "$SSH_DROPIN" || net_fail "cannot remove $SSH_DROPIN"
+  fi
   sshd -t || net_fail "sshd rejected the final configuration (sshd -t)"
   ssh_reload || net_fail "ssh could not be reloaded"
-  nft -f "$NET_CAND/fw.final" || net_fail "the final firewall could not be applied"
-  local p
+  nft_put "$NET_CAND/fw.final" || net_fail "the final firewall could not be applied"
+  local p how
   for p in $N_NEW; do wait_listening "$p" || net_fail "sshd is not listening on port $p"; done
-  mkdir -p "$ETC"
-  chmod 0700 "$ETC"
-  put_file "$NET_CAND/fw.final" "$FW_FILE" 0600 || net_fail "cannot save $FW_FILE"
-  net_state_write committed "confirmed$([[ $console -eq 1 ]] && echo ' from the console')"
+  how=confirmed
+  if [[ $console -eq 1 ]]; then how="confirmed from the console"; fi
+  if [[ -f "$NET_CAND/fw.final" ]]; then
+    mkdir -p "$ETC"
+    chmod 0700 "$ETC"
+    put_file "$NET_CAND/fw.final" "$FW_FILE" 0600 || net_fail "cannot save $FW_FILE"
+    net_state_write committed "$how"
+    say "confirmed: sshd port $N_NEW, firewall allows ssh $N_NEW${N_ALLOW:+ and $N_ALLOW}; rollback timer disarmed"
+  else
+    rm -f -- "$FW_FILE" || net_fail "cannot remove $FW_FILE"
+    systemctl disable mimas-net-boot.service >/dev/null 2>&1 || true
+    rm -f -- "$BOOT_UNIT"
+    net_state_write removed "$how"
+    say "removed: no Mimas SSH or firewall settings left; sshd ports $N_NEW; rollback timer disarmed"
+  fi
   disarm_timer
   local now
   now=$(ssh_ports_now)
-  say "confirmed: sshd port $N_NEW, firewall allows ssh $N_NEW${N_ALLOW:+ and $N_ALLOW}; rollback timer disarmed"
   [[ "$now" == "$N_NEW" ]] || say "WARNING: sshd still reports ports '$now' — another sshd config file sets Port"
 }
 
@@ -726,6 +811,7 @@ case "${1:-}" in
     shift
     case "${1:-}" in
       apply) shift; cmd_net_apply "$@" ;;
+      remove) shift; cmd_net_remove "$@" ;;
       confirm) shift; cmd_net_confirm "$@" ;;
       rollback) shift; cmd_net_rollback "$@" ;;
       status) shift; cmd_net_status ;;

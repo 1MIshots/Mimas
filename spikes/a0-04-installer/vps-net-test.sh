@@ -21,6 +21,8 @@
 #   7    deliberate lockout: apply, block NEW connections to both ports, do not
 #        confirm; after the timer access on port 22 must return by itself
 #   8    (--with-reboot) reboot while a change is pending: the boot hook undoes it
+#   9    net remove: not confirmed → timer restores the managed state; then
+#        confirmed from the base port → no Mimas SSH/firewall settings left
 #   end  remove everything the test created (table, drop-in, unit, state)
 #
 # Result: ./a0-04-net-results.md (no IP addresses or secrets inside).
@@ -143,6 +145,22 @@ if [[ $REBOOT -eq 1 ]]; then
   [[ "$(status)" == rolled-back ]]; check 8c "boot hook rolled the pending change back" ok $? "reason: $(reason)"
   fresh "$NEW" true 2>/dev/null; check 8d "port $NEW closed after reboot" fail $?
 fi
+
+# ---- 9: net remove — first not confirmed (timer restores), then confirmed
+fresh 22 "sudo -n $INST net apply --ssh-port $NEW --allow tcp:443 --rollback-after $T" >/dev/null 2>&1; check 9a "apply --ssh-port $NEW (managed state for remove)" ok $?
+fresh "$NEW" "sudo -n $INST net confirm" >/dev/null 2>&1; check 9b "confirm on $NEW" ok $?
+fresh "$NEW" "sudo -n $INST net remove --rollback-after $T" >/dev/null 2>&1; check 9c "net remove from port $NEW" ok $?
+fresh 22 true; check 9d "while remove pending: base port 22 open" ok $?
+echo "waiting $((T + 15))s for the rollback timer..."
+sleep $((T + 15))
+fresh "$NEW" true; check 9e "remove not confirmed → managed port $NEW back" ok $?
+fresh 22 true 2>/dev/null; check 9f "remove not confirmed → port 22 closed again" fail $?
+fresh "$NEW" "sudo -n $INST net remove --rollback-after $T" >/dev/null 2>&1; check 9g "net remove again" ok $?
+fresh 22 "sudo -n $INST net confirm" >/dev/null 2>&1; check 9h "confirm remove from a NEW connection on base port 22" ok $?
+fresh "$NEW" true 2>/dev/null; check 9i "after remove: port $NEW closed" fail $?
+life 'test ! -e /etc/ssh/sshd_config.d/10-mimas-node.conf && ! sudo -n nft list table inet mimas_node >/dev/null 2>&1 && ! test -e /etc/systemd/system/mimas-net-boot.service'
+check 9j "after remove: no Mimas drop-in, nft table or boot unit" ok $?
+[[ "$(status)" == removed ]]; check 9k "status removed" ok $?
 
 # ---- cleanup: remove everything the test created
 life 'sudo -n sh -c "nft delete table inet mimas_node 2>/dev/null; systemctl disable mimas-net-boot.service 2>/dev/null; rm -f /etc/ssh/sshd_config.d/10-mimas-node.conf /etc/systemd/system/mimas-net-boot.service /etc/mimas-node/firewall.nft; rmdir /etc/mimas-node 2>/dev/null; rm -rf /var/lib/mimas-node/net; rmdir /var/lib/mimas-node 2>/dev/null; systemctl daemon-reload; systemctl restart ssh.socket 2>/dev/null || systemctl reload ssh.service"; true'

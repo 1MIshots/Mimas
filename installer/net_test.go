@@ -33,7 +33,14 @@ echo "sshd $*" >>"$MIMAS_ROOT/calls.log"
 d="$MIMAS_ROOT/` + dropinRel + `"
 case "$1" in
   -T)
-    if [[ -f "$d" ]] && grep -q '^Port ' "$d"; then awk '$1=="Port" {print "port " $2}' "$d"
+    if [[ "${2:-}" == -f ]]; then # an explicit config: its Port lines and those of its Includes
+      ports=$(awk '$1=="Port" {print $2}' "$3")
+      for inc in $(awk '$1=="Include" {print $2}' "$3"); do
+        for g in $inc; do [[ -f "$g" ]] && ports+=" $(awk '$1=="Port" {print $2}' "$g")"; done
+      done
+      [[ -n "${ports// /}" ]] || ports=22
+      for p in $ports; do echo "port $p"; done
+    elif [[ -f "$d" ]] && grep -q '^Port ' "$d"; then awk '$1=="Port" {print "port " $2}' "$d"
     else for p in ${STUB_SSHD_PORT:-22}; do echo "port $p"; done; fi ;;
   -t) [[ "${STUB_SSHD_T_FAIL:-}" == 1 ]] && { echo "sshd: bad configuration" >&2; exit 255; }; exit 0 ;;
 esac
@@ -728,6 +735,111 @@ func TestNetBootRollbackFailureArmsRetry(t *testing.T) {
 	if _, ok := n.read(dropinRel); ok {
 		t.Fatal("drop-in left after the retried rollback")
 	}
+}
+
+// --- net remove ---------------------------------------------------------------
+
+// mainConfig writes an Ubuntu-like /etc/ssh/sshd_config (Include first).
+func mainConfig(n *netEnv, extra string) {
+	os.WriteFile(filepath.Join(n.root, "etc/ssh/sshd_config"),
+		[]byte("Include /etc/ssh/sshd_config.d/*.conf\n"+extra+"KbdInteractiveAuthentication no\n"), 0o644)
+}
+
+// managed applies and confirms "SSH on 2222, tcp/443 open".
+func managed(t *testing.T, n *netEnv) {
+	t.Helper()
+	mainConfig(n, "")
+	mustOK(t, apply(t, n, sshFrom("22"), "--ssh-port", "2222", "--allow", "tcp:443", "--no-password-login"))
+	mustOK(t, n.run(t, sshFrom("2222"), "net", "confirm"))
+}
+
+func remove(t *testing.T, n *netEnv, extra []string) result {
+	t.Helper()
+	return n.run(t, extra, "net", "remove", "--rollback-after", "60")
+}
+
+// remove is a transaction too: until confirmed, the managed port and the
+// base port (what sshd uses without Mimas) are both open; the firewall table
+// goes away (that only opens ports). Confirm only from a NEW session on the
+// base port; then nothing of Mimas' network management is left.
+func TestNetRemoveReturnsToBaseSSHAndNoFirewall(t *testing.T) {
+	n := newNetEnv(t)
+	managed(t, n)
+	mustOK(t, remove(t, n, sshSession("50500", "2222")))
+	d, _ := n.read(dropinRel)
+	if got := strings.Join(ports(d), ","); got != "22,2222" {
+		t.Fatalf("pending remove: sshd ports %q, want 22,2222", got)
+	}
+	if strings.Contains(d, "PasswordAuthentication") {
+		t.Fatalf("pending remove keeps Mimas' auth settings:\n%s", d)
+	}
+	if _, ok := n.read("nft.table"); ok {
+		t.Fatal("pending remove kept the firewall table")
+	}
+	if n.status() != "pending" || !n.timerArmed() {
+		t.Fatalf("status %q timer %v", n.status(), n.timerArmed())
+	}
+	mustFail(t, n.run(t, sshSession("50600", "2222"), "net", "confirm"), "came in on port 2222")
+	mustOK(t, n.run(t, sshSession("50700", "22"), "net", "confirm"))
+	for _, rel := range []string{dropinRel, "nft.table", fwFileRel, "etc/systemd/system/mimas-net-boot.service"} {
+		if _, ok := n.read(rel); ok {
+			t.Errorf("%s left after net remove", rel)
+		}
+	}
+	if n.status() != "removed" || n.timerArmed() {
+		t.Fatalf("after remove: status %q timer %v", n.status(), n.timerArmed())
+	}
+	// a later apply works again from scratch
+	mustOK(t, apply(t, n, sshSession("50800", "22"), "--ssh-port", "2200"))
+}
+
+// The base port is what the rest of the sshd configuration says.
+func TestNetRemoveUsesPortFromMainConfig(t *testing.T) {
+	n := newNetEnv(t)
+	mainConfig(n, "Port 2022\n")
+	n.env = []string{"STUB_SSHD_PORT=2022"}
+	mustOK(t, apply(t, n, sshFrom("2022"), "--ssh-port", "2222"))
+	mustOK(t, n.run(t, sshFrom("2222"), "net", "confirm"))
+	mustOK(t, remove(t, n, sshSession("50500", "2222")))
+	d, _ := n.read(dropinRel)
+	if got := strings.Join(ports(d), ","); got != "2022,2222" {
+		t.Fatalf("pending remove: sshd ports %q, want 2022,2222", got)
+	}
+}
+
+func TestNetRemoveTimeoutRestoresManagedState(t *testing.T) {
+	n := newNetEnv(t)
+	managed(t, n)
+	dBefore, _ := n.read(dropinRel)
+	tBefore, _ := n.read("nft.table")
+	mustOK(t, remove(t, n, sshSession("50500", "2222")))
+	mustOK(t, n.fireTimer(t))
+	if d, _ := n.read(dropinRel); d != dBefore {
+		t.Fatalf("drop-in not restored:\n%s", d)
+	}
+	if tbl, _ := n.read("nft.table"); tbl != tBefore {
+		t.Fatalf("firewall not restored:\n%s", tbl)
+	}
+	if _, ok := n.read(fwFileRel); !ok {
+		t.Fatal("saved firewall not restored")
+	}
+	if _, ok := n.read("etc/systemd/system/mimas-net-boot.service"); !ok {
+		t.Fatal("boot hook not restored")
+	}
+	if n.status() != "rolled-back" {
+		t.Fatalf("status %q", n.status())
+	}
+}
+
+func TestNetRemoveRefusedWhenNothingManagedOrPending(t *testing.T) {
+	n := newNetEnv(t)
+	mainConfig(n, "")
+	mustFail(t, remove(t, n, sshFrom("22")), "nothing to remove")
+	if strings.Contains(n.calls(), "systemd-run") {
+		t.Fatal("timer armed with nothing to remove")
+	}
+	mustOK(t, apply(t, n, sshFrom("22"), "--ssh-port", "2222"))
+	mustFail(t, remove(t, n, sshFrom("22")), "pending")
 }
 
 func TestNetManualRollbackAndStatus(t *testing.T) {

@@ -328,6 +328,34 @@ func TestAgentOwnsOnlyItsOwnDirectories(t *testing.T) {
 	}
 }
 
+// Unit hardening (A0-04 finding: systemd-analyze security 8.3 EXPOSED). The
+// real effect — exposure score and which writes the agent can still do — is
+// measured on the test VPS (spikes/a0-04-installer/vps-test.sh, step 7).
+func TestAgentUnitIsHardened(t *testing.T) {
+	r, root := newRelease(t), t.TempDir()
+	mustOK(t, install(t, r, root, r.publish(t, "0.1.0")))
+	b, _ := os.ReadFile(filepath.Join(root, "etc/systemd/system/mimas-node.service"))
+	unit := string(b)
+	for _, want := range []string{
+		"User=mimas-node", "Group=mimas-node",
+		"CapabilityBoundingSet=CAP_NET_BIND_SERVICE", "AmbientCapabilities=CAP_NET_BIND_SERVICE",
+		"NoNewPrivileges=true", "ProtectSystem=strict", "ProtectHome=true", "PrivateTmp=true",
+		"PrivateDevices=true", "ProtectKernelTunables=true", "ProtectKernelModules=true",
+		"ProtectKernelLogs=true", "ProtectControlGroups=true", "ProtectClock=true",
+		"ProtectHostname=true", "ProtectProc=invisible", "ProcSubset=pid",
+		"RestrictNamespaces=true", "RestrictRealtime=true", "RestrictSUIDSGID=true",
+		"LockPersonality=true", "MemoryDenyWriteExecute=true", "RemoveIPC=true",
+		"KeyringMode=private", "UMask=0077",
+		"RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK",
+		"SystemCallArchitectures=native", "SystemCallFilter=@system-service",
+		"SystemCallFilter=~@privileged", "SystemCallErrorNumber=EPERM",
+	} {
+		if !strings.Contains(unit, "\n"+want+"\n") {
+			t.Errorf("unit lacks %s", want)
+		}
+	}
+}
+
 // A re-run that changes nothing must not restart the running agent (it would
 // drop active connections); an upgrade or rollback must.
 func TestRestartOnlyWhenSomethingChanged(t *testing.T) {

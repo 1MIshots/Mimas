@@ -165,17 +165,45 @@ StartLimitBurst=5
 
 [Service]
 User=mimas-node
+Group=mimas-node
 ExecStart=/opt/mimas-node/current/mimas-node
 Restart=on-failure
 RestartSec=5s
-NoNewPrivileges=true
-ProtectSystem=strict
-ProtectHome=true
-PrivateTmp=true
 # Only the agent's own directories: /var/lib/mimas-node itself (installer
 # state, the root-run net/ script copy) and /etc/mimas-node stay root's.
 StateDirectory=mimas-node/agent
 ReadWritePaths=-/etc/mimas-node/identity
+UMask=0077
+# Privileges: only binding ports <1024 (engines started by the agent on 443).
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+RestrictSUIDSGID=true
+# Filesystem, devices, kernel
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+ProcSubset=pid
+RemoveIPC=true
+KeyringMode=private
+# Process and system calls (Go binaries need no W+X memory)
+RestrictNamespaces=true
+RestrictRealtime=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+SystemCallErrorNumber=EPERM
 
 [Install]
 WantedBy=multi-user.target

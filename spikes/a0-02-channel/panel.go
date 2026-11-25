@@ -1,0 +1,357 @@
+package channel
+
+import (
+	"crypto/rand"
+	"crypto/tls"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"sort"
+	"sync"
+	"time"
+)
+
+// PanelConfig configures the control endpoint.
+type PanelConfig struct {
+	Registry       *Registry
+	Epoch          uint64 // the panel's control epoch
+	MaxQueue       int    // bounded per-node queue of unacknowledged commands
+	CommandTTL     time.Duration
+	StreamDisabled bool // simulate a network that breaks HTTP/2 streaming
+	Now            func() time.Time
+}
+
+// Panel is the panel side of the control channel.
+type Panel struct {
+	cfg    PanelConfig
+	mu     sync.Mutex
+	queues map[string]*nodeQueue
+	states map[string]string // command ID → state
+}
+
+type nodeQueue struct {
+	nextSeq uint64
+	pending []Envelope    // unacknowledged commands, ordered by seq
+	wake    chan struct{} // closed and replaced whenever something changes
+}
+
+// NewPanel creates a panel endpoint.
+func NewPanel(cfg PanelConfig) *Panel {
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	return &Panel{cfg: cfg, queues: map[string]*nodeQueue{}, states: map[string]string{}}
+}
+
+func randomID(prefix string) string {
+	b := make([]byte, 12)
+	rand.Read(b)
+	return prefix + hex.EncodeToString(b)
+}
+
+func (p *Panel) queue(nodeID string) *nodeQueue {
+	q, ok := p.queues[nodeID]
+	if !ok {
+		q = &nodeQueue{nextSeq: 1, wake: make(chan struct{})}
+		p.queues[nodeID] = q
+	}
+	return q
+}
+
+func (q *nodeQueue) signal() {
+	close(q.wake)
+	q.wake = make(chan struct{})
+}
+
+// Enqueue adds a typed command for a node and returns its command ID.
+func (p *Panel) Enqueue(nodeID, kind string, payload json.RawMessage) (string, error) {
+	if !p.cfg.Registry.known(nodeID) {
+		return "", fmt.Errorf("%w: %q", ErrUnknownNode, nodeID)
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	q := p.queue(nodeID)
+	if len(q.pending) >= p.cfg.MaxQueue {
+		return "", fmt.Errorf("%w: node %q has %d unacknowledged commands", ErrQueueFull, nodeID, len(q.pending))
+	}
+	now := p.cfg.Now().UTC()
+	id := randomID("cmd-")
+	q.pending = append(q.pending, Envelope{
+		ProtocolVersion: ProtocolVersion, ControlEpoch: p.cfg.Epoch, NodeID: nodeID,
+		MessageID: randomID("msg-"), IssuedAt: now, Type: TypeCommand,
+		Command: &Command{CommandID: id, Seq: q.nextSeq, Deadline: now.Add(p.cfg.CommandTTL),
+			Kind: kind, Checksum: PayloadChecksum(payload), Payload: payload},
+	})
+	q.nextSeq++
+	p.states[id] = StateQueued
+	q.signal()
+	return id, nil
+}
+
+// CommandState returns the panel's view of a command.
+func (p *Panel) CommandState(id string) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.states[id]
+}
+
+// ServerTLS returns the TLS config for the control endpoint: TLS 1.3, client
+// certificates verified against the control CA when presented. Enrollment is
+// the only route that works without a client certificate.
+func ServerTLS(ca *CA, cert tls.Certificate) *tls.Config {
+	return &tls.Config{
+		MinVersion:   tls.VersionTLS13,
+		Certificates: []tls.Certificate{cert},
+		ClientAuth:   tls.VerifyClientCertIfGiven,
+		ClientCAs:    ca.Pool(),
+		NextProtos:   []string{"h2"},
+	}
+}
+
+// Handler serves /v1/enroll, /v1/stream and /v1/poll.
+func (p *Panel) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/enroll", p.handleEnroll)
+	mux.HandleFunc("POST /v1/poll", p.authenticated(p.handlePoll))
+	mux.HandleFunc("POST /v1/stream", p.authenticated(p.handleStream))
+	return mux
+}
+
+// authenticated derives the node identity from the verified TLS client
+// certificate only. No header or body field can set or override it.
+func (p *Panel) authenticated(next func(http.ResponseWriter, *http.Request, string)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 {
+			http.Error(w, "client certificate required", http.StatusUnauthorized)
+			return
+		}
+		id, err := p.cfg.Registry.Authorize(r.TLS.VerifiedChains[0][0])
+		if err != nil {
+			http.Error(w, "node identity not authorized", http.StatusUnauthorized)
+			return
+		}
+		next(w, r, id)
+	}
+}
+
+type enrollRequest struct {
+	Token string `json:"token"`
+	CSR   []byte `json:"csr"`
+}
+
+type enrollResponse struct {
+	Cert []byte `json:"cert"`
+	CA   []byte `json:"ca"`
+}
+
+func (p *Panel) handleEnroll(w http.ResponseWriter, r *http.Request) {
+	var req enrollRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	cert, err := p.cfg.Registry.Enroll(req.Token, req.CSR)
+	if err != nil {
+		status := http.StatusBadRequest
+		if errors.Is(err, ErrTokenInvalid) {
+			status = http.StatusForbidden
+		}
+		http.Error(w, "enrollment refused", status)
+		return
+	}
+	json.NewEncoder(w).Encode(enrollResponse{Cert: cert.Raw, CA: p.cfg.Registry.ca.Cert.Raw})
+}
+
+// checkHello validates the session opener. A node at a higher epoch means this
+// panel is stale (e.g. restored from an old backup): it is fenced.
+func (p *Panel) checkHello(env Envelope, nodeID string) (int, string) {
+	switch {
+	case env.Type != TypeHello || env.Hello == nil:
+		return http.StatusBadRequest, "session must start with hello"
+	case env.NodeID != nodeID:
+		return http.StatusForbidden, "envelope node_id does not match certificate identity"
+	case env.ProtocolVersion != ProtocolVersion:
+		return http.StatusUpgradeRequired, "protocol version not supported"
+	case env.ControlEpoch > p.cfg.Epoch:
+		return http.StatusConflict, "node is at a newer control epoch; this panel is fenced"
+	}
+	return 0, ""
+}
+
+// handleNodeMessage records an ack. Final states leave the queue; a retryable
+// rejection keeps the command pending and asks the session to resend it.
+func (p *Panel) handleNodeMessage(nodeID string, env Envelope, resend func(string)) error {
+	if env.NodeID != nodeID {
+		return ErrIdentity
+	}
+	if env.Type != TypeAck || env.Ack == nil || env.ControlEpoch != p.cfg.Epoch {
+		return nil // heartbeats and acks from another epoch do not change commands
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	q := p.queue(nodeID)
+	idx := -1
+	for i, c := range q.pending {
+		if c.Command.CommandID == env.Ack.CommandID {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return nil // duplicate ack for a finished command
+	}
+	if env.Ack.State == StateRejected && env.Ack.Retry {
+		if resend != nil {
+			resend(env.Ack.CommandID)
+		}
+		return nil
+	}
+	p.states[env.Ack.CommandID] = env.Ack.State
+	q.pending = append(q.pending[:idx], q.pending[idx+1:]...)
+	q.signal()
+	return nil
+}
+
+// --- polling transport ---
+
+type pollRequest struct {
+	Hello Envelope   `json:"hello"`
+	Acks  []Envelope `json:"acks"`
+}
+
+type pollResponse struct {
+	Commands []Envelope `json:"commands"`
+}
+
+func (p *Panel) handlePoll(w http.ResponseWriter, r *http.Request, nodeID string) {
+	var req pollRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	if code, msg := p.checkHello(req.Hello, nodeID); code != 0 {
+		http.Error(w, msg, code)
+		return
+	}
+	for _, a := range req.Acks {
+		if err := p.handleNodeMessage(nodeID, a, nil); err != nil {
+			http.Error(w, "envelope node_id does not match certificate identity", http.StatusForbidden)
+			return
+		}
+	}
+	p.mu.Lock()
+	q := p.queue(nodeID)
+	out := append([]Envelope(nil), q.pending...)
+	for _, c := range out {
+		if p.states[c.Command.CommandID] == StateQueued {
+			p.states[c.Command.CommandID] = StateDelivered
+		}
+	}
+	p.mu.Unlock()
+	sort.Slice(out, func(i, j int) bool { return out[i].Command.Seq < out[j].Command.Seq })
+	json.NewEncoder(w).Encode(pollResponse{Commands: out})
+}
+
+// --- streaming transport (HTTP/2 full duplex, NDJSON both ways) ---
+
+func (p *Panel) handleStream(w http.ResponseWriter, r *http.Request, nodeID string) {
+	if p.cfg.StreamDisabled {
+		http.Error(w, "streaming disabled", http.StatusNotFound)
+		return
+	}
+	if r.ProtoMajor != 2 {
+		http.Error(w, "HTTP/2 required", http.StatusHTTPVersionNotSupported)
+		return
+	}
+	dec := json.NewDecoder(r.Body)
+	var hello Envelope
+	if err := dec.Decode(&hello); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	if code, msg := p.checkHello(hello, nodeID); code != 0 {
+		http.Error(w, msg, code)
+		return
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	w.WriteHeader(http.StatusOK)
+	flusher.Flush()
+
+	var smu sync.Mutex
+	sent := map[string]bool{} // commands written in this session
+	resend := func(id string) {
+		smu.Lock()
+		delete(sent, id)
+		smu.Unlock()
+	}
+
+	readErr := make(chan error, 1)
+	go func() {
+		for {
+			var env Envelope
+			if err := dec.Decode(&env); err != nil {
+				readErr <- err
+				return
+			}
+			if err := p.handleNodeMessage(nodeID, env, resend); err != nil {
+				readErr <- err
+				return
+			}
+			p.mu.Lock()
+			p.queue(nodeID).signal() // wake the writer, e.g. after a resend request
+			p.mu.Unlock()
+		}
+	}()
+
+	enc := json.NewEncoder(w)
+	for {
+		p.mu.Lock()
+		q := p.queue(nodeID)
+		wake := q.wake
+		var batch []Envelope
+		smu.Lock()
+		for _, c := range q.pending {
+			if !sent[c.Command.CommandID] {
+				batch = append(batch, c)
+				sent[c.Command.CommandID] = true
+				if p.states[c.Command.CommandID] == StateQueued {
+					p.states[c.Command.CommandID] = StateDelivered
+				}
+			}
+		}
+		smu.Unlock()
+		p.mu.Unlock()
+
+		for _, c := range batch {
+			if err := enc.Encode(c); err != nil {
+				return
+			}
+		}
+		if len(batch) > 0 {
+			flusher.Flush()
+		}
+		select {
+		case <-wake:
+		case <-readErr:
+			return
+		case <-r.Context().Done():
+			return
+		}
+	}
+}
+
+// known reports whether a node exists.
+func (r *Registry) known(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	_, ok := r.nodes[id]
+	return ok
+}

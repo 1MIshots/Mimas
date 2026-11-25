@@ -1,9 +1,9 @@
 # A0-05 Compiler — отчёт спайка
 
-- **Статус:** в работе. Модельная часть проверена, проверка реальным движком ещё не сделана.
+- **Статус:** модель проверена; формат runtime JSON принят реальным Xray 26.10.31 (`xray run -test`, см. A0-01).
 - **Дата:** 2026-11-25
 - **Требования:** MIM-CFG-001, MIM-CFG-003, MIM-CFG-004, MIM-CFG-005, §4.1, §4.2 ТЗ
-- **Окружение:** Go 1.24.7, linux/amd64, только стандартная библиотека. Реальный Xray **не запускался**.
+- **Окружение:** Go 1.24.7, linux/amd64, только стандартная библиотека. Проверка движком: Xray-core 26.10.31 в рамках A0-01.
 
 ## Что проверялось
 
@@ -36,17 +36,11 @@
 
 ## Что ещё не проверено (блокирует закрытие A0-05)
 
-- [ ] **Реальный Xray принимает runtime JSON.** На тестовом VPS:
-  ```sh
-  go run ./spikes/a0-05-compiler/cmd/mimas-compile -spec …/spec.json -access …/access.json \
-     -secrets <файл с реальным ключом x25519> -out /tmp/mimas-out
-  xray run -test -c /tmp/mimas-out/runtime.json
-  ```
-  Особенно проверить: `api.listen` вместо отдельного API-inbound и `realitySettings.target` (а не старое `dest`) для закреплённой версии Xray.
+- [x] **Реальный Xray принимает runtime JSON.** `xray run -test -c runtime.json` на Xray 26.10.31 — ok: `api.listen` и `realitySettings.target` поддерживаются (spikes/a0-01-engine/REPORT.md). Конфигурация собрана из golden-фикстур с настоящим ключом x25519.
 - [ ] Нормализация чисел: `1e2` и `100` сейчас разные значения для хеша. Решить: нормализовать или запрещать экспоненциальную запись в overrides.
 - [ ] Миграции схемы Spec (`schema_version` 1 → 2) и хранение старых ревизий — в Foundation.
 - [ ] Отображение конфликтов в UI и формат diff — в фазе C.
 
 ## Решение
 
-**Предварительно accepted** для модели overrides и разделения structural/runtime/access. Окончательное решение — после проверки `xray run -test` в рамках A0-01.
+**Accepted** для модели overrides и разделения structural/runtime/access. Открытые пункты выше — не блокеры A0, они переходят в фазу C.

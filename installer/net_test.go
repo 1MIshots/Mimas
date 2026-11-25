@@ -68,6 +68,10 @@ case "$*" in
   "is-active --quiet ssh.socket") [[ "${STUB_SOCKET:-1}" == 1 ]] ;;
   "stop mimas-net-rollback.timer") rm -f "$MIMAS_ROOT/timer.cmd" ;;
   "restart ssh.socket"|"reload ssh.service") [[ "${STUB_RELOAD_FAIL:-}" != 1 ]] ;;
+  "daemon-reload") [[ "${STUB_DAEMON_RELOAD_FAIL:-}" != 1 ]] ;;
+  "enable mimas-net-boot.service")
+    d="$MIMAS_ROOT/` + dropinRel + `" u="$MIMAS_ROOT/etc/systemd/system/mimas-net-boot.service"
+    echo "  [dropin:$([[ -f "$d" ]] && echo yes || echo no) unit:$([[ -f "$u" ]] && echo yes || echo no)]" >>"$MIMAS_ROOT/calls.log" ;;
   *) exit 0 ;;
 esac
 `,
@@ -137,7 +141,7 @@ func (n *netEnv) exec(t *testing.T, extraEnv []string, argv ...string) result {
 
 // fireTimer runs the command the rollback timer was armed with, the way
 // systemd would when nobody confirmed in time.
-func (n *netEnv) fireTimer(t *testing.T) result {
+func (n *netEnv) fireTimer(t *testing.T, extraEnv ...string) result {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(n.root, "timer.cmd"))
 	if err != nil {
@@ -145,6 +149,7 @@ func (n *netEnv) fireTimer(t *testing.T) result {
 	}
 	cmd := exec.Command("bash", "-c", "exec "+string(b))
 	cmd.Env = append(os.Environ(), "MIMAS_ROOT="+n.root, "PATH="+n.bin+string(os.PathListSeparator)+os.Getenv("PATH"), "SSH_CONNECTION=")
+	cmd.Env = append(cmd.Env, extraEnv...)
 	out, err := cmd.CombinedOutput()
 	code := 0
 	if ee, ok := err.(*exec.ExitError); ok {
@@ -638,6 +643,87 @@ func TestNetIncompleteRollbackCannotBeConfirmed(t *testing.T) {
 	mustOK(t, n.fireTimer(t))
 	if n.status() != "rolled-back" {
 		t.Fatalf("timer did not finish the rollback: status %q", n.status())
+	}
+	if _, ok := n.read(dropinRel); ok {
+		t.Fatal("drop-in left after the retried rollback")
+	}
+}
+
+// --- second review (PR #8) --------------------------------------------------
+
+// The boot hook must be installed and enabled BEFORE the first live change:
+// a reboot right after the drop-in is written would otherwise leave a pending
+// change with neither a timer (lost on reboot) nor a boot hook to undo it.
+func TestNetBootHookInstalledBeforeFirstLiveChange(t *testing.T) {
+	n := newNetEnv(t)
+	mustOK(t, apply(t, n, sshFrom("22"), "--ssh-port", "2222"))
+	c := n.calls()
+	if !strings.Contains(c, "enable mimas-net-boot.service\n  [dropin:no unit:yes]") {
+		t.Fatalf("boot hook enabled after the sshd drop-in was written (or not at all):\n%s", c)
+	}
+	if strings.Index(c, "enable mimas-net-boot.service") > strings.Index(c, "nft -f") {
+		t.Fatalf("boot hook enabled after the firewall change:\n%s", c)
+	}
+}
+
+// If the rollback run by the timer fails, systemd itself must retry it: the
+// transient service is created with Restart=on-failure and no start limit,
+// and the failed run exits non-zero so that the restart happens.
+func TestNetTimerRollbackFailureIsRetried(t *testing.T) {
+	n := newNetEnv(t)
+	mustOK(t, apply(t, n, sshFrom("22"), "--ssh-port", "2222"))
+	var run string
+	for _, l := range strings.Split(n.calls(), "\n") {
+		if strings.HasPrefix(l, "systemd-run") {
+			run = l
+		}
+	}
+	for _, p := range []string{"--property=Restart=on-failure", "--property=RestartSec=", "--property=StartLimitIntervalSec=0"} {
+		if !strings.Contains(run, p) {
+			t.Errorf("rollback service lacks %s: %q", p, run)
+		}
+	}
+	res := n.fireTimer(t, "STUB_RELOAD_FAIL=1")
+	if res.code == 0 {
+		t.Fatalf("failed rollback exited 0, systemd would not retry it:\n%s", res.output)
+	}
+	if n.status() != "rollback-incomplete" || !n.timerArmed() {
+		t.Fatalf("after a failed timer rollback: status %q, timer %v", n.status(), n.timerArmed())
+	}
+	mustOK(t, n.fireTimer(t)) // systemd's restart, now succeeding
+	if n.status() != "rolled-back" {
+		t.Fatalf("retry did not finish the rollback: %q", n.status())
+	}
+}
+
+// A rollback at boot that fails arms a retry timer (it cannot wait at boot).
+func TestNetBootRollbackFailureArmsRetry(t *testing.T) {
+	n := newNetEnv(t)
+	mustOK(t, apply(t, n, sshFrom("22"), "--ssh-port", "2222"))
+	os.Remove(filepath.Join(n.root, "timer.cmd")) // reboot: transient timer gone
+	os.Remove(filepath.Join(n.root, "nft.table"))
+	res := n.run(t, []string{"STUB_DAEMON_RELOAD_FAIL=1"}, "net", "boot")
+	if res.code == 0 {
+		t.Fatalf("incomplete boot rollback reported success:\n%s", res.output)
+	}
+	if n.status() != "rollback-incomplete" || !n.timerArmed() {
+		t.Fatalf("after a failed boot rollback: status %q, retry timer %v", n.status(), n.timerArmed())
+	}
+	// at boot a blocking systemd-run would wait for sysinit.target, which
+	// waits for the boot unit itself
+	lines := strings.Split(strings.TrimSpace(n.calls()), "\n")
+	var bootRun string
+	for _, l := range lines {
+		if strings.HasPrefix(l, "systemd-run") {
+			bootRun = l // the last one is the retry armed at boot
+		}
+	}
+	if !strings.Contains(bootRun, "--no-block") {
+		t.Fatalf("retry timer armed at boot without --no-block: %q", bootRun)
+	}
+	mustOK(t, n.fireTimer(t))
+	if n.status() != "rolled-back" {
+		t.Fatalf("retry after boot did not finish the rollback: %q", n.status())
 	}
 	if _, ok := n.read(dropinRel); ok {
 		t.Fatal("drop-in left after the retried rollback")

@@ -461,10 +461,17 @@ wait_listening() { # port [tries]
   return 1
 }
 
-arm_timer() { # seconds
-  systemctl stop "$TIMER_UNIT.timer" >/dev/null 2>&1 || true
+arm_timer() { # seconds [boot]
+  # Restart=on-failure without a start limit: if the rollback itself fails,
+  # systemd keeps retrying it every 15 s until it succeeds.
+  # At boot (inside mimas-net-boot.service) nothing may wait for a job: a
+  # timer's start job waits for sysinit.target, which waits for this unit.
+  local nb=()
+  if [[ "${2:-}" == boot ]]; then nb=(--no-block); fi
+  systemctl "${nb[@]}" stop "$TIMER_UNIT.timer" >/dev/null 2>&1 || true
   systemctl reset-failed "$TIMER_UNIT.service" "$TIMER_UNIT.timer" >/dev/null 2>&1 || true
-  systemd-run --quiet --unit="$TIMER_UNIT" --on-active="${1}s" --timer-property=AccuracySec=1s \
+  systemd-run "${nb[@]}" --quiet --unit="$TIMER_UNIT" --on-active="${1}s" --timer-property=AccuracySec=1s \
+    --property=Restart=on-failure --property=RestartSec=15s --property=StartLimitIntervalSec=0 \
     --description="Mimas: undo unconfirmed SSH/firewall change" \
     "$NET_SELF" net rollback --reason timeout >/dev/null
 }
@@ -480,6 +487,16 @@ net_backup() {
   nft list table "$NFT_FAMILY" "$NFT_NAME" >"$NET_BACKUP/table.nft" 2>/dev/null || rm -f "$NET_BACKUP/table.nft"
 }
 
+restore_file() { # index in NET_FILES: back to the backed-up copy, or removed if there was none
+  local f=${NET_FILES[$1]}
+  if [[ -e "$NET_BACKUP/file.$1" ]]; then
+    cp -p -- "$NET_BACKUP/file.$1" "$f.mimas-tmp" && mv -f -- "$f.mimas-tmp" "$f"
+  else
+    if [[ "$f" == "$BOOT_UNIT" && -e "$f" ]]; then systemctl disable mimas-net-boot.service >/dev/null 2>&1 || true; fi
+    rm -f -- "$f"
+  fi
+}
+
 net_restore() { # [boot] — best effort: every step is attempted; returns 1 if any failed
   local i f rc=0 boot=${1:-}
   # firewall first: it is the more likely cause of a lockout
@@ -489,17 +506,7 @@ net_restore() { # [boot] — best effort: every step is attempted; returns 1 if 
   elif nft list table "$NFT_FAMILY" "$NFT_NAME" >/dev/null 2>&1; then
     nft delete table "$NFT_FAMILY" "$NFT_NAME" || rc=1
   fi
-  if [[ ! -e "$NET_BACKUP/file.2" && -e "$BOOT_UNIT" ]]; then
-    systemctl disable mimas-net-boot.service >/dev/null 2>&1 || true
-  fi
-  for i in "${!NET_FILES[@]}"; do
-    f=${NET_FILES[$i]}
-    if [[ -e "$NET_BACKUP/file.$i" ]]; then
-      { cp -p -- "$NET_BACKUP/file.$i" "$f.mimas-tmp" && mv -f -- "$f.mimas-tmp" "$f"; } || rc=1
-    else
-      rm -f -- "$f" || rc=1
-    fi
-  done
+  for i in "${!NET_FILES[@]}"; do restore_file "$i" || rc=1; done
   # early in boot /run/sshd (normally made by ssh.service) does not exist yet,
   # and without it "sshd -t" fails on any configuration
   if [[ "$boot" == boot && ! -d "$ROOT/run/sshd" ]]; then mkdir -p -m 0755 "$ROOT/run/sshd"; fi
@@ -602,17 +609,19 @@ cmd_net_apply() {
   net_backup
   install -m 0700 "${BASH_SOURCE[0]}" "$NET_SELF" # stable copy for the timer and the boot unit
   net_state_write pending "arming rollback timer"
-  if ! arm_timer "$secs"; then
-    net_state_write failed "rollback timer could not be armed"
-    die "$E_NET" "cannot arm the rollback timer (systemd-run); nothing changed"
+  # Both safety nets exist before the first live change: the boot hook (a
+  # reboot loses the transient timer) and the timer (a lost session).
+  write_boot_unit
+  if ! systemctl enable mimas-net-boot.service >/dev/null 2>&1 || ! arm_timer "$secs"; then
+    restore_file 2 || true
+    net_state_write failed "boot hook or rollback timer could not be set up"
+    die "$E_NET" "cannot set up the boot hook or the rollback timer (systemd-run); nothing changed"
   fi
   say "rollback timer armed: the change is undone in ${secs}s unless confirmed"
 
   # ---- live changes start here; every failure rolls back immediately
   put_file "$NET_CAND/dropin.pending" "$SSH_DROPIN" 0644 || net_fail "cannot write $SSH_DROPIN"
   sshd -t || net_fail "sshd rejected the new configuration (sshd -t)"
-  write_boot_unit
-  systemctl enable mimas-net-boot.service >/dev/null 2>&1 || net_fail "cannot enable the boot hook"
   ssh_reload || net_fail "ssh could not be reloaded"
   nft -f "$NET_CAND/fw.pending" || net_fail "the firewall could not be applied"
   for p in $N_NEW; do wait_listening "$p" || net_fail "sshd is not listening on port $p"; done
@@ -699,7 +708,8 @@ cmd_net_boot() { # from mimas-net-boot.service
       net_state_write rolled-back "reboot before confirmation"
     else
       net_state_write rollback-incomplete "boot rollback incomplete"
-      die "$E_NET" "boot rollback incomplete"
+      arm_timer 30 boot || say "WARNING: cannot arm a retry timer; run 'net rollback' or use the provider's console"
+      die "$E_NET" "boot rollback incomplete; a retry is scheduled in 30s"
     fi
     say "unconfirmed change from before the reboot rolled back"
   elif [[ -f "$FW_FILE" ]]; then

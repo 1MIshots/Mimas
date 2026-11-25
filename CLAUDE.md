@@ -19,7 +19,7 @@ Mimas — self-hosted система управления сетевыми но�
 |---|---|---|
 | A0-01 Xray | `spikes/a0-01-engine` | часть 1 (loopback) готова; часть 2 — на VPS у владельца |
 | A0-02 канал Panel↔Node | `spikes/a0-02-channel` | готов на loopback; нет реальной сети/NAT, Nginx-варианта, heartbeat по таймеру, N/N−1 |
-| A0-03 клиент Happ | `spikes/a0-03-client` | стенд на VPS готов и проверен снаружи (Xray 26.10.31 REALITY + сервер подписки); **ждёт проверки на телефоне владельца** (`docs/runbooks/a0-03-happ.md`) |
+| A0-03 клиент Happ | `spikes/a0-03-client` | **go**: Happ 4.11.2 Android 16 — импорт, подключение, заголовки статуса, метаданные (`x-hwid`, ОС, модель, локаль; в User-Agent есть идентификатор); iOS/INCY/ClickHide не проверены |
 | A0-04 установщик | `installer/`, `spikes/a0-04-installer` | часть 1 готова; **следующий шаг: SSH/firewall с проверкой доступа и автооткатом**; часть 2 — на VPS |
 | A0-05 компилятор | `spikes/a0-05-compiler` | готов, конфиг принят реальным Xray 26.10.31 |
 | A0-06 квоты/restore | `spikes/a0-06-quota` | модель готова (400 сценариев симуляции) |
@@ -76,6 +76,6 @@ bash -n <script.sh>             # синтаксис shell; в CI ещё shellch
 ## Следующие шаги
 
 1. A0-04: изменения SSH и firewall — транзакционно, с проверкой, что новый вход работает, и автоматическим откатом по таймеру (§6, MIM-NODE-005). Тесты — в `MIMAS_ROOT`, плюс сценарий для VPS.
-2. A0-03: получить от владельца результаты Happ, собрать `run.sh summary`, остановить стенд (`run.sh stop`), заполнить REPORT и `docs/compatibility.md`.
+2. A0-03 выполнен для Happ 4.11.2 Android. При возможности — iOS и другие клиенты.
 3. Получить от владельца результаты VPS-тестов, внести их в REPORT.md и `docs/compatibility.md`.
 4. По итогам A0 — ADR канала, Access State/отзыва, AuthorizationLease, fencing эпохи. Затем Foundation A1 (§16): схема БД (ADR-0002), минимальный API, авторизация.

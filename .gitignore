@@ -1,0 +1,25 @@
+# Secrets — never commit
+*.key
+*.pem
+*.age
+age-key*.txt
+.env
+.env.*
+!.env.example
+secrets/
+inventory.local*
+
+# Go
+/bin/
+*.test
+*.out
+coverage.*
+
+# Node / web
+node_modules/
+web/dist/
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store

@@ -548,6 +548,11 @@ func TestNetBootRollbackDoesNotRestartSSH(t *testing.T) {
 	if !strings.Contains(c, "systemctl daemon-reload") {
 		t.Fatalf("boot rollback must regenerate ssh.socket via daemon-reload:\n%s", c)
 	}
+	// Found on the real VPS: early in boot /run/sshd is missing and "sshd -t"
+	// fails on any configuration.
+	if !exists(n.root, "run/sshd") {
+		t.Fatal("boot rollback did not create /run/sshd before sshd -t")
+	}
 	if n.status() != "rolled-back" {
 		t.Fatalf("status %q", n.status())
 	}

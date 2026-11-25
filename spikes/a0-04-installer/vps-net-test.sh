@@ -71,8 +71,11 @@ life() { # run a command through the lifeline; prints its output, returns its ex
 }
 fresh() { local p=$1; shift; ssh "${SSHO[@]}" -o ControlPath=none -p "$p" "$H" "$@"; } # a NEW connection
 net() { life "sudo -n $INST net $* 2>&1"; }
-status() { life "sudo -n $INST net status 2>/dev/null" | sed -n 's/^status=//p'; }
-reason() { life "sudo -n $INST net status 2>/dev/null" | sed -n 's/^reason=//p'; }
+# No pipelines with life(): the coprocess file descriptors are not available
+# to the subshell of a pipeline element ("Bad file descriptor").
+state_field() { local s; s=$(life "sudo -n $INST net status 2>/dev/null"); sed -n "s/^$1=//p" <<<"$s"; }
+status() { state_field status; }
+reason() { state_field reason; }
 trap '[[ -n "${LIFE_PID:-}" ]] && kill "$LIFE_PID" 2>/dev/null' EXIT
 
 # ---- preflight (nothing is changed yet)

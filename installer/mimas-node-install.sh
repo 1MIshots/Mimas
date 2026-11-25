@@ -500,6 +500,9 @@ net_restore() { # [boot] — best effort: every step is attempted; returns 1 if 
       rm -f -- "$f" || rc=1
     fi
   done
+  # early in boot /run/sshd (normally made by ssh.service) does not exist yet,
+  # and without it "sshd -t" fails on any configuration
+  if [[ "$boot" == boot && ! -d "$ROOT/run/sshd" ]]; then mkdir -p -m 0755 "$ROOT/run/sshd"; fi
   sshd -t >/dev/null 2>&1 || say "WARNING: the restored sshd configuration does not pass 'sshd -t'"
   if [[ "$boot" == boot ]]; then
     # Inside mimas-net-boot.service (ordered before ssh.socket): never wait for

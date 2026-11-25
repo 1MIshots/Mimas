@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "base_revision": 7,
+  "ops": [
+    {
+      "op": "merge",
+      "collection": "inbounds",
+      "id": "ib_8k2m4q",
+      "path": "/sniffing",
+      "value": {
+        "routeOnly": true
+      },
+      "expect": "413a3c538c3d27c0"
+    },
+    {
+      "op": "merge",
+      "collection": "inbounds",
+      "id": "ib_8k2m4q",
+      "path": "/streamSettings/sockopt",
+      "value": {
+        "tcpFastOpen": true
+      },
+      "expect": "ed18bde52cb404b3"
+    },
+    {
+      "op": "add",
+      "collection": "outbounds",
+      "id": "ob_ipv4onl",
+      "value": {
+        "protocol": "freedom",
+        "settings": {
+          "domainStrategy": "UseIPv4"
+        },
+        "tag": "direct-v4"
+      },
+      "after": "ob_direct1"
+    },
+    {
+      "op": "add",
+      "collection": "rules",
+      "id": "rl_v4only1",
+      "value": {
+        "domain": [
+          "domain:example.org"
+        ],
+        "outboundTag": "direct-v4",
+        "type": "field"
+      }
+    },
+    {
+      "op": "move",
+      "collection": "rules",
+      "id": "rl_v4only1",
+      "after": "",
+      "expect_prev": "rl_bittorr"
+    }
+  ]
+}

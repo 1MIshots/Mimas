@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "revision": 7,
+  "log_level": "warning",
+  "control_api": "127.0.0.1:10085",
+  "inbounds": [
+    {
+      "id": "ib_8k2m4q",
+      "tag": "vless-reality",
+      "listen": "0.0.0.0",
+      "port": 443,
+      "protocol": "vless",
+      "flow": "xtls-rprx-vision",
+      "reality": {
+        "target": "www.example.com:443",
+        "server_names": ["www.example.com"],
+        "private_key_ref": "secret://engine-private/reality-main@v1",
+        "short_ids": ["6ba85179e30d4fc2"]
+      }
+    }
+  ],
+  "outbounds": [
+    {"id": "ob_direct1", "tag": "direct", "protocol": "freedom"},
+    {"id": "ob_block01", "tag": "block", "protocol": "blackhole"}
+  ],
+  "routing_rules": [
+    {"id": "rl_private", "ips": ["geoip:private"], "outbound_tag": "block"},
+    {"id": "rl_bittorr", "domains": ["geosite:category-public-tracker"], "outbound_tag": "block"}
+  ]
+}

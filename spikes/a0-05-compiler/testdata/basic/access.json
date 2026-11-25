@@ -1,0 +1,7 @@
+{
+  "version": 42,
+  "entries": [
+    {"user_id": "u_bob", "inbound_id": "ib_8k2m4q", "credential": "2f1c1b52-9a1e-4a8e-9c44-3f9a7c0d5b21"},
+    {"user_id": "u_alice", "inbound_id": "ib_8k2m4q", "credential": "8d3e0a4b-6c2f-4e19-8b7a-1c5d9e2f4a60"}
+  ]
+}

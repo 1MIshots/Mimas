@@ -1,0 +1,121 @@
+{
+  "api": {
+    "listen": "127.0.0.1:10085",
+    "services": [
+      "HandlerService",
+      "StatsService"
+    ],
+    "tag": "api"
+  },
+  "inbounds": [
+    {
+      "listen": "0.0.0.0",
+      "port": 443,
+      "protocol": "vless",
+      "settings": {
+        "clients": [
+          {
+            "email": "u_alice",
+            "flow": "xtls-rprx-vision",
+            "id": "8d3e0a4b-6c2f-4e19-8b7a-1c5d9e2f4a60",
+            "level": 0
+          },
+          {
+            "email": "u_bob",
+            "flow": "xtls-rprx-vision",
+            "id": "2f1c1b52-9a1e-4a8e-9c44-3f9a7c0d5b21",
+            "level": 0
+          }
+        ],
+        "decryption": "none"
+      },
+      "sniffing": {
+        "destOverride": [
+          "http",
+          "tls",
+          "quic"
+        ],
+        "enabled": true,
+        "routeOnly": true
+      },
+      "streamSettings": {
+        "network": "tcp",
+        "realitySettings": {
+          "privateKey": "TEST-ONLY-not-a-real-x25519-private-key",
+          "serverNames": [
+            "www.example.com"
+          ],
+          "shortIds": [
+            "6ba85179e30d4fc2"
+          ],
+          "show": false,
+          "target": "www.example.com:443"
+        },
+        "security": "reality",
+        "sockopt": {
+          "tcpFastOpen": true
+        }
+      },
+      "tag": "vless-reality"
+    }
+  ],
+  "log": {
+    "loglevel": "warning"
+  },
+  "outbounds": [
+    {
+      "protocol": "freedom",
+      "tag": "direct"
+    },
+    {
+      "protocol": "freedom",
+      "settings": {
+        "domainStrategy": "UseIPv4"
+      },
+      "tag": "direct-v4"
+    },
+    {
+      "protocol": "blackhole",
+      "tag": "block"
+    }
+  ],
+  "policy": {
+    "levels": {
+      "0": {
+        "statsUserDownlink": true,
+        "statsUserUplink": true
+      }
+    },
+    "system": {
+      "statsInboundDownlink": true,
+      "statsInboundUplink": true
+    }
+  },
+  "routing": {
+    "domainStrategy": "AsIs",
+    "rules": [
+      {
+        "domain": [
+          "domain:example.org"
+        ],
+        "outboundTag": "direct-v4",
+        "type": "field"
+      },
+      {
+        "ip": [
+          "geoip:private"
+        ],
+        "outboundTag": "block",
+        "type": "field"
+      },
+      {
+        "domain": [
+          "geosite:category-public-tracker"
+        ],
+        "outboundTag": "block",
+        "type": "field"
+      }
+    ]
+  },
+  "stats": {}
+}

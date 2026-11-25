@@ -1,0 +1,19 @@
+# Архитектурные решения (ADR)
+
+Новое решение — копия `0000-template.md` со следующим номером. Принятый ADR не переписывается: новое решение оформляется отдельным ADR со статусом `superseded by`.
+
+| № | Решение | Статус | Пункт §17.1 |
+|---|---|---|---|
+| [0001](0001-mvp-scope.md) | Состав MVP и измеримые цели | accepted | 1, 8 (бюджеты) |
+| [0002](0002-postgresql-migrations-restore.md) | PostgreSQL 18, goose, pg_dump, роли БД | accepted | 6 |
+| [0003](0003-keys-secrets-backup-encryption.md) | KEK/DEK, токены, age-шифрование бэкапов | accepted | 6 |
+| [0004](0004-repository-and-workflow.md) | Monorepo, порядок работы; лицензия — открыта | accepted / лицензия открыта | 7 |
+
+## Ожидают A0
+
+| Решение | Спайк |
+|---|---|
+| Управляющий канал, mTLS-схема, enrollment, версионирование | A0-02, A0-04 |
+| Access State, отзыв, TTL AuthorizationLease | A0-01, A0-03, A0-06 |
+| Control epoch / fencing, перенос счётного узла | A0-02, A0-06 |
+| Mimas Spec, overrides, интерфейс адаптера | A0-05 |

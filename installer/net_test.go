@@ -34,7 +34,7 @@ d="$MIMAS_ROOT/` + dropinRel + `"
 case "$1" in
   -T)
     if [[ -f "$d" ]] && grep -q '^Port ' "$d"; then awk '$1=="Port" {print "port " $2}' "$d"
-    else echo "port ${STUB_SSHD_PORT:-22}"; fi ;;
+    else for p in ${STUB_SSHD_PORT:-22}; do echo "port $p"; done; fi ;;
   -t) [[ "${STUB_SSHD_T_FAIL:-}" == 1 ]] && { echo "sshd: bad configuration" >&2; exit 255; }; exit 0 ;;
 esac
 `,
@@ -67,17 +67,26 @@ echo "systemctl $*" >>"$MIMAS_ROOT/calls.log"
 case "$*" in
   "is-active --quiet ssh.socket") [[ "${STUB_SOCKET:-1}" == 1 ]] ;;
   "stop mimas-net-rollback.timer") rm -f "$MIMAS_ROOT/timer.cmd" ;;
+  "restart ssh.socket"|"reload ssh.service") [[ "${STUB_RELOAD_FAIL:-}" != 1 ]] ;;
   *) exit 0 ;;
 esac
 `,
+	// ss -Hltn: sshd ports (from the drop-in, or STUB_SS_PORTS) plus
+	// STUB_SS_EXTRA (other TCP services); ss -Hlun: STUB_SS_UDP.
 	"ss": `#!/usr/bin/env bash
 echo "ss $*" >>"$MIMAS_ROOT/calls.log"
 d="$MIMAS_ROOT/` + dropinRel + `"
+if [[ "$1" == *u* ]]; then
+  for p in ${STUB_SS_UDP:-}; do echo "UNCONN 0 0 0.0.0.0:$p 0.0.0.0:*"; done
+  exit 0
+fi
 ports=${STUB_SS_PORTS:-}
 if [[ -z "$ports" ]]; then
-  if [[ -f "$d" ]] && grep -q '^Port ' "$d"; then ports=$(awk '$1=="Port" {print $2}' "$d"); else ports=22; fi
+  if [[ -f "$d" ]] && grep -q '^Port ' "$d"; then ports=$(awk '$1=="Port" {print $2}' "$d"); else ports=${STUB_SSHD_PORT:-22}; fi
 fi
-for p in $ports; do echo "LISTEN 0 4096 0.0.0.0:$p 0.0.0.0:*"; done
+for p in $ports ${STUB_SS_EXTRA:-}; do echo "LISTEN 0 4096 0.0.0.0:$p 0.0.0.0:*"; done
+echo "LISTEN 0 4096 127.0.0.53%lo:53 0.0.0.0:*"
+echo "LISTEN 0 4096 [::1]:8080 [::]:*"
 `,
 }
 
@@ -514,6 +523,119 @@ func TestNetBootAfterRollbackLoadsPreviouslyConfirmedFirewall(t *testing.T) {
 	}
 	if d, _ := n.read(dropinRel); strings.Join(ports(d), ",") != "2222" {
 		t.Fatalf("sshd drop-in after rollback: %q", d)
+	}
+}
+
+// --- review fixes ------------------------------------------------------------
+
+// Review #1: at boot the rollback runs inside mimas-net-boot.service, ordered
+// before ssh.socket. A blocking "systemctl restart ssh.socket" there would
+// wait for a job that waits for this very unit: boot deadlock. At boot only
+// daemon-reload (regenerates ssh.socket from the restored config) is allowed.
+func TestNetBootRollbackDoesNotRestartSSH(t *testing.T) {
+	n := newNetEnv(t)
+	mustOK(t, apply(t, n, sshFrom("22"), "--ssh-port", "2222"))
+	unit, _ := n.read("etc/systemd/system/mimas-net-boot.service")
+	if !strings.Contains(unit, "Before=network-pre.target ssh.socket ssh.service") {
+		t.Fatalf("boot unit must run before ssh.socket:\n%s", unit)
+	}
+	before := len(n.calls())
+	mustOK(t, n.run(t, nil, "net", "boot"))
+	c := n.calls()[before:]
+	if strings.Contains(c, "restart ssh.socket") || strings.Contains(c, "reload ssh.service") || strings.Contains(c, "systemctl is-active") {
+		t.Fatalf("boot rollback touched the ssh units (deadlock risk):\n%s", c)
+	}
+	if !strings.Contains(c, "systemctl daemon-reload") {
+		t.Fatalf("boot rollback must regenerate ssh.socket via daemon-reload:\n%s", c)
+	}
+	if n.status() != "rolled-back" {
+		t.Fatalf("status %q", n.status())
+	}
+}
+
+// Review #2: uninstall must not delete what the boot hook and the rollback
+// timer execute, and must not run while a change is pending.
+func TestNetUninstallKeepsNetworkState(t *testing.T) {
+	r, n := newRelease(t), newNetEnv(t)
+	mustOK(t, install(t, r, n.root, r.publish(t, "0.1.0")))
+	mustOK(t, apply(t, n, sshFrom("22"), "--ssh-port", "2222"))
+	mustFail(t, n.run(t, nil, "uninstall", "--yes"), "pending")
+	if !exists(n.root, "opt/mimas-node/current") {
+		t.Fatal("uninstall proceeded while a network change was pending")
+	}
+	mustOK(t, n.run(t, sshFrom("2222"), "net", "confirm"))
+	mustOK(t, n.run(t, nil, "uninstall", "--yes", "--purge"))
+	for _, rel := range []string{"var/lib/mimas-node/net/mimas-node-install.sh", netState, fwFileRel} {
+		if !exists(n.root, rel) {
+			t.Errorf("%s removed by uninstall: the boot hook would lose the committed firewall", rel)
+		}
+	}
+	if exists(n.root, "opt/mimas-node") || exists(n.root, "var/lib/mimas-node/installed") {
+		t.Fatal("program files left after uninstall")
+	}
+}
+
+// Review #3: without --ssh-port every current sshd port is kept.
+func TestNetWithoutSSHPortKeepsAllCurrentPorts(t *testing.T) {
+	n := newNetEnv(t)
+	n.env = []string{"STUB_SSHD_PORT=22 2200"}
+	mustOK(t, apply(t, n, sshFrom("22"), "--allow", "tcp:443"))
+	mustOK(t, n.run(t, sshSession("50400", "2200"), "net", "confirm"))
+	d, _ := n.read(dropinRel)
+	if got := strings.Join(ports(d), ","); got != "22,2200" {
+		t.Fatalf("final sshd ports %q, want 22,2200", got)
+	}
+	tbl, _ := n.read("nft.table")
+	if !fwAllows(tbl, "tcp", "22") || !fwAllows(tbl, "tcp", "2200") || !fwAllows(tbl, "tcp", "443") {
+		t.Fatalf("final firewall:\n%s", tbl)
+	}
+}
+
+// Review #4: a new SSH port already used by another service is refused
+// before anything changes (the listening check could not tell them apart).
+func TestNetNewPortInUseRefusedBeforeAnyChange(t *testing.T) {
+	n := newNetEnv(t)
+	mustFail(t, apply(t, n, append(sshFrom("22"), "STUB_SS_EXTRA=8443"), "--ssh-port", "8443"), "already in use")
+	if strings.Contains(n.calls(), "systemd-run") {
+		t.Fatal("timer armed although the port is taken")
+	}
+	if _, ok := n.read(dropinRel); ok {
+		t.Fatal("sshd changed although the port is taken")
+	}
+}
+
+// Review #5: services listening on public addresses that the new firewall
+// will block are named before the change is confirmed.
+func TestNetWarnsAboutBlockedListeningServices(t *testing.T) {
+	n := newNetEnv(t)
+	res := apply(t, n, append(sshFrom("22"), "STUB_SS_EXTRA=443", "STUB_SS_UDP=443 51820"), "--ssh-port", "2222", "--allow", "udp:443")
+	mustOK(t, res)
+	if !strings.Contains(res.output, "tcp/443") || !strings.Contains(res.output, "udp/51820") {
+		t.Fatalf("no warning about blocked listening services:\n%s", res.output)
+	}
+	for _, quiet := range []string{"udp/443", "tcp/22 ", "tcp/53", "tcp/8080"} {
+		if strings.Contains(res.output, quiet) {
+			t.Errorf("warned about allowed or loopback port %q:\n%s", quiet, res.output)
+		}
+	}
+}
+
+// Review #6: after an incomplete immediate rollback the transaction is being
+// undone; confirm must not commit it, while the timer still finishes the undo.
+func TestNetIncompleteRollbackCannotBeConfirmed(t *testing.T) {
+	n := newNetEnv(t)
+	mustFail(t, apply(t, n, append(sshFrom("22"), "STUB_RELOAD_FAIL=1"), "--ssh-port", "2222"), "INCOMPLETE")
+	if n.status() != "rollback-incomplete" || !n.timerArmed() {
+		t.Fatalf("status %q, timer %v", n.status(), n.timerArmed())
+	}
+	mustFail(t, n.run(t, sshFrom("2222"), "net", "confirm"), "no pending")
+	mustFail(t, apply(t, n, sshFrom("22"), "--ssh-port", "2200"), "pending")
+	mustOK(t, n.fireTimer(t))
+	if n.status() != "rolled-back" {
+		t.Fatalf("timer did not finish the rollback: status %q", n.status())
+	}
+	if _, ok := n.read(dropinRel); ok {
+		t.Fatal("drop-in left after the retried rollback")
 	}
 }
 

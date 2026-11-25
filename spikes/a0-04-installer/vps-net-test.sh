@@ -3,8 +3,9 @@
 #
 #   bash spikes/a0-04-installer/vps-net-test.sh <ssh-alias> --i-understand-this-is-a-test-vps [--with-reboot]
 #
-# Runs on YOUR computer (Linux, macOS or Git Bash on Windows), not on the
-# server: only a connection from outside shows whether a NEW SSH login works.
+# Runs on YOUR computer with bash 4+ (Linux, Git Bash on Windows; on macOS
+# install a newer bash, e.g. "brew install bash"), not on the server: only a
+# connection from outside shows whether a NEW SSH login works.
 # The server user needs passwordless sudo for the duration of the test.
 #
 # Safety: a "lifeline" SSH connection on port 22 is opened first and kept for
@@ -25,6 +26,7 @@
 # Result: ./a0-04-net-results.md (no IP addresses or secrets inside).
 set -uo pipefail
 
+((BASH_VERSINFO[0] >= 4)) || { echo "bash 4 or newer is required (this is bash $BASH_VERSION); on macOS: brew install bash"; exit 2; }
 H=${1:-}
 [[ -n "$H" && "${2:-}" == "--i-understand-this-is-a-test-vps" ]] || {
   echo "usage: bash $0 <ssh-alias> --i-understand-this-is-a-test-vps [--with-reboot]"; exit 2; }

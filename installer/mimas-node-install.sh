@@ -289,20 +289,34 @@ cmd_uninstall() {
       *) usage ;;
     esac
   done
+  # SSH/firewall settings belong to "net": the boot hook and the rollback timer
+  # execute files in $NET_DIR, so uninstall never removes them.
+  local net_st
+  net_st=$(net_state_get status)
+  ! net_open "$net_st" ||
+    die "$E_NET" "a network change is pending: confirm it (net confirm) or undo it (net rollback) before uninstalling"
   say "uninstall plan:"
   say "  stop and disable service mimas-node"
-  say "  remove $OPT, $UNIT, $STATE_DIR"
+  say "  remove $OPT, $UNIT, $STATE_DIR (except $NET_DIR)"
   if [[ $purge -eq 1 ]]; then
     say "  REMOVE node identity and configuration in $ETC (--purge): the node must be re-enrolled"
   else
     say "  keep $ETC (node identity); add --purge to remove it"
   fi
+  if [[ -n "$net_st" ]]; then say "  keep SSH/firewall settings managed by 'net' ($NET_DIR, $FW_FILE, $SSH_DROPIN)"; fi
   [[ $yes -eq 1 ]] || { say "nothing changed; repeat with --yes to proceed"; exit "$E_USAGE"; }
   if ! test_mode; then
     systemctl disable --now mimas-node 2>/dev/null || true
   fi
-  rm -rf -- "${OPT:?}" "$UNIT" "${STATE_DIR:?}"
-  [[ $purge -eq 1 ]] && rm -rf -- "${ETC:?}"
+  rm -rf -- "${OPT:?}" "$UNIT"
+  if [[ -d "$STATE_DIR" ]]; then
+    find "${STATE_DIR:?}" -mindepth 1 -maxdepth 1 ! -name net -exec rm -rf -- {} +
+    rmdir -- "$STATE_DIR" 2>/dev/null || true
+  fi
+  if [[ $purge -eq 1 && -d "$ETC" ]]; then
+    find "${ETC:?}" -mindepth 1 -maxdepth 1 ! -name firewall.nft -exec rm -rf -- {} +
+    rmdir -- "$ETC" 2>/dev/null || true
+  fi
   test_mode || systemctl daemon-reload
   say "uninstalled"
 }
@@ -413,7 +427,7 @@ write_boot_unit() {
 Description=Mimas: undo an unconfirmed SSH/firewall change or load the committed firewall
 DefaultDependencies=no
 After=local-fs.target
-Before=network-pre.target
+Before=network-pre.target ssh.socket ssh.service
 Wants=network-pre.target
 
 [Service]
@@ -438,11 +452,11 @@ ssh_reload() {
   fi
 }
 
-wait_listening() { # port
-  local i n=${MIMAS_NET_LISTEN_WAIT:-10}
+wait_listening() { # port [tries]
+  local i n=${2:-${MIMAS_NET_LISTEN_WAIT:-10}}
   for ((i = 0; i < n; i++)); do
     if ss -Hltn | awk -v p=":$1" 'substr($4, length($4) - length(p) + 1) == p {f = 1} END {exit !f}'; then return 0; fi
-    sleep 1
+    if ((i + 1 < n)); then sleep 1; fi
   done
   return 1
 }
@@ -466,8 +480,8 @@ net_backup() {
   nft list table "$NFT_FAMILY" "$NFT_NAME" >"$NET_BACKUP/table.nft" 2>/dev/null || rm -f "$NET_BACKUP/table.nft"
 }
 
-net_restore() { # best effort: every step is attempted; returns 1 if any failed
-  local i f rc=0
+net_restore() { # [boot] — best effort: every step is attempted; returns 1 if any failed
+  local i f rc=0 boot=${1:-}
   # firewall first: it is the more likely cause of a lockout
   if [[ -f "$NET_BACKUP/table.nft" ]]; then
     { nft_replace_header; cat "$NET_BACKUP/table.nft"; } >"$NET_DIR/restore.nft"
@@ -487,8 +501,33 @@ net_restore() { # best effort: every step is attempted; returns 1 if any failed
     fi
   done
   sshd -t >/dev/null 2>&1 || say "WARNING: the restored sshd configuration does not pass 'sshd -t'"
-  ssh_reload || rc=1
+  if [[ "$boot" == boot ]]; then
+    # Inside mimas-net-boot.service (ordered before ssh.socket): never wait for
+    # an ssh job here — it would wait for this unit. daemon-reload regenerates
+    # ssh.socket from the restored config before it starts.
+    systemctl daemon-reload || rc=1
+  else
+    ssh_reload || rc=1
+  fi
   return "$rc"
+}
+
+net_open() { [[ "$1" == pending || "$1" == rollback-incomplete ]]; } # a transaction still to finish
+
+# Public TCP/UDP listeners that the new firewall will drop (loopback ignored).
+blocked_listeners() { # "ssh ports" "allow list"
+  local allowed="" p a
+  for p in $1; do allowed+=" tcp/$p"; done
+  for a in $2; do allowed+=" ${a%%:*}/${a#*:}"; done
+  {
+    ss -Hltn | awk '{print "tcp", $4}'
+    ss -Hlun | awk '{print "udp", $4}'
+  } 2>/dev/null | awk -v allowed="$allowed " '
+    { addr = $2; port = addr; sub(/.*:/, "", port); host = substr(addr, 1, length(addr) - length(port) - 1)
+      if (host ~ /^127\./ || host == "[::1]" || host ~ /%lo$/) next
+      key = $1 "/" port
+      if (index(allowed, " " key " ") || seen[key]++) next
+      printf "%s ", key }'
 }
 
 net_fail() { # reason — called after the timer is armed
@@ -498,7 +537,7 @@ net_fail() { # reason — called after the timer is armed
     disarm_timer
     die "$E_NET" "$1; the previous SSH/firewall state was restored (rolled back)"
   fi
-  net_state_write pending "$1; immediate rollback incomplete"
+  net_state_write rollback-incomplete "$1; immediate rollback incomplete"
   die "$E_NET" "$1; immediate rollback was INCOMPLETE — the rollback timer stays armed and will retry; keep this session open"
 }
 
@@ -528,15 +567,18 @@ cmd_net_apply() {
   [[ -f "${BASH_SOURCE[0]}" ]] || die "$E_USAGE" "run the installer from a file, not from a pipe (the rollback timer needs a copy)"
   net_preflight
   net_lock
-  [[ "$(net_state_get status)" != pending ]] ||
+  ! net_open "$(net_state_get status)" ||
     die "$E_NET" "a network change is already pending: confirm it (net confirm) or undo it (net rollback) first"
 
-  local cur conn pending
+  local cur conn pending blocked p
   cur=$(ssh_ports_now)
   [[ -n "$cur" ]] || die "$E_NET" "cannot read the current sshd ports (sshd -T)"
+  if [[ -n "$ssh_port" && " $cur " != *" $ssh_port "* ]] && wait_listening "$ssh_port" 1; then
+    die "$E_NET" "port $ssh_port is already in use by another service; nothing changed"
+  fi
   conn=$(session_conn)
   N_SESSION=$conn
-  N_NEW=${ssh_port:-${cur%% *}}
+  N_NEW=${ssh_port:-$cur} # without --ssh-port every current sshd port is kept
   N_OLD=$(words "$cur" "$(awk '{print $4}' <<<"$conn")")
   N_ALLOW="${allow[*]}"
   N_PWD=$pwd
@@ -550,6 +592,9 @@ cmd_net_apply() {
   render_fw "$N_NEW" "$N_ALLOW" >"$NET_CAND/fw.final"
   { nft -c -f "$NET_CAND/fw.pending" && nft -c -f "$NET_CAND/fw.final"; } ||
     die "$E_NET" "firewall rules rejected by 'nft -c'; nothing changed"
+  blocked=$(blocked_listeners "$pending" "$N_ALLOW")
+  [[ -z "$blocked" ]] ||
+    say "WARNING: these services listen on public addresses and will be BLOCKED by the new firewall: ${blocked% } (add --allow PROTO:PORT to keep them reachable)"
 
   net_backup
   install -m 0700 "${BASH_SOURCE[0]}" "$NET_SELF" # stable copy for the timer and the boot unit
@@ -567,7 +612,7 @@ cmd_net_apply() {
   systemctl enable mimas-net-boot.service >/dev/null 2>&1 || net_fail "cannot enable the boot hook"
   ssh_reload || net_fail "ssh could not be reloaded"
   nft -f "$NET_CAND/fw.pending" || net_fail "the firewall could not be applied"
-  wait_listening "$N_NEW" || net_fail "sshd is not listening on port $N_NEW"
+  for p in $N_NEW; do wait_listening "$p" || net_fail "sshd is not listening on port $p"; done
   net_state_write pending "waiting for confirmation"
 
   say "applied (NOT yet confirmed): sshd ports $pending, firewall allows ssh $pending${N_ALLOW:+ and $N_ALLOW}"
@@ -592,7 +637,7 @@ cmd_net_confirm() {
     conn=$(session_conn)
     sp=$(awk '{print $4}' <<<"$conn")
     [[ -n "$sp" ]] || die "$E_NET" "not in an SSH session: confirm from a NEW SSH connection to port $N_NEW (or use --from-console on the provider's console)"
-    [[ "$sp" == "$N_NEW" ]] || die "$E_NET" "this session came in on port $sp; open a NEW SSH connection to port $N_NEW and confirm from there"
+    [[ " $N_NEW " == *" $sp "* ]] || die "$E_NET" "this session came in on port $sp; open a NEW SSH connection to port $N_NEW and confirm from there"
     [[ "$conn" != "$N_SESSION" ]] || die "$E_NET" "this is the session that applied the change; open a NEW SSH connection to port $N_NEW and confirm from there"
   fi
 
@@ -600,7 +645,8 @@ cmd_net_confirm() {
   sshd -t || net_fail "sshd rejected the final configuration (sshd -t)"
   ssh_reload || net_fail "ssh could not be reloaded"
   nft -f "$NET_CAND/fw.final" || net_fail "the final firewall could not be applied"
-  wait_listening "$N_NEW" || net_fail "sshd is not listening on port $N_NEW"
+  local p
+  for p in $N_NEW; do wait_listening "$p" || net_fail "sshd is not listening on port $p"; done
   mkdir -p "$ETC"
   chmod 0700 "$ETC"
   put_file "$NET_CAND/fw.final" "$FW_FILE" 0600 || net_fail "cannot save $FW_FILE"
@@ -623,7 +669,7 @@ cmd_net_rollback() {
   net_lock
   local st
   st=$(net_state_get status)
-  if [[ "$st" != pending ]]; then
+  if ! net_open "$st"; then
     say "nothing to roll back (network change status: ${st:-none})"
     return 0
   fi
@@ -633,7 +679,7 @@ cmd_net_rollback() {
     disarm_timer
     say "rolled back ($reason): previous SSH and firewall settings restored"
   else
-    net_state_write pending "rollback ($reason) incomplete"
+    net_state_write rollback-incomplete "rollback ($reason) incomplete"
     die "$E_NET" "rollback ($reason) INCOMPLETE; repeat 'net rollback' or use the provider's console"
   fi
 }
@@ -644,9 +690,14 @@ cmd_net_status() {
 
 cmd_net_boot() { # from mimas-net-boot.service
   net_lock
-  if [[ "$(net_state_get status)" == pending ]]; then
+  if net_open "$(net_state_get status)"; then
     net_state_load
-    if net_restore; then net_state_write rolled-back "reboot before confirmation"; else die "$E_NET" "boot rollback incomplete"; fi
+    if net_restore boot; then
+      net_state_write rolled-back "reboot before confirmation"
+    else
+      net_state_write rollback-incomplete "boot rollback incomplete"
+      die "$E_NET" "boot rollback incomplete"
+    fi
     say "unconfirmed change from before the reboot rolled back"
   elif [[ -f "$FW_FILE" ]]; then
     # the last confirmed firewall; after a rollback this is the one restored from the backup

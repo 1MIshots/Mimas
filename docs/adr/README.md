@@ -9,6 +9,7 @@
 | [0003](0003-keys-secrets-backup-encryption.md) | KEK/DEK, токены, age-шифрование бэкапов | accepted | 6 |
 | [0004](0004-repository-and-workflow.md) | Monorepo, порядок работы; лицензия — открыта | accepted / лицензия открыта | 7 |
 | [0005](0005-node-installer-trust-and-network-changes.md) | Доверие при установке ноды, транзакция SSH/firewall | proposed | — (A0-04) |
+| [0006](0006-access-state-and-forced-revocation.md) | Access State и общий рестарт для принудительного отзыва | proposed | 3, 4 |
 
 ## Ожидают A0
 

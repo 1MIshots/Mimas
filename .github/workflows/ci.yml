@@ -38,3 +38,5 @@ jobs:
           files=$(git ls-files '*.sh')
           for f in $files; do bash -n "$f"; done
           shellcheck -S error $files
+      - name: A0-01 measurement regression tests (Python stdlib)
+        run: python3 -m unittest discover -v -s spikes/a0-01-engine -p 'test_*.py'

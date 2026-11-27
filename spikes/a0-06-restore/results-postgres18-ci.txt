@@ -1,0 +1,18 @@
+CI: https://github.com/1MIshots/Mimas/actions/runs/46059111214
+Commit: fec3d4a96fd0c240b49e88f0a012e931da02f280
+Selected result lines (not the full log):
+    postgres_test.go:85: PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)
+    postgres_test.go:202: recipient 1: fresh database restored, KEK/DEK/credential authenticated, spent quota not reissued
+    postgres_test.go:202: recipient 2: fresh database restored, KEK/DEK/credential authenticated, spent quota not reissued
+--- PASS: TestPostgres18RestoreKeepsSecretsAndDoesNotReissueSpentQuota (1.77s)
+ok  	github.com/1mishots/mimas/spikes/a0-06-restore	2.999s
+CAUGHT exact uint64 identity
+CAUGHT truncated history blocks restore
+CAUGHT inventory applies atomically
+CAUGHT external ciphertext digest
+CAUGHT age must authenticate final chunk
+CAUGHT manifest checksums
+CAUGHT recovery marker
+ 2026-11-27 19:47:28.146 UTC [1] LOG:  starting PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+ waiting for server to start....2026-11-27 19:47:27.903 UTC [53] LOG:  starting PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+

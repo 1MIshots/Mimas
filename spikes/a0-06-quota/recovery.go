@@ -91,6 +91,11 @@ func (k *snapshotKey) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &fields); err != nil || len(fields) != 3 {
 		return ErrInvalid
 	}
+	for _, field := range fields {
+		if bytes.Equal(bytes.TrimSpace(field), []byte("null")) {
+			return ErrInvalid
+		}
+	}
 	if err := json.Unmarshal(fields[0], &k.Node); err != nil || k.Node == "" {
 		return ErrInvalid
 	}

@@ -50,6 +50,7 @@ func TestRestoreRejectsMalformedSnapshot(t *testing.T) {
 		},
 		"negative sequence":   func(m map[string]json.RawMessage) { m["seen"] = json.RawMessage(`[["n1",1,-1]]`) },
 		"fractional sequence": func(m map[string]json.RawMessage) { m["seen"] = json.RawMessage(`[["n1",1,1.5]]`) },
+		"null sequence":       func(m map[string]json.RawMessage) { m["seen"] = json.RawMessage(`[["n1",1,null]]`) },
 		"unknown field":       func(m map[string]json.RawMessage) { m["future_unhandled_safety_flag"] = json.RawMessage(`true`) },
 	} {
 		t.Run(name, func(t *testing.T) {

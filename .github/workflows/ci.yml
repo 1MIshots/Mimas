@@ -9,6 +9,39 @@ permissions:
   contents: read
 
 jobs:
+  restore:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build pinned age CLI (isolated from application go.mod)
+        run: |
+          GOBIN="$RUNNER_TEMP/age-tools" go install filippo.io/age/cmd/...@v1.3.2
+          "$RUNNER_TEMP/age-tools/age" --version
+      - name: Authenticated archive and PostgreSQL 18 recovery
+        env:
+          MIMAS_AGE_REQUIRED: '1'
+          MIMAS_PG_REQUIRED: '1'
+          MIMAS_PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          export MIMAS_AGE_BIN="$RUNNER_TEMP/age-tools/age"
+          export MIMAS_AGE_KEYGEN="$RUNNER_TEMP/age-tools/age-keygen"
+          go test -race -count=1 -v ./spikes/a0-06-restore
+          python3 spikes/a0-06-restore/mutation_check.py
+
   go:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

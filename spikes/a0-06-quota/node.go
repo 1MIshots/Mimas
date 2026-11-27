@@ -17,10 +17,11 @@ type AuthLease struct {
 
 // Inventory is what a node reports during reconciliation.
 type Inventory struct {
-	Node    string       `json:"node"`
-	Lease   *Lease       `json:"lease,omitempty"`
-	Closed  []Lease      `json:"closed,omitempty"` // recently closed leases, kept for reconciliation after a restore
-	Pending []UsageBatch `json:"pending"`
+	Node             string       `json:"node"`
+	Lease            *Lease       `json:"lease,omitempty"`
+	Closed           []Lease      `json:"closed,omitempty"` // recently closed leases, kept for reconciliation after a restore
+	Pending          []UsageBatch `json:"pending"`
+	HistoryTruncated bool         `json:"history_truncated"` // lost history cannot prove safe restore
 }
 
 // Node is the node-side quota enforcer for one user.
@@ -28,15 +29,16 @@ type Node struct {
 	ID       string
 	RefillAt float64 // refill when remaining ≤ RefillAt × granted
 
-	lease        *Lease
-	closing      bool
-	rawLast      int64
-	counterEpoch uint64
-	seq          uint64
-	pending      []UsageBatch
-	auth         *AuthLease
-	closed       []Lease // bounded history of closed leases
-	Resets       int     // counter resets observed: bytes since the previous read are unknown
+	lease            *Lease
+	closing          bool
+	rawLast          int64
+	counterEpoch     uint64
+	seq              uint64
+	pending          []UsageBatch
+	auth             *AuthLease
+	closed           []Lease // bounded history of closed leases
+	historyTruncated bool
+	Resets           int // counter resets observed: bytes since the previous read are unknown
 }
 
 // maxClosedHistory bounds the closed-lease history. It must cover at least the
@@ -61,6 +63,7 @@ func (n *Node) InstallLease(l Lease) error {
 		old.State = LeaseClosed
 		n.closed = append(n.closed, old)
 		if len(n.closed) > maxClosedHistory {
+			n.historyTruncated = true
 			n.closed = n.closed[len(n.closed)-maxClosedHistory:]
 		}
 	}
@@ -156,7 +159,7 @@ func (n *Node) AuthWarning(now time.Time) bool {
 
 // Inventory reports the lease and unacknowledged batches for reconciliation.
 func (n *Node) Inventory() Inventory {
-	inv := Inventory{Node: n.ID, Pending: n.Pending(), Closed: append([]Lease(nil), n.closed...)}
+	inv := Inventory{Node: n.ID, Pending: n.Pending(), Closed: append([]Lease(nil), n.closed...), HistoryTruncated: n.historyTruncated}
 	if n.lease != nil {
 		cp := *n.lease
 		inv.Lease = &cp

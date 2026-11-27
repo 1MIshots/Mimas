@@ -1,8 +1,12 @@
 package quota
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
+	"math"
+	"sort"
 )
 
 // --- MIM-QUOTA-004: transfer of the counting node ---
@@ -62,13 +66,65 @@ func (l *Ledger) TransferStatus() string {
 // --- backup and recovery ---
 
 type snapshot struct {
-	Limit      int64        `json:"limit"`
-	Policy     Policy       `json:"policy"`
-	Leases     []Lease      `json:"leases"`
-	Seen       [][3]any     `json:"seen"`
-	Counting   string       `json:"counting"`
-	TransferTo string       `json:"transfer_to"`
-	Audit      []AuditEvent `json:"audit"`
+	Limit      int64         `json:"limit"`
+	Policy     Policy        `json:"policy"`
+	Leases     []Lease       `json:"leases"`
+	Seen       []snapshotKey `json:"seen"`
+	Counting   string        `json:"counting"`
+	TransferTo string        `json:"transfer_to"`
+	Audit      []AuditEvent  `json:"audit"`
+}
+
+// Keep the original tuple wire format, but never decode integers through
+// interface{} / float64: uint64 identities above 2^53 must round-trip exactly.
+type snapshotKey struct {
+	Node       string
+	Epoch, Seq uint64
+}
+
+func (k snapshotKey) MarshalJSON() ([]byte, error) {
+	return json.Marshal([3]any{k.Node, k.Epoch, k.Seq})
+}
+
+func (k *snapshotKey) UnmarshalJSON(data []byte) error {
+	var fields []json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil || len(fields) != 3 {
+		return ErrInvalid
+	}
+	if err := json.Unmarshal(fields[0], &k.Node); err != nil || k.Node == "" {
+		return ErrInvalid
+	}
+	if err := json.Unmarshal(fields[1], &k.Epoch); err != nil {
+		return ErrInvalid
+	}
+	if err := json.Unmarshal(fields[2], &k.Seq); err != nil {
+		return ErrInvalid
+	}
+	return nil
+}
+
+func validateLease(ls Lease) error {
+	if ls.ID == "" || ls.Node == "" || ls.Granted <= 0 || ls.Used < 0 {
+		return ErrInvalid
+	}
+	switch ls.State {
+	case LeaseActive, LeaseClosed, LeaseWrittenOff:
+		return nil
+	}
+	return ErrInvalid
+}
+
+func safeLeaseTotals(leases map[LeaseID]*Lease) bool {
+	var committed int64
+	for _, ls := range leases {
+		for _, value := range []int64{ls.counted(), ls.reserved()} {
+			if value < 0 || value > math.MaxInt64-committed {
+				return false
+			}
+			committed += value
+		}
+	}
+	return true
 }
 
 // Snapshot serializes the ledger for a backup.
@@ -80,8 +136,19 @@ func (l *Ledger) Snapshot() ([]byte, error) {
 		s.Leases = append(s.Leases, *ls)
 	}
 	for k := range l.seen {
-		s.Seen = append(s.Seen, [3]any{k.node, k.epoch, k.seq})
+		s.Seen = append(s.Seen, snapshotKey{k.node, k.epoch, k.seq})
 	}
+	sort.Slice(s.Leases, func(i, j int) bool { return s.Leases[i].ID < s.Leases[j].ID })
+	sort.Slice(s.Seen, func(i, j int) bool {
+		a, b := s.Seen[i], s.Seen[j]
+		if a.Node != b.Node {
+			return a.Node < b.Node
+		}
+		if a.Epoch != b.Epoch {
+			return a.Epoch < b.Epoch
+		}
+		return a.Seq < b.Seq
+	})
 	return json.Marshal(s)
 }
 
@@ -89,21 +156,35 @@ func (l *Ledger) Snapshot() ([]byte, error) {
 // backup may predate leases and usage that nodes still hold.
 func RestoreLedger(b []byte) (*Ledger, error) {
 	var s snapshot
-	if err := json.Unmarshal(b, &s); err != nil {
-		return nil, err
+	decoder := json.NewDecoder(bytes.NewReader(b))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&s); err != nil {
+		return nil, fmt.Errorf("%w: malformed snapshot", ErrInvalid)
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return nil, fmt.Errorf("%w: trailing snapshot data", ErrInvalid)
+	}
+	if s.Limit < 0 || s.Counting == "" || s.TransferTo == s.Counting || s.Policy.MinGrant <= 0 || s.Policy.MaxGrant < s.Policy.MinGrant || math.IsNaN(s.Policy.Fraction) || s.Policy.Fraction <= 0 || s.Policy.Fraction > 1 {
+		return nil, fmt.Errorf("%w: invalid snapshot policy", ErrInvalid)
 	}
 	l := NewLedger(s.Limit, s.Policy, s.Counting)
 	l.transferTo = s.TransferTo
 	l.audit = append(s.Audit, AuditEvent{Action: "restore", Actor: "system", Reason: "restored from backup; recovery mode"})
 	for i := range s.Leases {
 		ls := s.Leases[i]
+		if err := validateLease(ls); err != nil {
+			return nil, fmt.Errorf("%w: invalid snapshot lease", ErrInvalid)
+		}
+		if _, duplicate := l.leases[ls.ID]; duplicate {
+			return nil, fmt.Errorf("%w: duplicate snapshot lease", ErrInvalid)
+		}
 		l.leases[ls.ID] = &ls
 	}
+	if !safeLeaseTotals(l.leases) {
+		return nil, fmt.Errorf("%w: snapshot totals overflow", ErrInvalid)
+	}
 	for _, k := range s.Seen {
-		node, _ := k[0].(string)
-		epoch, _ := k[1].(float64)
-		seq, _ := k[2].(float64)
-		l.seen[batchKey{node, uint64(epoch), uint64(seq)}] = true
+		l.seen[batchKey{k.Node, k.Epoch, k.Seq}] = true
 	}
 	l.recovery = true
 	return l, nil
@@ -124,19 +205,38 @@ func (l *Ledger) Reconcile(inv Inventory) error {
 	if !l.recovery {
 		return fmt.Errorf("%w: reconcile is only allowed in recovery mode", ErrInvalid)
 	}
+	delete(l.reconciled, inv.Node)
+	if inv.Node == "" {
+		return fmt.Errorf("%w: missing inventory node", ErrInvalid)
+	}
+	if inv.HistoryTruncated {
+		return fmt.Errorf("%w: closed lease history was truncated", ErrRecovery)
+	}
+	// Work on copies. A rejected inventory must not partly change usage,
+	// ownership, deduplication or the audit trail.
+	candidate := make(map[LeaseID]*Lease, len(l.leases))
+	for id, ls := range l.leases {
+		cp := *ls
+		candidate[id] = &cp
+	}
+	audit := append([]AuditEvent(nil), l.audit...)
+	seen := make(map[batchKey]bool, len(l.seen))
+	for k, value := range l.seen {
+		seen[k] = value
+	}
 	reported := append([]Lease(nil), inv.Closed...)
 	if inv.Lease != nil {
 		reported = append(reported, *inv.Lease)
 	}
 	for _, ls := range reported {
-		if ls.Node != inv.Node {
+		if validateLease(ls) != nil || ls.Node != inv.Node {
 			return fmt.Errorf("%w: inventory of %q lists a lease of %q", ErrInvalid, inv.Node, ls.Node)
 		}
-		cur, ok := l.leases[ls.ID]
+		cur, ok := candidate[ls.ID]
 		if !ok {
 			cp := ls
-			l.leases[ls.ID] = &cp
-			l.audit = append(l.audit, AuditEvent{Action: "reconcile_adopt", Lease: ls.ID, Actor: inv.Node, Bytes: ls.Granted})
+			candidate[ls.ID] = &cp
+			audit = append(audit, AuditEvent{Action: "reconcile_adopt", Lease: ls.ID, Actor: inv.Node, Bytes: ls.Granted})
 			continue
 		}
 		if cur.Node != ls.Node {
@@ -149,12 +249,18 @@ func (l *Ledger) Reconcile(inv Inventory) error {
 		}
 	}
 	for _, b := range inv.Pending {
-		if ls, ok := l.leases[b.Lease]; ok && ls.Node == b.Node {
-			k := batchKey{b.Node, b.CounterEpoch, b.Seq}
-			l.seen[k] = true
-			ls.Used = max(ls.Used, b.LeaseUsedTotal)
+		ls, ok := candidate[b.Lease]
+		if !ok || b.Node != inv.Node || ls.Node != b.Node || b.Delta < 0 || b.LeaseUsedTotal < 0 {
+			return fmt.Errorf("%w: invalid pending usage", ErrInvalid)
 		}
+		k := batchKey{b.Node, b.CounterEpoch, b.Seq}
+		seen[k] = true
+		ls.Used = max(ls.Used, b.LeaseUsedTotal)
 	}
+	if !safeLeaseTotals(candidate) {
+		return fmt.Errorf("%w: inventory totals overflow", ErrInvalid)
+	}
+	l.leases, l.audit, l.seen = candidate, audit, seen
 	l.reconciled[inv.Node] = true
 	return nil
 }

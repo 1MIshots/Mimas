@@ -28,6 +28,7 @@ type bootstrap struct {
 	Token       string `json:"token"`
 	CAPin       string `json:"ca_pin"`
 	RecoveryPub []byte `json:"recovery_pub"`
+	ServerName  string `json:"server_name"`
 }
 type report struct {
 	HTTP2           bool  `json:"http2"`
@@ -82,6 +83,13 @@ func (d diskStore) Save(state channel.NodeState) error {
 }
 
 func startPanel(listener net.Listener, directory string) (*http.Server, bootstrap, error) {
+	return startNamedPanel(listener, directory, "panel.test")
+}
+
+func startNamedPanel(listener net.Listener, directory, serverName string) (*http.Server, bootstrap, error) {
+	if serverName == "" {
+		return nil, bootstrap{}, errors.New("TLS server name is required")
+	}
 	if err := os.MkdirAll(directory, 0700); err != nil {
 		return nil, bootstrap{}, err
 	}
@@ -101,7 +109,7 @@ func startPanel(listener net.Listener, directory string) (*http.Server, bootstra
 	if err != nil {
 		return nil, bootstrap{}, err
 	}
-	boot := bootstrap{Token: token, CAPin: ca.Fingerprint(), RecoveryPub: pub}
+	boot := bootstrap{Token: token, CAPin: ca.Fingerprint(), RecoveryPub: pub, ServerName: serverName}
 	encoded, _ := json.Marshal(boot)
 	if err := os.WriteFile(filepath.Join(directory, "bootstrap.json"), encoded, 0600); err != nil {
 		return nil, bootstrap{}, err
@@ -179,7 +187,7 @@ func startPanel(listener net.Listener, directory string) (*http.Server, bootstra
 		}
 		w.WriteHeader(204)
 	}))
-	cert, err := ca.IssueServer([]string{"panel.test"}, time.Now())
+	cert, err := ca.IssueServer([]string{serverName}, time.Now())
 	if err != nil {
 		return nil, bootstrap{}, err
 	}
@@ -215,11 +223,15 @@ func runNode(ctx context.Context, baseURL string, boot bootstrap, directory stri
 	if err := os.MkdirAll(directory, 0700); err != nil {
 		return result, errors.New("node directory failed")
 	}
-	cert, pool, err := channel.EnrollNode(ctx, baseURL, "panel.test", boot.Token, boot.CAPin)
+	serverName := boot.ServerName
+	if serverName == "" {
+		serverName = "panel.test"
+	}
+	cert, pool, err := channel.EnrollNode(ctx, baseURL, serverName, boot.Token, boot.CAPin)
 	if err != nil {
 		return result, fmt.Errorf("enrollment failed (%s)", enrollmentCause(err))
 	}
-	client := channel.ControlHTTPClient(cert, pool, "panel.test")
+	client := channel.ControlHTTPClient(cert, pool, serverName)
 	transport := client.Transport.(*http.Transport)
 	defer transport.CloseIdleConnections()
 	var connectionMu sync.Mutex
@@ -385,6 +397,7 @@ func main() {
 	directory := flag.String("dir", "", "private test directory")
 	baseURL := flag.String("url", "", "HTTPS panel URL")
 	bootstrapPath := flag.String("bootstrap", "", "private bootstrap file")
+	serverName := flag.String("server-name", "panel.test", "TLS name placed in the private bootstrap")
 	flag.Parse()
 	if *directory == "" {
 		fmt.Fprintln(os.Stderr, "private --dir is required")
@@ -400,7 +413,7 @@ func main() {
 		listener, err = net.Listen("tcp", *listen)
 		if err == nil {
 			var server *http.Server
-			server, _, err = startPanel(listener, *directory)
+			server, _, err = startNamedPanel(listener, *directory, *serverName)
 			if err == nil {
 				fmt.Println("ready")
 				<-ctx.Done()

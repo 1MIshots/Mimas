@@ -87,7 +87,7 @@ func TestPostgres18RestoreKeepsSecretsAndDoesNotReissueSpentQuota(t *testing.T) 
 	rand.Read(random)
 	prefix := "mimas_restore_" + hex.EncodeToString(random)
 	source := prefix + "_source"
-	postgresCommand(t, container, "psql", "postgres", []byte("CREATE DATABASE "+source+";"), "-v", "ON_ERROR_STOP=1")
+	postgresCommand(t, container, "psql", "postgres", []byte("CREATE DATABASE "+source+" TEMPLATE template0;"), "-v", "ON_ERROR_STOP=1")
 	// Cleanup stays inside the test's random database namespace.
 	cleanupDatabase := func(name string) {
 		cmd := exec.Command("docker", "exec", "--user", "postgres", container, "psql", "--dbname=postgres", "-c", "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)")
@@ -143,13 +143,13 @@ func TestPostgres18RestoreKeepsSecretsAndDoesNotReissueSpentQuota(t *testing.T) 
 			t.Fatal(err)
 		}
 		destination := prefix + "_restored_" + string(rune('a'+i))
-		postgresCommand(t, container, "psql", "postgres", []byte("CREATE DATABASE "+destination+";"), "-v", "ON_ERROR_STOP=1")
+		postgresCommand(t, container, "psql", "postgres", []byte("CREATE DATABASE "+destination+" TEMPLATE template0;"), "-v", "ON_ERROR_STOP=1")
 		t.Cleanup(func() { cleanupDatabase(destination) })
 		dump, err := os.ReadFile(filepath.Join(dir, "db.dump"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		postgresCommand(t, container, "pg_restore", destination, dump, "--exit-on-error", "--no-owner", "--no-privileges")
+		postgresCommand(t, container, "pg_restore", destination, dump, "--exit-on-error", "--single-transaction", "--no-owner", "--no-privileges")
 		row := strings.TrimSpace(string(postgresCommand(t, container, "psql", destination, nil, "-At", "-c", "SELECT snapshot || ':' || wrapped_dek || ':' || ciphertext FROM fixture WHERE id=1")))
 		parts := strings.Split(row, ":")
 		if len(parts) != 3 {
@@ -181,6 +181,19 @@ func TestPostgres18RestoreKeepsSecretsAndDoesNotReissueSpentQuota(t *testing.T) 
 			t.Fatal(err)
 		}
 		if err := r.ExitRecovery("integration-test"); err != nil {
+			t.Fatal(err)
+		}
+		if got := r.Totals(); got.Confirmed != 20<<20 || got.Free != 0 {
+			t.Fatal("restored usage or free quota differs after reconciliation")
+		}
+		if _, err := r.Grant("n1", 1<<20); err == nil {
+			t.Fatal("restored old database issued a second open lease")
+		}
+		id, used, ok := n.CloseRequest()
+		if !ok {
+			t.Fatal("node budget disappeared")
+		}
+		if err := r.Close(id, used); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := r.Grant("n1", 1<<20); !errors.Is(err, quota.ErrExhausted) {

@@ -217,6 +217,10 @@ func fetchStatus(ctx context.Context, client *http.Client, baseURL string) (stat
 }
 
 func runNode(ctx context.Context, baseURL string, boot bootstrap, directory string) (report, error) {
+	return runBoundNode(ctx, baseURL, boot, directory, nil)
+}
+
+func runBoundNode(ctx context.Context, baseURL string, boot bootstrap, directory string, sourceIP net.IP) (report, error) {
 	started := time.Now()
 	var result report
 	baseURL = strings.TrimRight(baseURL, "/")
@@ -227,7 +231,11 @@ func runNode(ctx context.Context, baseURL string, boot bootstrap, directory stri
 	if serverName == "" {
 		serverName = "panel.test"
 	}
-	cert, pool, err := channel.EnrollNode(ctx, baseURL, serverName, boot.Token, boot.CAPin)
+	dialer := &net.Dialer{Timeout: 10 * time.Second}
+	if sourceIP != nil {
+		dialer.LocalAddr = &net.TCPAddr{IP: sourceIP}
+	}
+	cert, pool, err := channel.EnrollNodeWithDialer(ctx, baseURL, serverName, boot.Token, boot.CAPin, dialer)
 	if err != nil {
 		return result, fmt.Errorf("enrollment failed (%s)", enrollmentCause(err))
 	}
@@ -237,7 +245,7 @@ func runNode(ctx context.Context, baseURL string, boot bootstrap, directory stri
 	var connectionMu sync.Mutex
 	var connections []net.Conn
 	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-		connection, err := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, network, address)
+		connection, err := dialer.DialContext(ctx, network, address)
 		if err == nil {
 			connectionMu.Lock()
 			connections = append(connections, connection)
@@ -398,6 +406,7 @@ func main() {
 	baseURL := flag.String("url", "", "HTTPS panel URL")
 	bootstrapPath := flag.String("bootstrap", "", "private bootstrap file")
 	serverName := flag.String("server-name", "panel.test", "TLS name placed in the private bootstrap")
+	sourceAddress := flag.String("source-ip", "", "optional local source address for this probe only")
 	flag.Parse()
 	if *directory == "" {
 		fmt.Fprintln(os.Stderr, "private --dir is required")
@@ -431,7 +440,16 @@ func main() {
 		}
 		if err == nil {
 			var result report
-			result, err = runNode(ctx, *baseURL, boot, *directory)
+			var sourceIP net.IP
+			if *sourceAddress != "" {
+				sourceIP = net.ParseIP(*sourceAddress)
+				if sourceIP == nil {
+					err = errors.New("invalid local source address")
+				}
+			}
+			if err == nil {
+				result, err = runBoundNode(ctx, *baseURL, boot, *directory, sourceIP)
+			}
 			if err == nil {
 				json.NewEncoder(os.Stdout).Encode(result)
 			}

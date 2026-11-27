@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand"
+	"net"
 	"net/http"
 	"time"
 )
@@ -25,11 +26,17 @@ var (
 // EnrollNode enrolls with a one-time token, trusting only the pinned panel CA.
 // It returns the node's client certificate and the CA pool for later sessions.
 func EnrollNode(ctx context.Context, baseURL, serverName, token, caPin string) (tls.Certificate, *x509.CertPool, error) {
+	return EnrollNodeWithDialer(ctx, baseURL, serverName, token, caPin, nil)
+}
+
+// EnrollNodeWithDialer permits an explicit source interface for diagnostics.
+// The pinned CA and certificate verification are identical to EnrollNode.
+func EnrollNodeWithDialer(ctx context.Context, baseURL, serverName, token, caPin string, dialer *net.Dialer) (tls.Certificate, *x509.CertPool, error) {
 	key, csr, err := NewNodeKey()
 	if err != nil {
 		return tls.Certificate{}, nil, err
 	}
-	hc := &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{
+	transport := &http.Transport{
 		ForceAttemptHTTP2: true,
 		TLSClientConfig: &tls.Config{
 			MinVersion:            tls.VersionTLS13,
@@ -37,7 +44,12 @@ func EnrollNode(ctx context.Context, baseURL, serverName, token, caPin string) (
 			InsecureSkipVerify:    true, // replaced by the pinned verifier below, not disabled
 			VerifyPeerCertificate: PinnedVerifier(caPin, serverName),
 		},
-	}}
+	}
+	if dialer != nil {
+		transport.DialContext = dialer.DialContext
+	}
+	defer transport.CloseIdleConnections()
+	hc := &http.Client{Timeout: 30 * time.Second, Transport: transport}
 	body, _ := json.Marshal(enrollRequest{Token: token, CSR: csr})
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/v1/enroll", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")

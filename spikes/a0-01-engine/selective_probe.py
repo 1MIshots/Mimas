@@ -57,6 +57,18 @@ def udp_socket_filter(output, pid, mark):
             "and", "dport", "=", "0", "and", "fwmark", "=", hex(mark)]
 
 
+def inbound_ports(output, pid):
+    ports = []
+    for line in output.strip().splitlines():
+        columns = line.split()
+        if len(columns) < 5 or not owned_sockets(line, pid) or columns[4] != f"127.0.0.1:{SERVER_PORT}":
+            continue
+        local = re.fullmatch(r"127\.0\.0\.1:(\d+)", columns[3])
+        if local:
+            ports.append(int(local[1]))
+    return ports
+
+
 def run(*args, timeout=15):
     return subprocess.run([str(arg) for arg in args], capture_output=True, text=True,
                           check=True, timeout=timeout).stdout
@@ -76,6 +88,7 @@ class Fixture:
         self.xray, self.directory, self.mode = xray, directory, mode
         self.unit = "mimas-selective-" + uuid.uuid4().hex[:12]
         self.children, self.files = [], []
+        self.client_pids = {}
         self.server_pid = None
         self.unit_started = False
 
@@ -146,7 +159,7 @@ class Fixture:
         if self.server_pid <= 1:
             raise RuntimeError("test Xray did not start")
         for name in SOCKS:
-            self.child([self.xray, "run", "-c", self.directory / ("client-" + name + ".json")], name)
+            self.client_pids[name] = self.child([self.xray, "run", "-c", self.directory / ("client-" + name + ".json")], name).pid
         for name in SOCKS:
             if not wait_for(lambda: self.probe(name), timeout=15):
                 raise RuntimeError("fixture client did not connect: " + name)
@@ -180,6 +193,10 @@ class Fixture:
         for name in SOCKS:
             if not owned_sockets(self.selected(name), self.server_pid):
                 raise RuntimeError("marked socket ownership precondition failed: " + name)
+        before_transports = run("sudo", "-n", "ss", "-Hntp", "-4", "dst", "127.0.0.1", "dport", "=", str(SERVER_PORT))
+        alice_ports = inbound_ports(before_transports, self.client_pids["alice"])
+        if not alice_ports:
+            raise RuntimeError("cannot attribute Alice's server transport")
         started = time.monotonic()
         run(self.xray, "api", "rmu", f"--server=127.0.0.1:{API_PORT}", "-tag=vless-test", "alice")
         if action == "socket-kill-block":
@@ -196,11 +213,18 @@ class Fixture:
         before = sizes()
         time.sleep(0.5)
         after = sizes()
+        server_states = []
+        for port in alice_ports:
+            output = run("sudo", "-n", "ss", "-Hntp", "-4", "src", "127.0.0.1", "sport", "=", str(SERVER_PORT),
+                         "and", "dst", "127.0.0.1", "dport", "=", str(port))
+            server_states.extend(line.split()[0] for line in output.strip().splitlines() if owned_sockets(line, self.server_pid))
         result = {"mode": self.mode, "action": action, "alice_download_exited": closed,
                   "observed_exit_ms": elapsed if closed else None,
                   "alice_payload_still_grows": after["alice"] > before["alice"],
                   "bob_payload_grows": after["bob"] > before["bob"],
                   "bob_download_running": downloads["bob"].poll() is None,
+                  "alice_server_transports_before": len(alice_ports),
+                  "alice_server_transport_states_after": server_states,
                   "alice_new_allowed": self.probe("alice"), "bob_new_allowed": self.probe("bob"),
                   "same_server_pid": int(run("systemctl", "show", self.unit, "--property=MainPID", "--value")) == self.server_pid,
                   "alice_marked_sockets_after_probe": len(self.selected("alice").strip().splitlines()),
@@ -289,6 +313,7 @@ def main():
     parser.add_argument("--udp-repeat", type=int, default=3)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--only", choices=("all", "vision", "mux", "udp"), default="all")
+    parser.add_argument("--candidate-only", action="store_true", help="omit negative controls for additional diagnostics")
     args = parser.parse_args()
     if not 1 <= args.repeat <= 100 or not 1 <= args.udp_repeat <= 100:
         parser.error("repeat and udp-repeat must be 1..100")
@@ -325,6 +350,8 @@ def main():
             scenarios += [("udp", "socket-kill-block")] * args.udp_repeat
             if args.only != "all":
                 scenarios = [(mode, action) for mode, action in scenarios if mode == args.only]
+            if args.candidate_only:
+                scenarios = [(mode, action) for mode, action in scenarios if action == "socket-kill-block"]
             for mode, action in scenarios:
                 with tempfile.TemporaryDirectory(prefix="mimas-selective-") as directory:
                     fixture = Fixture(args.xray, Path(directory), mode)

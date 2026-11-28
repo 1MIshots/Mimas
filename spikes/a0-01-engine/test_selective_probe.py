@@ -1,6 +1,6 @@
 import unittest
 
-from selective_probe import MARKS, ORIGIN_PORT, owned_sockets, socket_filter, udp_socket_filter
+from selective_probe import MARKS, ORIGIN_PORT, owned_sockets, socket_filter, udp_socket_filter, inbound_ports
 
 
 class SocketSelectionTests(unittest.TestCase):
@@ -34,6 +34,13 @@ class SocketSelectionTests(unittest.TestCase):
                         line.replace("0.0.0.0:*", "127.0.0.1:22")]:
             with self.subTest(changed=changed), self.assertRaises(ValueError):
                 udp_socket_filter(changed, 123, MARKS["alice"])
+
+    def test_transport_attribution_ignores_other_process_and_destination(self):
+        line = 'ESTAB 0 0 127.0.0.1:50002 127.0.0.1:24545 users:(("xray",pid=123,fd=9))'
+        self.assertEqual(inbound_ports(line, 123), [50002])
+        others = [line.replace("pid=123", "pid=321"), line.replace(":24545", ":22"),
+                  line.replace("127.0.0.1:50002", "0.0.0.0:50002")]
+        self.assertEqual(inbound_ports('\n'.join([line, *others]), 123), [50002])
 
 
 if __name__ == "__main__":

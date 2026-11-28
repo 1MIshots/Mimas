@@ -1,0 +1,14 @@
+{
+  "success": true,
+  "result": {
+    "Nodes": 50,
+    "Grants": 5000,
+    "Executions": 3000,
+    "Unique": 3000,
+    "ForcedACKLoss": 50,
+    "DurationMS": 612606,
+    "FinalStateMatches": true,
+    "GoVersion": "go1.24.13",
+    "Arch": "amd64"
+  }
+}

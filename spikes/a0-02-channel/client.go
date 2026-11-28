@@ -12,6 +12,8 @@ import (
 	"math/rand"
 	"net"
 	"net/http"
+	"sort"
+	"strconv"
 	"time"
 )
 
@@ -99,11 +101,13 @@ func ControlHTTPClient(cert tls.Certificate, roots *x509.CertPool, serverName st
 
 // NodeClient drives an Agent over the control channel.
 type NodeClient struct {
-	BaseURL string
-	HTTP    *http.Client
-	Agent   *Agent
-	NodeID  string
-	Now     func() time.Time
+	BaseURL           string
+	HTTP              *http.Client
+	Agent             *Agent
+	NodeID            string
+	Now               func() time.Time
+	HeartbeatInterval time.Duration
+	SupportedVersions []int
 	// DropAck, when set and returning true, discards that ack and ends the
 	// session — a test hook that simulates a lost acknowledgement.
 	DropAck func(Ack) bool
@@ -117,11 +121,27 @@ func (c *NodeClient) now() time.Time {
 }
 
 func (c *NodeClient) hello() Envelope {
-	st := c.Agent.State()
+	st := c.Agent.statusSnapshot()
+	available := versions(c.SupportedVersions)
+	preferred := available[0]
+	for _, version := range available {
+		if version > preferred {
+			preferred = version
+		}
+	}
+	var kinds []string
+	for kind := range c.Agent.cfg.Handlers {
+		kinds = append(kinds, kind)
+	}
+	sort.Strings(kinds)
+	capabilities := []string{"transport.poll", "transport.stream"}
+	if _, ok := c.Agent.cfg.Handlers["apply_access_delta"]; ok {
+		capabilities = append(capabilities, "access_delta.v1")
+	}
 	return Envelope{
-		ProtocolVersion: ProtocolVersion, ControlEpoch: st.Epoch, NodeID: c.NodeID,
+		ProtocolVersion: preferred, ControlEpoch: st.Epoch, NodeID: c.NodeID,
 		MessageID: randomID("hello-"), IssuedAt: c.now().UTC(), Type: TypeHello,
-		Hello: &Hello{Capabilities: []string{"access_delta.v1", "transport.poll", "transport.stream"},
+		Hello: &Hello{ProtocolVersions: available, CommandKinds: kinds, Engine: c.Agent.cfg.Engine, Capabilities: capabilities,
 			LastSeq: st.LastSeq, ConfigRevision: st.ConfigRevision, AccessStateVersion: st.AccessStateVersion},
 	}
 }
@@ -136,15 +156,86 @@ func statusErr(code int) error {
 		return ErrFenced
 	case http.StatusNotFound, http.StatusHTTPVersionNotSupported:
 		return ErrStreamUnsupported
+	case http.StatusUpgradeRequired, http.StatusUnprocessableEntity:
+		return ErrIncompatible
 	}
 	return fmt.Errorf("control endpoint: status %d", code)
+}
+
+func (c *NodeClient) negotiate(ctx context.Context) (negotiation, error) {
+	var selected negotiation
+	body, _ := json.Marshal(c.hello())
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/v1/hello", bytes.NewReader(body))
+	if err != nil {
+		return selected, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return selected, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return selected, ErrIncompatible
+	}
+	if err := statusErr(resp.StatusCode); err != nil {
+		return selected, err
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&selected); err != nil {
+		return selected, err
+	}
+	allowed := false
+	for _, version := range versions(c.SupportedVersions) {
+		if version == selected.ProtocolVersion && supportedVersion(version) {
+			allowed = true
+		}
+	}
+	if !allowed || selected.ServerTime.IsZero() || resp.Header.Get(protocolHeader) != strconv.Itoa(selected.ProtocolVersion) {
+		return selected, ErrIncompatible
+	}
+	selected.receivedAt = time.Now()
+	return selected, nil
+}
+
+func (c *NodeClient) sessionHello(version int) Envelope {
+	env := c.hello()
+	env.ProtocolVersion = version
+	env.Hello.ProtocolVersions = []int{version}
+	return env
+}
+
+func (c *NodeClient) heartbeat(session negotiation) Envelope {
+	st := c.Agent.statusSnapshot()
+	skew := c.now().Sub(session.ServerTime.Add(time.Since(session.receivedAt)))
+	applyStatus := st.ApplyStatus
+	if applyStatus == "" {
+		applyStatus = "unknown"
+	}
+	return Envelope{ProtocolVersion: session.ProtocolVersion, ControlEpoch: st.Epoch, NodeID: c.NodeID,
+		MessageID: randomID("heartbeat-"), IssuedAt: c.now().UTC(), Type: TypeHeartbeat,
+		Heartbeat: &Heartbeat{ConfigRevision: st.ConfigRevision, AccessStateVersion: st.AccessStateVersion,
+			AccessHash: st.AccessHash, ApplyStatus: applyStatus, ClockSkewMillis: skew.Milliseconds(),
+			TimeReliable: skew <= c.Agent.cfg.MaxSkew && skew >= -c.Agent.cfg.MaxSkew}}
+}
+
+func (c *NodeClient) heartbeatInterval() time.Duration {
+	if c.HeartbeatInterval <= 0 {
+		return defaultHeartbeatInterval
+	}
+	return c.HeartbeatInterval
 }
 
 // Stream runs one streaming session until it ends.
 func (c *NodeClient) Stream(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	session, err := c.negotiate(ctx)
+	if err != nil {
+		return err
+	}
 	pr, pw := io.Pipe()
+	defer pr.Close()
+	defer pw.Close()
 	out := make(chan Envelope, 16)
 	go func() {
 		enc := json.NewEncoder(pw)
@@ -161,7 +252,7 @@ func (c *NodeClient) Stream(ctx context.Context) error {
 			}
 		}
 	}()
-	out <- c.hello()
+	out <- c.sessionHello(session.ProtocolVersion)
 
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/v1/stream", pr)
 	req.Header.Set("Content-Type", "application/x-ndjson")
@@ -176,11 +267,36 @@ func (c *NodeClient) Stream(ctx context.Context) error {
 	if err := statusErr(resp.StatusCode); err != nil {
 		return err
 	}
+	if resp.Header.Get(protocolHeader) != strconv.Itoa(session.ProtocolVersion) {
+		return ErrIncompatible
+	}
+	heartbeatsDone := make(chan struct{})
+	go func() {
+		defer close(heartbeatsDone)
+		ticker := time.NewTicker(c.heartbeatInterval())
+		defer ticker.Stop()
+		for {
+			select {
+			case out <- c.heartbeat(session):
+			case <-ctx.Done():
+				return
+			}
+			select {
+			case <-ticker.C:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	defer func() { cancel(); <-heartbeatsDone }()
 	dec := json.NewDecoder(resp.Body)
 	for {
 		var env Envelope
 		if err := dec.Decode(&env); err != nil {
 			return err
+		}
+		if env.ProtocolVersion != session.ProtocolVersion {
+			return ErrIncompatible
 		}
 		reply, err := c.Agent.Handle(env)
 		if err != nil {
@@ -203,7 +319,12 @@ func (c *NodeClient) Stream(ctx context.Context) error {
 // PollOnce sends hello plus pending acks and processes returned commands. It
 // returns the acks to send with the next poll.
 func (c *NodeClient) PollOnce(ctx context.Context, acks []Envelope) ([]Envelope, error) {
-	body, _ := json.Marshal(pollRequest{Hello: c.hello(), Acks: acks})
+	session, err := c.negotiate(ctx)
+	if err != nil {
+		return acks, err
+	}
+	heartbeat := c.heartbeat(session)
+	body, _ := json.Marshal(pollRequest{Hello: c.sessionHello(session.ProtocolVersion), Acks: acks, Heartbeat: &heartbeat})
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/v1/poll", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.HTTP.Do(req)
@@ -214,12 +335,18 @@ func (c *NodeClient) PollOnce(ctx context.Context, acks []Envelope) ([]Envelope,
 	if err := statusErr(resp.StatusCode); err != nil {
 		return acks, err
 	}
+	if resp.Header.Get(protocolHeader) != strconv.Itoa(session.ProtocolVersion) {
+		return acks, ErrIncompatible
+	}
 	var pr pollResponse
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&pr); err != nil {
 		return acks, err
 	}
 	var next []Envelope
 	for _, env := range pr.Commands {
+		if env.ProtocolVersion != session.ProtocolVersion {
+			return next, ErrIncompatible
+		}
 		reply, err := c.Agent.Handle(env)
 		if err != nil {
 			return next, err
@@ -243,6 +370,15 @@ type RunConfig struct {
 // unavailable, exponential backoff with full jitter between failures.
 // Fencing and identity errors stop the loop: retrying cannot fix them.
 func (c *NodeClient) Run(ctx context.Context, rc RunConfig) error {
+	if rc.PollInterval <= 0 || rc.PollInterval > c.heartbeatInterval() {
+		rc.PollInterval = c.heartbeatInterval()
+	}
+	if rc.BackoffBase <= 0 {
+		rc.BackoffBase = 100 * time.Millisecond
+	}
+	if rc.BackoffMax <= 0 {
+		rc.BackoffMax = 10 * time.Second
+	}
 	if rc.Rand == nil {
 		rc.Rand = rand.New(rand.NewSource(time.Now().UnixNano()))
 	}
@@ -265,7 +401,7 @@ func (c *NodeClient) Run(ctx context.Context, rc RunConfig) error {
 				continue
 			}
 		}
-		if errors.Is(err, ErrFenced) || errors.Is(err, ErrUnauthorized) {
+		if errors.Is(err, ErrFenced) || errors.Is(err, ErrUnauthorized) || errors.Is(err, ErrIncompatible) {
 			return err
 		}
 		sleep(ctx, Backoff(attempt, rc.BackoffBase, rc.BackoffMax, rc.Rand))

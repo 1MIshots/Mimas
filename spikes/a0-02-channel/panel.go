@@ -10,18 +10,22 @@ import (
 	"io"
 	"net/http"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 )
 
 // PanelConfig configures the control endpoint.
 type PanelConfig struct {
-	Registry       *Registry
-	Epoch          uint64 // the panel's control epoch
-	MaxQueue       int    // bounded per-node queue of unacknowledged commands
-	CommandTTL     time.Duration
-	StreamDisabled bool // simulate a network that breaks HTTP/2 streaming
-	Now            func() time.Time
+	Registry          *Registry
+	Epoch             uint64 // the panel's control epoch
+	MaxQueue          int    // bounded per-node queue of unacknowledged commands
+	CommandTTL        time.Duration
+	StreamDisabled    bool // simulate a network that breaks HTTP/2 streaming
+	Now               func() time.Time
+	HeartbeatTimeout  time.Duration
+	MaxClockSkew      time.Duration
+	SupportedVersions []int
 }
 
 // Panel is the panel side of the control channel.
@@ -30,6 +34,8 @@ type Panel struct {
 	mu     sync.Mutex
 	queues map[string]*nodeQueue
 	states map[string]string // command ID → state
+	health map[string]NodeStatus
+	peers  map[string]peerContract
 }
 
 type nodeQueue struct {
@@ -43,7 +49,13 @@ func NewPanel(cfg PanelConfig) *Panel {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	return &Panel{cfg: cfg, queues: map[string]*nodeQueue{}, states: map[string]string{}}
+	if cfg.HeartbeatTimeout <= 0 {
+		cfg.HeartbeatTimeout = 3 * defaultHeartbeatInterval
+	}
+	if cfg.MaxClockSkew <= 0 {
+		cfg.MaxClockSkew = 2 * time.Minute
+	}
+	return &Panel{cfg: cfg, queues: map[string]*nodeQueue{}, states: map[string]string{}, health: map[string]NodeStatus{}, peers: map[string]peerContract{}}
 }
 
 func randomID(prefix string) string {
@@ -73,6 +85,9 @@ func (p *Panel) Enqueue(nodeID, kind string, payload json.RawMessage) (string, e
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if peer, known := p.peers[nodeID]; known && !peer.commands[kind] {
+		return "", fmt.Errorf("%w: command kind not advertised", ErrIncompatible)
+	}
 	q := p.queue(nodeID)
 	if len(q.pending) >= p.cfg.MaxQueue {
 		return "", fmt.Errorf("%w: node %q has %d unacknowledged commands", ErrQueueFull, nodeID, len(q.pending))
@@ -115,6 +130,7 @@ func ServerTLS(ca *CA, cert tls.Certificate) *tls.Config {
 func (p *Panel) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/enroll", p.handleEnroll)
+	mux.HandleFunc("POST /v1/hello", p.authenticated(p.handleHello))
 	mux.HandleFunc("POST /v1/poll", p.authenticated(p.handlePoll))
 	mux.HandleFunc("POST /v1/stream", p.authenticated(p.handleStream))
 	return mux
@@ -173,7 +189,7 @@ func (p *Panel) checkHello(env Envelope, nodeID string) (int, string) {
 		return http.StatusBadRequest, "session must start with hello"
 	case env.NodeID != nodeID:
 		return http.StatusForbidden, "envelope node_id does not match certificate identity"
-	case env.ProtocolVersion != ProtocolVersion:
+	case !supportedVersion(env.ProtocolVersion) && len(env.Hello.ProtocolVersions) == 0:
 		return http.StatusUpgradeRequired, "protocol version not supported"
 	case env.ControlEpoch > p.cfg.Epoch:
 		return http.StatusConflict, "node is at a newer control epoch; this panel is fenced"
@@ -183,12 +199,15 @@ func (p *Panel) checkHello(env Envelope, nodeID string) (int, string) {
 
 // handleNodeMessage records an ack. Final states leave the queue; a retryable
 // rejection keeps the command pending and asks the session to resend it.
-func (p *Panel) handleNodeMessage(nodeID string, env Envelope, resend func(string)) error {
+func (p *Panel) handleNodeMessage(nodeID string, env Envelope, version int, resend func(string)) error {
 	if env.NodeID != nodeID {
 		return ErrIdentity
 	}
-	if env.Type != TypeAck || env.Ack == nil || env.ControlEpoch != p.cfg.Epoch {
-		return nil // heartbeats and acks from another epoch do not change commands
+	if env.Type == TypeHeartbeat {
+		return p.recordHeartbeat(nodeID, env, version)
+	}
+	if env.ProtocolVersion != version || env.Type != TypeAck || env.Ack == nil || env.ControlEpoch != p.cfg.Epoch {
+		return ErrIncompatible
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -218,8 +237,9 @@ func (p *Panel) handleNodeMessage(nodeID string, env Envelope, resend func(strin
 // --- polling transport ---
 
 type pollRequest struct {
-	Hello Envelope   `json:"hello"`
-	Acks  []Envelope `json:"acks"`
+	Hello     Envelope   `json:"hello"`
+	Acks      []Envelope `json:"acks"`
+	Heartbeat *Envelope  `json:"heartbeat,omitempty"`
 }
 
 type pollResponse struct {
@@ -232,13 +252,21 @@ func (p *Panel) handlePoll(w http.ResponseWriter, r *http.Request, nodeID string
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	if code, msg := p.checkHello(req.Hello, nodeID); code != 0 {
+	contract, code, msg := p.prepareHello(req.Hello, nodeID)
+	if code != 0 {
 		http.Error(w, msg, code)
 		return
 	}
+	w.Header().Set(protocolHeader, strconv.Itoa(contract.version))
+	if req.Heartbeat != nil {
+		if err := p.handleNodeMessage(nodeID, *req.Heartbeat, contract.version, nil); err != nil {
+			nodeMessageError(w, err)
+			return
+		}
+	}
 	for _, a := range req.Acks {
-		if err := p.handleNodeMessage(nodeID, a, nil); err != nil {
-			http.Error(w, "envelope node_id does not match certificate identity", http.StatusForbidden)
+		if err := p.handleNodeMessage(nodeID, a, contract.version, nil); err != nil {
+			nodeMessageError(w, err)
 			return
 		}
 	}
@@ -249,6 +277,9 @@ func (p *Panel) handlePoll(w http.ResponseWriter, r *http.Request, nodeID string
 		if p.states[c.Command.CommandID] == StateQueued {
 			p.states[c.Command.CommandID] = StateDelivered
 		}
+	}
+	for i := range out {
+		out[i].ProtocolVersion = contract.version
 	}
 	p.mu.Unlock()
 	sort.Slice(out, func(i, j int) bool { return out[i].Command.Seq < out[j].Command.Seq })
@@ -272,7 +303,8 @@ func (p *Panel) handleStream(w http.ResponseWriter, r *http.Request, nodeID stri
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	if code, msg := p.checkHello(hello, nodeID); code != 0 {
+	contract, code, msg := p.prepareHello(hello, nodeID)
+	if code != 0 {
 		http.Error(w, msg, code)
 		return
 	}
@@ -282,6 +314,7 @@ func (p *Panel) handleStream(w http.ResponseWriter, r *http.Request, nodeID stri
 		return
 	}
 	w.Header().Set("Content-Type", "application/x-ndjson")
+	w.Header().Set(protocolHeader, strconv.Itoa(contract.version))
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 
@@ -301,7 +334,11 @@ func (p *Panel) handleStream(w http.ResponseWriter, r *http.Request, nodeID stri
 				readErr <- err
 				return
 			}
-			if err := p.handleNodeMessage(nodeID, env, resend); err != nil {
+			if _, err := p.cfg.Registry.Authorize(r.TLS.VerifiedChains[0][0]); err != nil {
+				readErr <- err
+				return
+			}
+			if err := p.handleNodeMessage(nodeID, env, contract.version, resend); err != nil {
 				readErr <- err
 				return
 			}
@@ -313,6 +350,9 @@ func (p *Panel) handleStream(w http.ResponseWriter, r *http.Request, nodeID stri
 
 	enc := json.NewEncoder(w)
 	for {
+		if _, err := p.cfg.Registry.Authorize(r.TLS.VerifiedChains[0][0]); err != nil {
+			return
+		}
 		p.mu.Lock()
 		q := p.queue(nodeID)
 		wake := q.wake
@@ -331,6 +371,7 @@ func (p *Panel) handleStream(w http.ResponseWriter, r *http.Request, nodeID stri
 		p.mu.Unlock()
 
 		for _, c := range batch {
+			c.ProtocolVersion = contract.version
 			if err := enc.Encode(c); err != nil {
 				return
 			}

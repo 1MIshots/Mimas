@@ -13,7 +13,13 @@ import (
 )
 
 // ProtocolVersion of the control contract implemented here.
-const ProtocolVersion = 1
+const ProtocolVersion = 2
+
+const PreviousProtocolVersion = 1
+
+func supportedVersion(version int) bool {
+	return version == ProtocolVersion || version == PreviousProtocolVersion
+}
 
 // Message types.
 const (
@@ -74,10 +80,13 @@ type Ack struct {
 
 // Hello opens a session.
 type Hello struct {
-	Capabilities       []string `json:"capabilities"`
-	LastSeq            uint64   `json:"last_seq"`
-	ConfigRevision     string   `json:"config_revision"`
-	AccessStateVersion uint64   `json:"access_state_version"`
+	ProtocolVersions   []int              `json:"protocol_versions,omitempty"`
+	CommandKinds       []string           `json:"command_kinds,omitempty"`
+	Engine             EngineCapabilities `json:"engine,omitempty"`
+	Capabilities       []string           `json:"capabilities"`
+	LastSeq            uint64             `json:"last_seq"`
+	ConfigRevision     string             `json:"config_revision"`
+	AccessStateVersion uint64             `json:"access_state_version"`
 }
 
 // Heartbeat reports liveness and state versions.
@@ -85,6 +94,19 @@ type Heartbeat struct {
 	ConfigRevision     string `json:"config_revision"`
 	AccessStateVersion uint64 `json:"access_state_version"`
 	ClockSkewMillis    int64  `json:"clock_skew_ms"`
+	AccessHash         string `json:"access_hash,omitempty"`
+	ApplyStatus        string `json:"apply_status,omitempty"`
+	TimeReliable       bool   `json:"time_reliable"`
+}
+
+// EngineCapabilities are observations supplied by the adapter, not guesses
+// made by the transport. Empty values mean unknown.
+type EngineCapabilities struct {
+	AccessAdd      *bool  `json:"access_add,omitempty"`
+	AccessRemove   *bool  `json:"access_remove,omitempty"`
+	Reload         string `json:"reload,omitempty"`
+	Counters       string `json:"counters,omitempty"`
+	ActiveSessions string `json:"active_sessions,omitempty"`
 }
 
 // EpochAdvance is the only way for a node to accept a higher control epoch.
@@ -120,6 +142,7 @@ var (
 	ErrIdentity     = errors.New("identity mismatch")
 	ErrQueueFull    = errors.New("command queue full")
 	ErrUnknownNode  = errors.New("unknown node")
+	ErrIncompatible = errors.New("incompatible protocol or capabilities")
 
 	errNotImplemented = errors.New("not implemented")
 )

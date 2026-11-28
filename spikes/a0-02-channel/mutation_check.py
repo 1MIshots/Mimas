@@ -1,4 +1,4 @@
-"""Verify source-binding and pinning regressions in disposable source copies."""
+"""Verify channel safety and compatibility regressions in disposable copies."""
 
 import os
 from pathlib import Path
@@ -22,6 +22,38 @@ CASES = [
      "connection, err := dialer.DialContext(ctx, network, address)",
      "connection, err := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, network, address)",
      "TestProbeCanBindSourceAddress"),
+    ("previous wire version remains supported", "protocol.go", "./spikes/a0-02-channel",
+     "return version == ProtocolVersion || version == PreviousProtocolVersion",
+     "return version == ProtocolVersion", "TestPanelNWithUnmodifiedPreviousNode"),
+    ("heartbeat epoch and version are bound", "health.go", "./spikes/a0-02-channel",
+     "if env.ProtocolVersion != version || !supportedVersion(version) || env.ControlEpoch != p.cfg.Epoch {",
+     "if false {", "TestHeartbeatCannotImpersonateOrRefreshWrongEpoch"),
+    ("heartbeat replay cannot refresh liveness", "health.go", "./spikes/a0-02-channel",
+     "if !status.IssuedAt.IsZero() && !env.IssuedAt.After(status.IssuedAt) {",
+     "if false && !status.IssuedAt.IsZero() && !env.IssuedAt.After(status.IssuedAt) {",
+     "TestHeartbeatTTLAndReplay"),
+    ("clock drift is reported unreliable", "health.go", "./spikes/a0-02-channel",
+     "reliable := skew <= p.cfg.MaxClockSkew && skew >= -p.cfg.MaxClockSkew",
+     "reliable := true", "TestHeartbeatClockDriftIsDistinctFromLiveness"),
+    ("capability rejection precedes sequence allocation", "panel.go", "./spikes/a0-02-channel",
+     "if peer, known := p.peers[nodeID]; known && !peer.commands[kind] {",
+     "if peer, known := p.peers[nodeID]; known && false && !peer.commands[kind] {",
+     "TestCapabilitiesRejectBeforeAllocatingSequence"),
+    ("heartbeat expires offline", "health.go", "./spikes/a0-02-channel",
+     "age <= p.cfg.HeartbeatTimeout", "true", "TestHeartbeatTTLAndReplay"),
+    ("access digest binds content", "health.go", "./spikes/a0-02-channel",
+     "canonical[id] = strings.ToLower(digest)", "canonical[id] = strings.Repeat(\"0\", 64)",
+     "TestNormalizedAccessHashBindsContentAndOrder"),
+    ("busy handler does not block heartbeat", "agent.go", "./spikes/a0-02-channel",
+     "func (a *Agent) statusSnapshot() NodeState {",
+     "func (a *Agent) statusSnapshot() NodeState {\n a.operationMu.Lock(); defer a.operationMu.Unlock()",
+     "TestHeartbeatCanReadApplyingStateWhileHandlerIsBusy"),
+    ("clock estimate accounts for session age", "client.go", "./spikes/a0-02-channel",
+     "session.ServerTime.Add(time.Since(session.receivedAt))", "session.ServerTime",
+     "TestHeartbeatSkewDoesNotGrowWithSessionAge"),
+    ("pending incompatible command stays queued", "health.go", "./spikes/a0-02-channel",
+     "if !contract.commands[command.Command.Kind] {", "if false && !contract.commands[command.Command.Kind] {",
+     "TestPendingUnsupportedCommandDoesNotReachNode"),
 ]
 
 

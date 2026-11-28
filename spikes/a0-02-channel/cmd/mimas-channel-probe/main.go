@@ -31,21 +31,30 @@ type bootstrap struct {
 	ServerName  string `json:"server_name"`
 }
 type report struct {
-	HTTP2           bool  `json:"http2"`
-	Applied         int   `json:"applied"`
-	Executions      int   `json:"executions"`
-	Unique          int   `json:"unique"`
-	JournalSurvived bool  `json:"journal_survived"`
-	Polling         bool  `json:"polling"`
-	TCPDrops        int   `json:"tcp_drops"`
-	NoCertRejected  bool  `json:"no_cert_rejected"`
-	SpoofRejected   bool  `json:"spoof_rejected"`
-	DurationMS      int64 `json:"duration_ms"`
+	HTTP2           bool   `json:"http2"`
+	Applied         int    `json:"applied"`
+	Executions      int    `json:"executions"`
+	Unique          int    `json:"unique"`
+	JournalSurvived bool   `json:"journal_survived"`
+	Polling         bool   `json:"polling"`
+	TCPDrops        int    `json:"tcp_drops"`
+	NoCertRejected  bool   `json:"no_cert_rejected"`
+	SpoofRejected   bool   `json:"spoof_rejected"`
+	DurationMS      int64  `json:"duration_ms"`
+	Heartbeats      uint64 `json:"heartbeats"`
+	HeartbeatState  bool   `json:"heartbeat_state"`
+	TimeReliable    bool   `json:"time_reliable"`
 }
 
 const nodeID = "probe-node"
 
-type status struct{ Total, Applied, PollRequests int }
+type status struct {
+	Total, Applied, PollRequests int
+	Heartbeats                   uint64
+	HeartbeatStateVersion        uint64
+	HeartbeatHash                string
+	Online, TimeReliable         bool
+}
 type diskStore struct{ directory string }
 
 func (d diskStore) Load() (channel.NodeState, error) {
@@ -140,6 +149,9 @@ func startNamedPanel(listener net.Listener, directory, serverName string) (*http
 				s.Applied++
 			}
 		}
+		health, _ := panel.NodeStatus(nodeID)
+		s.Heartbeats, s.HeartbeatStateVersion, s.HeartbeatHash = health.Received, health.AccessStateVersion, health.AccessHash
+		s.Online, s.TimeReliable = health.Online, health.TimeReliable
 		return s
 	}
 	auth := func(next http.HandlerFunc) http.HandlerFunc {
@@ -287,6 +299,10 @@ func runBoundNode(ctx context.Context, baseURL string, boot bootstrap, directory
 					return err
 				}
 				state.AccessStateVersion++
+				state.AccessHash, err = channel.NormalizedAccessHash(map[string]string{"probe-access": channel.PayloadChecksum(c.Payload)})
+				if err != nil {
+					return err
+				}
 				return nil
 			}}})
 	}
@@ -294,7 +310,7 @@ func runBoundNode(ctx context.Context, baseURL string, boot bootstrap, directory
 	if err != nil {
 		return result, errors.New("agent initialization failed")
 	}
-	node := &channel.NodeClient{BaseURL: baseURL, HTTP: client, Agent: agent, NodeID: "forged-node"}
+	node := &channel.NodeClient{BaseURL: baseURL, HTTP: client, Agent: agent, NodeID: "forged-node", HeartbeatInterval: 50 * time.Millisecond}
 	if _, err := node.PollOnce(ctx, nil); !errors.Is(err, channel.ErrUnauthorized) {
 		return result, errors.New("spoofed node identity was accepted")
 	}
@@ -347,10 +363,14 @@ func runBoundNode(ctx context.Context, baseURL string, boot bootstrap, directory
 				return err
 			}
 			result.HTTP2 = result.HTTP2 || h2
-			if s.Applied == target {
+			if s.Applied == target && s.Heartbeats >= 2 && s.HeartbeatStateVersion == uint64(target) && s.HeartbeatHash == agent.State().AccessHash {
 				if polling && s.PollRequests == 0 {
 					return errors.New("fallback did not use polling")
 				}
+				if !s.Online || !s.TimeReliable {
+					return errors.New("heartbeat liveness or clock check failed")
+				}
+				result.Heartbeats, result.HeartbeatState, result.TimeReliable = s.Heartbeats, true, s.TimeReliable
 				return nil
 			}
 			select {

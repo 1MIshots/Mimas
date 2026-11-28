@@ -60,7 +60,7 @@ jobs:
         run: go test -race -count=1 ./...
       - name: build linux/arm64
         run: GOOS=linux GOARCH=arm64 go build ./...
-      - name: Channel source binding and CA pin mutations
+      - name: Channel safety, heartbeat and frozen v1 compatibility mutations
         run: python3 spikes/a0-02-channel/mutation_check.py
 
   shell:

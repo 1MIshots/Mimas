@@ -175,7 +175,7 @@ func TestControlRequiresClientCert(t *testing.T) {
 	h.enroll("node-a")
 	plain := &http.Client{Transport: &http.Transport{ForceAttemptHTTP2: true,
 		TLSClientConfig: &tls.Config{RootCAs: h.ca.Pool(), ServerName: "panel.test", MinVersion: tls.VersionTLS13}}}
-	for _, path := range []string{"/v1/poll", "/v1/stream"} {
+	for _, path := range []string{"/v1/hello", "/v1/poll", "/v1/stream"} {
 		resp, err := plain.Post(h.url+path, "application/json", strings.NewReader(`{}`))
 		if err != nil {
 			t.Fatal(err)

@@ -9,6 +9,38 @@ permissions:
   contents: read
 
 jobs:
+  nginx:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Extract nginx without installing a system service
+        run: |
+          sudo apt-get update -qq
+          mkdir -p "$RUNNER_TEMP/nginx-tools"
+          cd "$RUNNER_TEMP/nginx-tools"
+          apt-get download nginx
+          dpkg-deb -x nginx_*.deb root
+          root/usr/sbin/nginx -v
+      - name: Private mTLS upstream, identity isolation and mutations
+        env:
+          MIMAS_NGINX_REQUIRED: '1'
+        run: |
+          export MIMAS_NGINX_BIN="$RUNNER_TEMP/nginx-tools/root/usr/sbin/nginx"
+          export MIMAS_NGINX_REPORT="$RUNNER_TEMP/nginx-result.json"
+          go test -race -count=1 -v ./spikes/a0-02-channel -run 'TestTrustedProxy|TestProxyBoundary|TestIdentityHeader|TestNginx'
+          unset MIMAS_NGINX_REPORT
+          python3 spikes/a0-02-channel/proxy_mutation_check.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nginx-result
+          path: ${{ runner.temp }}/nginx-result.json
+          if-no-files-found: warn
+
   restore:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

@@ -72,7 +72,7 @@ CASES = [
      "if false && !hasCapability(selected.Capabilities, heartbeatReceiptCapability) {",
      "TestPeerMustNegotiateHeartbeatReceipts"),
     ("timeout retires stale TCP connection", "client.go", "./spikes/a0-02-channel/cmd/mimas-channel-soak",
-     "c.HTTP.CloseIdleConnections()", "// mutation: retain stale pooled connection",
+     "c.retirePool()", "// mutation: retain stale pooled connection",
      "TestShortSoakIncludesBlackholeAndLostACK"),
     ("offline queue gets fresh delivery timestamp", "panel.go", "./spikes/a0-02-channel",
      "env.IssuedAt = p.cfg.Now().UTC()", "// mutation: keep stale enqueue time",
@@ -81,6 +81,12 @@ CASES = [
      "env.IssuedAt = p.cfg.Now().UTC()",
      "env.IssuedAt = p.cfg.Now().UTC()\n if env.Command != nil { env.Command.Deadline = p.cfg.Now().Add(p.cfg.CommandTTL) }",
      "TestFreshDeliveryDoesNotExtendOriginalCommandDeadline"),
+    ("retirement closes active owned socket", "client_pool.go", "./spikes/a0-02-channel",
+     "for _, connection := range connections {\n\t\tconnection.Close()\n\t}",
+     "for _, connection := range connections { _ = connection }",
+     "TestRetirePoolClosesActiveSocketWithoutChangingPublicClient"),
+    ("retired pool refuses late dial", "client_pool.go", "./spikes/a0-02-channel",
+     "if pool.closed {", "if false && pool.closed {", "TestRetiredPoolRefusesLateDialCompletion"),
 ]
 
 

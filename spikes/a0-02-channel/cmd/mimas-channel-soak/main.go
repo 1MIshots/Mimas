@@ -328,7 +328,7 @@ func stopNodes(nodes []*node) {
 	for _, n := range nodes {
 		n.cancel()
 		n.sockets.closeAll()
-		n.client.HTTP.CloseIdleConnections()
+		n.client.Close()
 	}
 	for _, n := range nodes {
 		<-n.done

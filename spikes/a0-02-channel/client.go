@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"sync"
 	"time"
 )
 
@@ -102,6 +103,8 @@ func ControlHTTPClient(cert tls.Certificate, roots *x509.CertPool, serverName st
 
 // NodeClient drives an Agent over the control channel.
 type NodeClient struct {
+	poolMu            sync.Mutex
+	pool              *controlPool
 	BaseURL           string
 	HTTP              *http.Client
 	Agent             *Agent
@@ -175,7 +178,7 @@ func (c *NodeClient) negotiate(ctx context.Context) (negotiation, error) {
 		return selected, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.HTTP.Do(req)
+	resp, err := c.controlHTTP().Do(req)
 	if err != nil {
 		return selected, err
 	}
@@ -270,7 +273,7 @@ func (c *NodeClient) Stream(ctx context.Context) (resultErr error) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/v1/stream", pr)
 	req.Header.Set("Content-Type", "application/x-ndjson")
 	headerDeadline := time.AfterFunc(c.requestTimeout(), func() { cancel(ErrPeerTimeout) })
-	resp, err := c.HTTP.Do(req)
+	resp, err := c.controlHTTP().Do(req)
 	headerDeadline.Stop()
 	if err != nil {
 		return err
@@ -329,7 +332,7 @@ func (c *NodeClient) PollOnce(ctx context.Context, acks []Envelope) ([]Envelope,
 	body, _ := json.Marshal(pollRequest{Hello: c.sessionHello(session.ProtocolVersion), Acks: acks, Heartbeat: &heartbeat})
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/v1/poll", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.HTTP.Do(req)
+	resp, err := c.controlHTTP().Do(req)
 	if err != nil {
 		return acks, err
 	}
@@ -407,7 +410,7 @@ func (c *NodeClient) Run(ctx context.Context, rc RunConfig) error {
 			return err
 		}
 		if errors.Is(err, ErrPeerTimeout) || errors.Is(err, context.DeadlineExceeded) {
-			c.HTTP.CloseIdleConnections()
+			c.retirePool()
 		}
 		sleep(ctx, Backoff(attempt, rc.BackoffBase, rc.BackoffMax, rc.Rand))
 		attempt++

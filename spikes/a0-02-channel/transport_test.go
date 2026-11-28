@@ -100,6 +100,7 @@ func (h *harness) enroll(id string) *node {
 		h.t.Fatal(err)
 	}
 	n.client = &NodeClient{BaseURL: h.url, HTTP: ControlHTTPClient(cert, pool, "panel.test"), Agent: agent, NodeID: id}
+	h.t.Cleanup(n.client.Close)
 	return n
 }
 

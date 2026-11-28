@@ -29,21 +29,27 @@ type bootstrap struct {
 	CAPin       string `json:"ca_pin"`
 	RecoveryPub []byte `json:"recovery_pub"`
 	ServerName  string `json:"server_name"`
+	BlackholeMS int64  `json:"blackhole_ms,omitempty"`
 }
 type report struct {
-	HTTP2           bool   `json:"http2"`
-	Applied         int    `json:"applied"`
-	Executions      int    `json:"executions"`
-	Unique          int    `json:"unique"`
-	JournalSurvived bool   `json:"journal_survived"`
-	Polling         bool   `json:"polling"`
-	TCPDrops        int    `json:"tcp_drops"`
-	NoCertRejected  bool   `json:"no_cert_rejected"`
-	SpoofRejected   bool   `json:"spoof_rejected"`
-	DurationMS      int64  `json:"duration_ms"`
-	Heartbeats      uint64 `json:"heartbeats"`
-	HeartbeatState  bool   `json:"heartbeat_state"`
-	TimeReliable    bool   `json:"time_reliable"`
+	HTTP2                   bool   `json:"http2"`
+	Applied                 int    `json:"applied"`
+	Executions              int    `json:"executions"`
+	Unique                  int    `json:"unique"`
+	JournalSurvived         bool   `json:"journal_survived"`
+	Polling                 bool   `json:"polling"`
+	TCPDrops                int    `json:"tcp_drops"`
+	NoCertRejected          bool   `json:"no_cert_rejected"`
+	SpoofRejected           bool   `json:"spoof_rejected"`
+	DurationMS              int64  `json:"duration_ms"`
+	Heartbeats              uint64 `json:"heartbeats"`
+	HeartbeatState          bool   `json:"heartbeat_state"`
+	TimeReliable            bool   `json:"time_reliable"`
+	Connections             int    `json:"connections"`
+	HoldMS                  int64  `json:"hold_ms,omitempty"`
+	BlackholeMS             int64  `json:"blackhole_ms,omitempty"`
+	TransientStatusFailures int    `json:"transient_status_failures,omitempty"`
+	BlackholeRecovered      bool   `json:"blackhole_recovered,omitempty"`
 }
 
 const nodeID = "probe-node"
@@ -209,6 +215,8 @@ func startNamedPanel(listener net.Listener, directory, serverName string) (*http
 }
 
 func fetchStatus(ctx context.Context, client *http.Client, baseURL string) (status, bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "GET", baseURL+"/probe/status", nil)
 	if err != nil {
 		return status{}, false, errors.New("bad probe URL")
@@ -233,8 +241,13 @@ func runNode(ctx context.Context, baseURL string, boot bootstrap, directory stri
 }
 
 func runBoundNode(ctx context.Context, baseURL string, boot bootstrap, directory string, sourceIP net.IP) (report, error) {
+	return runHoldingNode(ctx, baseURL, boot, directory, sourceIP, 0)
+}
+
+func runHoldingNode(ctx context.Context, baseURL string, boot bootstrap, directory string, sourceIP net.IP, hold time.Duration) (report, error) {
 	started := time.Now()
 	var result report
+	result.HoldMS, result.BlackholeMS = hold.Milliseconds(), boot.BlackholeMS
 	baseURL = strings.TrimRight(baseURL, "/")
 	if err := os.MkdirAll(directory, 0700); err != nil {
 		return result, errors.New("node directory failed")
@@ -311,6 +324,12 @@ func runBoundNode(ctx context.Context, baseURL string, boot bootstrap, directory
 		return result, errors.New("agent initialization failed")
 	}
 	node := &channel.NodeClient{BaseURL: baseURL, HTTP: client, Agent: agent, NodeID: "forged-node", HeartbeatInterval: 50 * time.Millisecond}
+	defer node.Close()
+	if hold > 0 {
+		node.HeartbeatInterval = time.Second
+		node.HeartbeatTimeout = 3 * time.Second
+		node.RequestTimeout = 2 * time.Second
+	}
 	if _, err := node.PollOnce(ctx, nil); !errors.Is(err, channel.ErrUnauthorized) {
 		return result, errors.New("spoofed node identity was accepted")
 	}
@@ -345,21 +364,28 @@ func runBoundNode(ctx context.Context, baseURL string, boot bootstrap, directory
 	result.JournalSurvived = true
 	node.Agent = agent
 	node.DropAck = nil
+	connectionsBeforeHold := 0
 	finishPhase := func(target int, polling bool) error {
+		phaseStarted := time.Now()
 		phase, cancel := context.WithCancel(ctx)
 		defer cancel()
 		done := make(chan error, 1)
 		go func() {
-			if polling {
-				done <- node.Run(phase, channel.RunConfig{BackoffBase: 10 * time.Millisecond, BackoffMax: 100 * time.Millisecond, PollInterval: 30 * time.Millisecond})
-			} else {
-				done <- node.Stream(phase)
-			}
+			done <- node.Run(phase, channel.RunConfig{BackoffBase: 10 * time.Millisecond, BackoffMax: 100 * time.Millisecond, PollInterval: 30 * time.Millisecond})
 		}()
 		defer func() { cancel(); <-done }()
 		for {
 			s, h2, err := fetchStatus(phase, client, baseURL)
 			if err != nil {
+				if hold > 0 && err.Error() == "status request failed" {
+					result.TransientStatusFailures++
+					select {
+					case <-ctx.Done():
+						return errors.New("delivery phase timed out")
+					case <-time.After(250 * time.Millisecond):
+					}
+					continue
+				}
 				return err
 			}
 			result.HTTP2 = result.HTTP2 || h2
@@ -371,6 +397,21 @@ func runBoundNode(ctx context.Context, baseURL string, boot bootstrap, directory
 					return errors.New("heartbeat liveness or clock check failed")
 				}
 				result.Heartbeats, result.HeartbeatState, result.TimeReliable = s.Heartbeats, true, s.TimeReliable
+				if !polling && hold > 0 {
+					if connectionsBeforeHold == 0 {
+						connectionMu.Lock()
+						connectionsBeforeHold = len(connections)
+						connectionMu.Unlock()
+					}
+					if time.Since(phaseStarted) < hold {
+						select {
+						case <-ctx.Done():
+							return errors.New("held stream timed out")
+						case <-time.After(50 * time.Millisecond):
+						}
+						continue
+					}
+				}
 				return nil
 			}
 			select {
@@ -413,6 +454,13 @@ func runBoundNode(ctx context.Context, baseURL string, boot bootstrap, directory
 	result.Unique = len(unique)
 	result.Applied = 60
 	result.DurationMS = time.Since(started).Milliseconds()
+	connectionMu.Lock()
+	result.Connections = len(connections)
+	connectionMu.Unlock()
+	result.BlackholeRecovered = boot.BlackholeMS > 0 && result.TransientStatusFailures > 0 && result.Connections > connectionsBeforeHold
+	if boot.BlackholeMS > 0 && !result.BlackholeRecovered {
+		return result, errors.New("scheduled blackhole recovery not observed")
+	}
 	if result.Executions != 60 || result.Unique != 60 || !result.HTTP2 {
 		return result, errors.New("duplicate execution or HTTP/2 failure")
 	}
@@ -427,9 +475,16 @@ func main() {
 	bootstrapPath := flag.String("bootstrap", "", "private bootstrap file")
 	serverName := flag.String("server-name", "panel.test", "TLS name placed in the private bootstrap")
 	sourceAddress := flag.String("source-ip", "", "optional local source address for this probe only")
+	blackholeAfter := flag.Duration("blackhole-after", 0, "panel only: begin raw TLS blackhole after this delay")
+	blackholeFor := flag.Duration("blackhole-for", 0, "panel only: blackhole duration")
+	holdFirst := flag.Duration("hold-first", 0, "node only: keep first streaming phase alive")
 	flag.Parse()
 	if *directory == "" {
 		fmt.Fprintln(os.Stderr, "private --dir is required")
+		os.Exit(2)
+	}
+	if *blackholeAfter < 0 || *blackholeFor < 0 || *holdFirst < 0 || *blackholeAfter+*blackholeFor > 150*time.Second || *holdFirst > 150*time.Second {
+		fmt.Fprintln(os.Stderr, "test timing must fit the three-minute bootstrap lifetime")
 		os.Exit(2)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -442,7 +497,19 @@ func main() {
 		listener, err = net.Listen("tcp", *listen)
 		if err == nil {
 			var server *http.Server
-			server, _, err = startNamedPanel(listener, *directory, *serverName)
+			if *blackholeFor > 0 {
+				listener = &gatedListener{Listener: listener, started: time.Now(), after: *blackholeAfter, forDuration: *blackholeFor}
+			}
+			var boot bootstrap
+			server, boot, err = startNamedPanel(listener, *directory, *serverName)
+			if err == nil && *blackholeFor > 0 {
+				boot.BlackholeMS = blackholeFor.Milliseconds()
+				data, _ := json.Marshal(boot)
+				err = os.WriteFile(filepath.Join(*directory, "bootstrap.json"), data, 0600)
+				if err != nil {
+					server.Close()
+				}
+			}
 			if err == nil {
 				fmt.Println("ready")
 				<-ctx.Done()
@@ -468,7 +535,7 @@ func main() {
 				}
 			}
 			if err == nil {
-				result, err = runBoundNode(ctx, *baseURL, boot, *directory, sourceIP)
+				result, err = runHoldingNode(ctx, *baseURL, boot, *directory, sourceIP, *holdFirst)
 			}
 			if err == nil {
 				json.NewEncoder(os.Stdout).Encode(result)

@@ -108,4 +108,6 @@ jobs:
           for f in $files; do bash -n "$f"; done
           shellcheck -S error $files
       - name: A0-01 measurement regression tests (Python stdlib)
-        run: python3 -m unittest discover -v -s spikes/a0-01-engine -p 'test_*.py'
+        run: |
+          python3 -m unittest discover -v -s spikes/a0-01-engine -p 'test_*.py'
+          python3 spikes/a0-01-engine/selective_mutation_check.py

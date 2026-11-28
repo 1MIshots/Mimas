@@ -1,0 +1,35 @@
+name: channel-soak
+
+on:
+  push:
+    branches: [spike/a0-02-soak]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  hour:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      GOMAXPROCS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build isolated channel experiment
+        run: go build -o "$RUNNER_TEMP/channel-soak" ./spikes/a0-02-channel/cmd/mimas-channel-soak
+      - name: One hour, 50 nodes, 5000 synthetic grants, idle and blackhole
+        run: |
+          "$RUNNER_TEMP/channel-soak" --nodes 50 --grants 100 --duration 1h \
+            --dir "$RUNNER_TEMP/channel-state" --out "$RUNNER_TEMP/channel-result.json"
+      - name: Preserve aggregate result only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: channel-soak-result
+          path: ${{ runner.temp }}/channel-result.json
+          if-no-files-found: error
+          retention-days: 14

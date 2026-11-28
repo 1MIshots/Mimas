@@ -78,6 +78,14 @@ Happ **4.11.2 (1751), Android 16**, Xray 26.10.31: настоящий импор
 
 ## Проверки изменения
 
+Следующий шаг Codex: `SOAK-REPORT.md`, `cmd/mimas-channel-soak`, отдельный
+workflow `channel-soak.yml` для ветки `spike/a0-02-soak`. Есть короткий тест с
+настоящим TCP blackhole, сроки ожидания/receipt heartbeat и окно 8 команд.
+Воспроизведён и исправлен отказ старой очереди по clock skew; deadline не
+продлевается. Go 1.24.13 -race и 22 мутации проходят. Часовой результат пока
+ожидается; перед повторным запуском проверить существующий workflow. Все 5000
+доступов этого теста — синтетические digest, не пользователи PostgreSQL.
+
 ```sh
 python3 -m unittest discover -v -s spikes/a0-01-engine -p 'test_*.py'
 bash -n spikes/a0-01-engine/sessions.sh

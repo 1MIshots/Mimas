@@ -12,15 +12,19 @@ import (
 
 const protocolHeader = "Mimas-Protocol-Version"
 const defaultHeartbeatInterval = 10 * time.Second
+const heartbeatReceiptCapability = "heartbeat_receipt.v1"
+const streamCommandWindow = 8
 
 type peerContract struct {
-	version  int
-	commands map[string]bool
+	version           int
+	commands          map[string]bool
+	heartbeatReceipts bool
 }
 
 type negotiation struct {
 	ProtocolVersion int       `json:"protocol_version"`
 	ServerTime      time.Time `json:"server_time"`
+	Capabilities    []string  `json:"capabilities,omitempty"`
 	receivedAt      time.Time
 }
 
@@ -110,6 +114,11 @@ func (p *Panel) contract(env Envelope) (peerContract, error) {
 		return result, ErrIncompatible
 	}
 	result.commands = map[string]bool{}
+	for _, capability := range env.Hello.Capabilities {
+		if capability == heartbeatReceiptCapability {
+			result.heartbeatReceipts = true
+		}
+	}
 	for _, kind := range env.Hello.CommandKinds {
 		if kind == "" || len(kind) > 128 {
 			return peerContract{}, ErrIncompatible
@@ -175,7 +184,11 @@ func (p *Panel) handleHello(w http.ResponseWriter, r *http.Request, nodeID strin
 		return
 	}
 	w.Header().Set(protocolHeader, strconv.Itoa(contract.version))
-	json.NewEncoder(w).Encode(negotiation{ProtocolVersion: contract.version, ServerTime: p.cfg.Now().UTC()})
+	selected := negotiation{ProtocolVersion: contract.version, ServerTime: p.cfg.Now().UTC()}
+	if contract.heartbeatReceipts {
+		selected.Capabilities = []string{heartbeatReceiptCapability}
+	}
+	json.NewEncoder(w).Encode(selected)
 }
 
 func (p *Panel) recordHeartbeat(nodeID string, env Envelope, version int) error {

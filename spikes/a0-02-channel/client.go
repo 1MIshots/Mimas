@@ -23,6 +23,7 @@ var (
 	ErrFenced            = errors.New("panel epoch is older than the node's: refusing a stale panel")
 	ErrUnauthorized      = errors.New("control endpoint refused node identity")
 	errAckDropped        = errors.New("test: ack dropped")
+	ErrPeerTimeout       = errors.New("control peer response timeout")
 )
 
 // EnrollNode enrolls with a one-time token, trusting only the pinned panel CA.
@@ -107,6 +108,8 @@ type NodeClient struct {
 	NodeID            string
 	Now               func() time.Time
 	HeartbeatInterval time.Duration
+	HeartbeatTimeout  time.Duration
+	RequestTimeout    time.Duration
 	SupportedVersions []int
 	// DropAck, when set and returning true, discards that ack and ends the
 	// session — a test hook that simulates a lost acknowledgement.
@@ -134,7 +137,7 @@ func (c *NodeClient) hello() Envelope {
 		kinds = append(kinds, kind)
 	}
 	sort.Strings(kinds)
-	capabilities := []string{"transport.poll", "transport.stream"}
+	capabilities := []string{"transport.poll", "transport.stream", heartbeatReceiptCapability}
 	if _, ok := c.Agent.cfg.Handlers["apply_access_delta"]; ok {
 		capabilities = append(capabilities, "access_delta.v1")
 	}
@@ -163,6 +166,8 @@ func statusErr(code int) error {
 }
 
 func (c *NodeClient) negotiate(ctx context.Context) (negotiation, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.requestTimeout())
+	defer cancel()
 	var selected negotiation
 	body, _ := json.Marshal(c.hello())
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/v1/hello", bytes.NewReader(body))
@@ -191,6 +196,9 @@ func (c *NodeClient) negotiate(ctx context.Context) (negotiation, error) {
 		}
 	}
 	if !allowed || selected.ServerTime.IsZero() || resp.Header.Get(protocolHeader) != strconv.Itoa(selected.ProtocolVersion) {
+		return selected, ErrIncompatible
+	}
+	if !hasCapability(selected.Capabilities, heartbeatReceiptCapability) {
 		return selected, ErrIncompatible
 	}
 	selected.receivedAt = time.Now()
@@ -226,9 +234,14 @@ func (c *NodeClient) heartbeatInterval() time.Duration {
 }
 
 // Stream runs one streaming session until it ends.
-func (c *NodeClient) Stream(ctx context.Context) error {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+func (c *NodeClient) Stream(ctx context.Context) (resultErr error) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer func() {
+		if errors.Is(context.Cause(ctx), ErrPeerTimeout) {
+			resultErr = ErrPeerTimeout
+		}
+		cancel(context.Canceled)
+	}()
 	session, err := c.negotiate(ctx)
 	if err != nil {
 		return err
@@ -256,7 +269,9 @@ func (c *NodeClient) Stream(ctx context.Context) error {
 
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/v1/stream", pr)
 	req.Header.Set("Content-Type", "application/x-ndjson")
+	headerDeadline := time.AfterFunc(c.requestTimeout(), func() { cancel(ErrPeerTimeout) })
 	resp, err := c.HTTP.Do(req)
+	headerDeadline.Stop()
 	if err != nil {
 		return err
 	}
@@ -270,33 +285,18 @@ func (c *NodeClient) Stream(ctx context.Context) error {
 	if resp.Header.Get(protocolHeader) != strconv.Itoa(session.ProtocolVersion) {
 		return ErrIncompatible
 	}
+	commands, receipts, readErrors, readDone := c.receiveStream(ctx, resp.Body, session.ProtocolVersion)
 	heartbeatsDone := make(chan struct{})
-	go func() {
-		defer close(heartbeatsDone)
-		ticker := time.NewTicker(c.heartbeatInterval())
-		defer ticker.Stop()
-		for {
-			select {
-			case out <- c.heartbeat(session):
-			case <-ctx.Done():
-				return
-			}
-			select {
-			case <-ticker.C:
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
-	defer func() { cancel(); <-heartbeatsDone }()
-	dec := json.NewDecoder(resp.Body)
+	go func() { defer close(heartbeatsDone); c.monitorPeer(ctx, cancel, session, out, receipts) }()
+	defer func() { cancel(context.Canceled); resp.Body.Close(); <-heartbeatsDone; <-readDone }()
 	for {
 		var env Envelope
-		if err := dec.Decode(&env); err != nil {
+		select {
+		case env = <-commands:
+		case err := <-readErrors:
 			return err
-		}
-		if env.ProtocolVersion != session.ProtocolVersion {
-			return ErrIncompatible
+		case <-ctx.Done():
+			return ctx.Err()
 		}
 		reply, err := c.Agent.Handle(env)
 		if err != nil {
@@ -319,6 +319,8 @@ func (c *NodeClient) Stream(ctx context.Context) error {
 // PollOnce sends hello plus pending acks and processes returned commands. It
 // returns the acks to send with the next poll.
 func (c *NodeClient) PollOnce(ctx context.Context, acks []Envelope) ([]Envelope, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.requestTimeout())
+	defer cancel()
 	session, err := c.negotiate(ctx)
 	if err != nil {
 		return acks, err
@@ -403,6 +405,9 @@ func (c *NodeClient) Run(ctx context.Context, rc RunConfig) error {
 		}
 		if errors.Is(err, ErrFenced) || errors.Is(err, ErrUnauthorized) || errors.Is(err, ErrIncompatible) {
 			return err
+		}
+		if errors.Is(err, ErrPeerTimeout) || errors.Is(err, context.DeadlineExceeded) {
+			c.HTTP.CloseIdleConnections()
 		}
 		sleep(ctx, Backoff(attempt, rc.BackoffBase, rc.BackoffMax, rc.Rand))
 		attempt++

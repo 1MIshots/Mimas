@@ -279,7 +279,7 @@ func (p *Panel) handlePoll(w http.ResponseWriter, r *http.Request, nodeID string
 		}
 	}
 	for i := range out {
-		out[i].ProtocolVersion = contract.version
+		out[i] = p.forDelivery(out[i], contract.version)
 	}
 	p.mu.Unlock()
 	sort.Slice(out, func(i, j int) bool { return out[i].Command.Seq < out[j].Command.Seq })
@@ -287,6 +287,14 @@ func (p *Panel) handlePoll(w http.ResponseWriter, r *http.Request, nodeID string
 }
 
 // --- streaming transport (HTTP/2 full duplex, NDJSON both ways) ---
+
+// issued_at describes this delivery, not the time spent queued offline. The
+// command's identity, checksum, original deadline and target remain unchanged.
+func (p *Panel) forDelivery(env Envelope, version int) Envelope {
+	env.ProtocolVersion = version
+	env.IssuedAt = p.cfg.Now().UTC()
+	return env
+}
 
 func (p *Panel) handleStream(w http.ResponseWriter, r *http.Request, nodeID string) {
 	if p.cfg.StreamDisabled {
@@ -327,6 +335,7 @@ func (p *Panel) handleStream(w http.ResponseWriter, r *http.Request, nodeID stri
 	}
 
 	readErr := make(chan error, 1)
+	receipts := make(chan Envelope, 1)
 	go func() {
 		for {
 			var env Envelope
@@ -341,6 +350,14 @@ func (p *Panel) handleStream(w http.ResponseWriter, r *http.Request, nodeID stri
 			if err := p.handleNodeMessage(nodeID, env, contract.version, resend); err != nil {
 				readErr <- err
 				return
+			}
+			if env.Type == TypeHeartbeat && contract.heartbeatReceipts {
+				receipt := Envelope{ProtocolVersion: contract.version, ControlEpoch: p.cfg.Epoch, NodeID: nodeID, MessageID: randomID("receipt-"), CorrelationID: env.MessageID, IssuedAt: p.cfg.Now().UTC(), Type: TypeHeartbeatReceipt}
+				select {
+				case receipts <- receipt:
+				case <-r.Context().Done():
+					return
+				}
 			}
 			p.mu.Lock()
 			p.queue(nodeID).signal() // wake the writer, e.g. after a resend request
@@ -358,10 +375,24 @@ func (p *Panel) handleStream(w http.ResponseWriter, r *http.Request, nodeID stri
 		wake := q.wake
 		var batch []Envelope
 		smu.Lock()
+		pendingIDs := make(map[string]bool, len(q.pending))
+		for _, command := range q.pending {
+			pendingIDs[command.Command.CommandID] = true
+		}
+		for id := range sent {
+			if !pendingIDs[id] {
+				delete(sent, id)
+			}
+		}
+		inFlight := len(sent)
 		for _, c := range q.pending {
+			if inFlight >= streamCommandWindow {
+				break
+			}
 			if !sent[c.Command.CommandID] {
 				batch = append(batch, c)
 				sent[c.Command.CommandID] = true
+				inFlight++
 				if p.states[c.Command.CommandID] == StateQueued {
 					p.states[c.Command.CommandID] = StateDelivered
 				}
@@ -371,7 +402,7 @@ func (p *Panel) handleStream(w http.ResponseWriter, r *http.Request, nodeID stri
 		p.mu.Unlock()
 
 		for _, c := range batch {
-			c.ProtocolVersion = contract.version
+			c = p.forDelivery(c, contract.version)
 			if err := enc.Encode(c); err != nil {
 				return
 			}
@@ -381,6 +412,11 @@ func (p *Panel) handleStream(w http.ResponseWriter, r *http.Request, nodeID stri
 		}
 		select {
 		case <-wake:
+		case receipt := <-receipts:
+			if err := enc.Encode(receipt); err != nil {
+				return
+			}
+			flusher.Flush()
 		case <-readErr:
 			return
 		case <-r.Context().Done():

@@ -23,11 +23,12 @@ func supportedVersion(version int) bool {
 
 // Message types.
 const (
-	TypeHello        = "hello"
-	TypeHeartbeat    = "heartbeat"
-	TypeCommand      = "command"
-	TypeAck          = "ack"
-	TypeEpochAdvance = "epoch_advance"
+	TypeHello            = "hello"
+	TypeHeartbeat        = "heartbeat"
+	TypeHeartbeatReceipt = "heartbeat_receipt"
+	TypeCommand          = "command"
+	TypeAck              = "ack"
+	TypeEpochAdvance     = "epoch_advance"
 )
 
 // Command and ack states (§3.1). delivered/accepted are not success.

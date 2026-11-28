@@ -7,9 +7,9 @@ import subprocess
 UPSTREAM = "a4a3dff5b20c2faae567b742c172c7b95e75c083"
 
 
-def git(source, *args):
-    return subprocess.run(["git", "-c", "core.autocrlf=true", "-C", str(source), *args],
-                          check=True, capture_output=True, timeout=30).stdout
+def git(source, *args, input_data=None):
+    return subprocess.run(["git", "-c", "core.autocrlf=input", "-C", str(source), *args],
+                          check=True, capture_output=True, input=input_data, timeout=30).stdout
 
 
 def apply_overlay(source, expected_pin, patch_path, overlay_root):
@@ -34,8 +34,8 @@ def apply_overlay(source, expected_pin, patch_path, overlay_root):
     if not writes:
         raise ValueError("overlay templates missing")
     if not current:
-        git(source, "apply", "--check", str(Path(patch_path).resolve()))
-        git(source, "apply", str(Path(patch_path).resolve()))
+        git(source, "apply", "--check", "-", input_data=patch)
+        git(source, "apply", "-", input_data=patch)
     for target, contents in writes:
         target.parent.mkdir(parents=True, exist_ok=True)
         with target.open("w", encoding="utf-8", newline="\n") as output:

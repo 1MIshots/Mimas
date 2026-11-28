@@ -1,22 +1,23 @@
 diff --git a/app/proxyman/outbound/handler.go b/app/proxyman/outbound/handler.go
-index fe43c42..9834ff7 100644
+index fe43c42..653978f 100644
 --- a/app/proxyman/outbound/handler.go
 +++ b/app/proxyman/outbound/handler.go
-@@ -176,6 +176,22 @@ func (h *Handler) Tag() string {
+@@ -176,6 +176,23 @@ func (h *Handler) Tag() string {
  
  // Dispatch implements proxy.Outbound.Dispatch.
  func (h *Handler) Dispatch(ctx context.Context, link *transport.Link) {
 +	if scope := session.RevocationScopeFromContext(ctx); scope != nil {
 +		ownedCtx, cancelOwned := context.WithCancel(ctx)
++		ownedReader, ownedWriter := link.Reader, link.Writer
 +		releaseOwned, ok := scope.Join(func() {
 +			cancelOwned()
-+			common.Interrupt(link.Reader)
-+			common.Interrupt(link.Writer)
++			common.Interrupt(ownedReader)
++			common.Interrupt(ownedWriter)
 +		})
 +		if !ok {
 +			cancelOwned()
-+			common.Interrupt(link.Reader)
-+			common.Interrupt(link.Writer)
++			common.Interrupt(ownedReader)
++			common.Interrupt(ownedWriter)
 +			return
 +		}
 +		defer func() { cancelOwned(); releaseOwned() }()

@@ -15,14 +15,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Isolated pinned Xray source
-        run: git clone --depth 1 --branch v26.10.31 https://github.com/XTLS/Xray-core.git "$RUNNER_TEMP/xray-selective-source"
+        run: git clone --depth 1 --branch v26.10.31 https://github.com/XTLS/Xray-core.git "$GITHUB_WORKSPACE/.xray-selective-source"
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27.4'
-          cache-dependency-path: ${{ runner.temp }}/xray-selective-source/go.sum
+          cache-dependency-path: .xray-selective-source/go.sum
       - name: Revocation barrier, races, mutations and stock-client loopback proof
         run: |
-          export MIMAS_XRAY_SOURCE="$RUNNER_TEMP/xray-selective-source"
+          export MIMAS_XRAY_SOURCE="$GITHUB_WORKSPACE/.xray-selective-source"
           export MIMAS_XRAY_ARTIFACTS="$RUNNER_TEMP/xray-selective-results"
           bash spikes/a0-01-engine/xray-selective/build_and_check.sh
       - uses: actions/upload-artifact@v4

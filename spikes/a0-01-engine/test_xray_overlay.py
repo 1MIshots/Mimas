@@ -43,6 +43,7 @@ class OverlayTests(unittest.TestCase):
     def test_pinned_overlay_applies_and_can_be_repeated(self):
         self.apply()
         self.assertEqual(self.tracked.read_text(), "after\n")
+        self.assertEqual(self.tracked.read_bytes(), b"after\n")
         self.assertEqual((self.source / "mimas.go").read_text(), "package fixture\n")
         self.apply()
 

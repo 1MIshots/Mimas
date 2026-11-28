@@ -27,6 +27,10 @@ CASES = [
      'func (m *Manager) Select(selectors []string) []string {\n\tm.access.RLock()\n\tdefer m.access.RUnlock()\n\tkey := strings.Join(selectors, ",")\n\tif cache, ok := m.tagsCache.Load(key); ok {\n\t\treturn cache.([]string)\n\t}\n\n\ttags :=',
      'func (m *Manager) Select(selectors []string) []string {\n\tkey := strings.Join(selectors, ",")\n\tif cache, ok := m.tagsCache.Load(key); ok {\n\t\treturn cache.([]string)\n\t}\n\tm.access.RLock()\n\tdefer m.access.RUnlock()\n\ttags :=',
      "./app/proxyman/outbound", "TestTagsCache"),
+    ("revocation retains original link resources", "app/proxyman/outbound/handler.go",
+     "scope.Join(func() {\n\t\t\tcancelOwned()\n\t\t\tcommon.Interrupt(ownedReader)\n\t\t\tcommon.Interrupt(ownedWriter)\n\t\t})",
+     "scope.Join(func() {\n\t\t\tcancelOwned()\n\t\t\tcommon.Interrupt(link.Reader)\n\t\t\tcommon.Interrupt(link.Writer)\n\t\t})",
+     "./app/proxyman/outbound", "TestMimasDispatchRetainsOriginalResourcesAcrossLinkDecoration"),
 ]
 
 

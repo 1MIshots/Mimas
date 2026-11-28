@@ -24,7 +24,8 @@ python3 "$SCRIPT_DIR/prepare.py" --source "$MIMAS_XRAY_SOURCE"
 go_bin_directory=$(dirname -- "$(command -v "$GO_BIN")")
 unformatted=$("$go_bin_directory/gofmt" -l common/session/mimas_revocation*.go common/mux/mimas_owner*.go \
   common/mux/session.go common/mux/server.go proxy/vless/inbound/mimas_users*.go \
-  proxy/vless/inbound/inbound.go proxy/freedom/freedom.go app/proxyman/outbound/handler*.go app/proxyman/outbound/outbound.go)
+  proxy/vless/inbound/inbound.go proxy/freedom/freedom.go app/proxyman/outbound/handler*.go \
+  app/proxyman/outbound/mimas_*.go app/proxyman/outbound/outbound.go)
 [[ -z "$unformatted" ]] || { printf 'Unformatted isolated source:\n%s\n' "$unformatted" >&2; exit 1; }
 export CGO_ENABLED=1
 "$GO_BIN" vet ./common/session ./common/mux ./proxy/vless/inbound ./proxy/freedom ./app/proxyman/outbound

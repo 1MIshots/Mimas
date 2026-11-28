@@ -20,6 +20,10 @@ CASES = [
      "len(lines) != 1", "test_udp_selector_binds_owned_unconnected_loopback_socket"),
     ("UDP mark is present on selected socket", '"fwmark:" + hex(mark) not in columns', "False",
      "test_udp_selector_binds_owned_unconnected_loopback_socket"),
+    ("transport attribution keeps exact process owner", "not owned_sockets(line, pid)", "False",
+     "test_transport_attribution_ignores_other_process_and_destination"),
+    ("readiness transports cannot mask download transport", "local and int(local[1]) not in previous", "local",
+     "test_transport_attribution_ignores_other_process_and_destination"),
 ]
 
 

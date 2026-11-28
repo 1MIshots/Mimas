@@ -62,6 +62,15 @@ WORKDIR="$HOME/mimas-a0-01-sessions" REPEAT=25 RESTART_REPEAT=20 USER_COUNT=1000
 python3 -m unittest discover -v -s spikes/a0-01-engine -p 'test_*.py'
 ```
 
+## Выборочное отключение (28 ноября)
+
+По решению владельца общий рестарт отложен до исследования выборочного пути.
+`selective_probe.py` проверяет персональные SO_MARK, правила user, TCP/Mux и UDP
+на loopback тестового Linux с разрешённым sudo. Системную сеть он не меняет.
+Команды, результаты 25 TCP/5 UDP повторов и границы —
+[SELECTIVE-REPORT.md](SELECTIVE-REPORT.md). Критерий полного закрытия TCP не
+выполнен; это отрицательный результат, не готовая реализация Agent.
+
 ## Без доступа в интернет с хоста
 
 `LOCAL_TARGET=1` поднимает локальный TLS-target и требует строки `127.0.0.1 reality.test` в `/etc/hosts`. Так выполнена часть 1 — см. [REPORT.md](REPORT.md).

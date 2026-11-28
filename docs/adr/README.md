@@ -11,7 +11,7 @@
 | [0005](0005-node-installer-trust-and-network-changes.md) | Доверие при установке ноды, транзакция SSH/firewall | proposed | — (A0-04) |
 | [0006](0006-access-state-and-forced-revocation.md) | Access State и общий рестарт для принудительного отзыва | proposed | 3, 4 |
 | [0007](0007-control-channel-transport-and-trust.md) | HTTP/2/polling, mTLS и доверие прокси | accepted | 2 |
-| [0008](0008-selective-xray-revocation-build.md) | Поддерживаемая сборка Xray для выборочного отзыва | proposed | 3, 4 |
+| [0008](0008-selective-xray-revocation-build.md) | Поддерживаемая сборка Xray для выборочного отзыва | accepted | 3, 4 (частично; TTL/модель ещё открыты) |
 
 ## Ожидают A0
 

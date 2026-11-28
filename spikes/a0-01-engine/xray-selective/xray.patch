@@ -1,0 +1,221 @@
+diff --git a/app/proxyman/outbound/handler.go b/app/proxyman/outbound/handler.go
+index fe43c42..9834ff7 100644
+--- a/app/proxyman/outbound/handler.go
++++ b/app/proxyman/outbound/handler.go
+@@ -176,6 +176,22 @@ func (h *Handler) Tag() string {
+ 
+ // Dispatch implements proxy.Outbound.Dispatch.
+ func (h *Handler) Dispatch(ctx context.Context, link *transport.Link) {
++	if scope := session.RevocationScopeFromContext(ctx); scope != nil {
++		ownedCtx, cancelOwned := context.WithCancel(ctx)
++		releaseOwned, ok := scope.Join(func() {
++			cancelOwned()
++			common.Interrupt(link.Reader)
++			common.Interrupt(link.Writer)
++		})
++		if !ok {
++			cancelOwned()
++			common.Interrupt(link.Reader)
++			common.Interrupt(link.Writer)
++			return
++		}
++		defer func() { cancelOwned(); releaseOwned() }()
++		ctx = ownedCtx
++	}
+ 	outbounds := session.OutboundsFromContext(ctx)
+ 	ob := outbounds[len(outbounds)-1]
+ 	content := session.ContentFromContext(ctx)
+diff --git a/app/proxyman/outbound/handler_test.go b/app/proxyman/outbound/handler_test.go
+index 7029442..afd97bc 100644
+--- a/app/proxyman/outbound/handler_test.go
++++ b/app/proxyman/outbound/handler_test.go
+@@ -107,11 +107,11 @@ func TestTagsCache(t *testing.T) {
+ 	v.AddFeature(ohm)
+ 	ctx := context.WithValue(context.Background(), xrayKey, v)
+ 
+-	stop_add_rm := false
++	var stop_add_rm atomic.Bool
+ 	wg_add_rm := sync.WaitGroup{}
+ 	addHandlers := func() {
+ 		defer wg_add_rm.Done()
+-		for !stop_add_rm {
++		for !stop_add_rm.Load() {
+ 			time.Sleep(delay)
+ 			idx := counter.Add(1)
+ 			tag := fmt.Sprintf("%s%d", tags_prefix, idx)
+@@ -134,7 +134,7 @@ func TestTagsCache(t *testing.T) {
+ 
+ 	rmHandlers := func() {
+ 		defer wg_add_rm.Done()
+-		for !stop_add_rm {
++		for !stop_add_rm.Load() {
+ 			time.Sleep(delay)
+ 			tags.Range(func(key interface{}, value interface{}) bool {
+ 				if _, ok := tags.LoadAndDelete(key); ok {
+@@ -149,10 +149,10 @@ func TestTagsCache(t *testing.T) {
+ 
+ 	selectors := []string{tags_prefix}
+ 	wg_get := sync.WaitGroup{}
+-	stop_get := false
++	var stop_get atomic.Bool
+ 	getTags := func() {
+ 		defer wg_get.Done()
+-		for !stop_get {
++		for !stop_get.Load() {
+ 			time.Sleep(delay)
+ 			_ = ohm.Select(selectors)
+ 			// t.Logf("get tags: %v", tag)
+@@ -168,8 +168,8 @@ func TestTagsCache(t *testing.T) {
+ 	}
+ 
+ 	time.Sleep(test_duration)
+-	stop_add_rm = true
++	stop_add_rm.Store(true)
+ 	wg_add_rm.Wait()
+-	stop_get = true
++	stop_get.Store(true)
+ 	wg_get.Wait()
+ }
+diff --git a/app/proxyman/outbound/outbound.go b/app/proxyman/outbound/outbound.go
+index d865428..51cad29 100644
+--- a/app/proxyman/outbound/outbound.go
++++ b/app/proxyman/outbound/outbound.go
+@@ -162,14 +162,13 @@ func (m *Manager) ListHandlers(ctx context.Context) []outbound.Handler {
+ 
+ // Select implements outbound.HandlerSelector.
+ func (m *Manager) Select(selectors []string) []string {
++	m.access.RLock()
++	defer m.access.RUnlock()
+ 	key := strings.Join(selectors, ",")
+ 	if cache, ok := m.tagsCache.Load(key); ok {
+ 		return cache.([]string)
+ 	}
+ 
+-	m.access.RLock()
+-	defer m.access.RUnlock()
+-
+ 	tags := make([]string, 0, len(selectors))
+ 
+ 	for tag := range m.taggedHandler {
+diff --git a/common/mux/server.go b/common/mux/server.go
+index c23a378..829853f 100644
+--- a/common/mux/server.go
++++ b/common/mux/server.go
+@@ -198,10 +198,11 @@ func (w *ServerWorker) handleStatusNew(ctx context.Context, meta *FrameMetadata,
+ 			return err
+ 		}
+ 		XUDPManager.Lock()
+-		x := XUDPManager.Map[meta.GlobalID]
++		ownerKey := makeXUDPOwnerKey(ctx, meta.GlobalID)
++		x := XUDPManager.Map[ownerKey]
+ 		if x == nil {
+ 			x = &XUDP{GlobalID: meta.GlobalID}
+-			XUDPManager.Map[meta.GlobalID] = x
++			XUDPManager.Map[ownerKey] = x
+ 			XUDPManager.Unlock()
+ 		} else {
+ 			if x.Status == Initializing { // nearly impossible
+@@ -232,7 +233,7 @@ func (w *ServerWorker) handleStatusNew(ctx context.Context, meta *FrameMetadata,
+ 			link, err := w.dispatcher.Dispatch(ctx, meta.Target)
+ 			if err != nil {
+ 				XUDPManager.Lock()
+-				delete(XUDPManager.Map, x.GlobalID)
++				delete(XUDPManager.Map, ownerKey)
+ 				XUDPManager.Unlock()
+ 				err = errors.New("XUDP new ", meta.GlobalID).Base(errors.New("failed to dispatch request to ", meta.Target).Base(err))
+ 				return err // it will break the whole Mux connection
+diff --git a/common/mux/session.go b/common/mux/session.go
+index 53bc535..7ab4c36 100644
+--- a/common/mux/session.go
++++ b/common/mux/session.go
+@@ -231,11 +231,11 @@ func (x *XUDP) Interrupt() {
+ 
+ var XUDPManager struct {
+ 	sync.Mutex
+-	Map map[[8]byte]*XUDP
++	Map map[xudpOwnerKey]*XUDP
+ }
+ 
+ func init() {
+-	XUDPManager.Map = make(map[[8]byte]*XUDP)
++	XUDPManager.Map = make(map[xudpOwnerKey]*XUDP)
+ 	go func() {
+ 		for {
+ 			time.Sleep(time.Minute)
+diff --git a/proxy/freedom/freedom.go b/proxy/freedom/freedom.go
+index 85ae6ee..17e7f1b 100644
+--- a/proxy/freedom/freedom.go
++++ b/proxy/freedom/freedom.go
+@@ -380,7 +380,7 @@ func (h *Handler) Process(ctx context.Context, link *transport.Link, dialer inte
+ 	var newCtx context.Context
+ 	var newCancel context.CancelFunc
+ 	if session.TimeoutOnlyFromContext(ctx) {
+-		newCtx, newCancel = context.WithCancel(context.Background())
++		newCtx, newCancel = session.IndependentRevocationContext(ctx)
+ 	}
+ 
+ 	plcy := h.policy()
+diff --git a/proxy/vless/inbound/inbound.go b/proxy/vless/inbound/inbound.go
+index 5692874..3e53057 100644
+--- a/proxy/vless/inbound/inbound.go
++++ b/proxy/vless/inbound/inbound.go
+@@ -76,6 +76,7 @@ type Handler struct {
+ 	policyManager          policy.Manager
+ 	stats                  stats.Manager
+ 	validator              vless.Validator
++	revocations            *revocationUsers
+ 	decryption             *encryption.ServerInstance
+ 	outboundHandlerManager outbound.Manager
+ 	observer               features.Feature
+@@ -93,6 +94,7 @@ func New(ctx context.Context, config *Config, dc dns.Client, validator vless.Val
+ 		policyManager:          v.GetFeature(policy.ManagerType()).(policy.Manager),
+ 		stats:                  v.GetFeature(stats.ManagerType()).(stats.Manager),
+ 		validator:              validator,
++		revocations:            newRevocationUsers(validator),
+ 		outboundHandlerManager: v.GetFeature(outbound.ManagerType()).(outbound.Manager),
+ 		observer:               v.GetFeature(extension.ObservatoryType()),
+ 		defaultDispatcher:      v.GetFeature(routing.DispatcherType()).(routing.Dispatcher),
+@@ -231,18 +233,20 @@ func (h *Handler) Close() error {
+ 	for _, u := range h.validator.GetAll() {
+ 		h.RemoveReverse(u)
+ 	}
+-	return errors.Combine(common.Close(h.validator))
++	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
++	defer cancel()
++	return errors.Combine(h.revocations.Close(ctx), common.Close(h.validator))
+ }
+ 
+ // AddUser implements proxy.UserManager.AddUser().
+ func (h *Handler) AddUser(ctx context.Context, u *protocol.MemoryUser) error {
+-	return h.validator.Add(u)
++	return h.revocations.Add(u)
+ }
+ 
+ // RemoveUser implements proxy.UserManager.RemoveUser().
+ func (h *Handler) RemoveUser(ctx context.Context, e string) error {
+ 	h.RemoveReverse(h.validator.GetByEmail(e))
+-	return h.validator.Del(e)
++	return h.revocations.Remove(ctx, e)
+ }
+ 
+ // GetUser implements proxy.UserManager.GetUser().
+@@ -535,6 +539,19 @@ func (h *Handler) Process(ctx context.Context, network net.Network, connection s
+ 	inbound.User = request.User
+ 	inbound.VlessRoute = net.PortFromBytes(userSentID[6:8])
+ 
++	ownedCtx, cancelOwned := context.WithCancel(ctx)
++	scope, releaseOwned, err := h.revocations.Attach(request.User, func() {
++		cancelOwned()
++		connection.Close()
++	})
++	if err != nil {
++		cancelOwned()
++		connection.Close()
++		return err
++	}
++	defer func() { cancelOwned(); connection.Close(); releaseOwned() }()
++	ctx = session.ContextWithRevocationScope(ownedCtx, scope)
++
+ 	account := request.User.Account.(*vless.MemoryAccount)
+ 
+ 	if account.Reverse != nil && request.Command != protocol.RequestCommandRvs {

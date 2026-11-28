@@ -1,0 +1,123 @@
+package session
+
+import (
+	"context"
+	"sync"
+)
+
+// Experimental Mimas scope. Not part of an approved production Xray build.
+type RevocationScope struct {
+	mu              sync.Mutex
+	ctx             context.Context
+	cancel          context.CancelFunc
+	revoked, closed bool
+	active          map[*revocationEntry]func()
+	stopping        int
+	done            chan struct{}
+}
+type revocationEntry struct{ once sync.Once }
+
+func NewRevocationScope() *RevocationScope {
+	ctx, cancel := context.WithCancel(context.Background())
+	return &RevocationScope{ctx: ctx, cancel: cancel, active: make(map[*revocationEntry]func()), done: make(chan struct{})}
+}
+func (s *RevocationScope) Context() context.Context { return s.ctx }
+
+// Join must happen before starting a resource. The caller releases only after
+// its work and owned resources have ended. A refused Join must not start work.
+func (s *RevocationScope) Join(stop func()) (func(), bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.revoked {
+		return nil, false
+	}
+	entry := new(revocationEntry)
+	s.active[entry] = stop
+	return func() {
+		entry.once.Do(func() {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			delete(s.active, entry)
+			s.finishLocked()
+		})
+	}, true
+}
+
+func (s *RevocationScope) finishLocked() {
+	if s.revoked && len(s.active) == 0 && s.stopping == 0 && !s.closed {
+		close(s.done)
+		s.closed = true
+	}
+}
+
+// Revoke permanently fences the generation, signals its resources outside the
+// lock, and waits for BOTH resource releases and stop callbacks. A timeout does
+// not undo the barrier. Stop callbacks must not call Revoke on their own scope.
+func (s *RevocationScope) Revoke(ctx context.Context) error {
+	s.mu.Lock()
+	first := !s.revoked
+	s.revoked = true
+	var stops []func()
+	if first {
+		for _, stop := range s.active {
+			if stop != nil {
+				stops = append(stops, stop)
+			}
+		}
+		s.stopping += len(stops) + 1 // fence concurrent confirmation until cancel and dispatch finish
+	}
+	s.finishLocked()
+	s.mu.Unlock()
+	if first {
+		s.cancel()
+		for _, stop := range stops {
+			go func(f func()) {
+				defer func() {
+					s.mu.Lock()
+					defer s.mu.Unlock()
+					s.stopping--
+					s.finishLocked()
+				}()
+				f()
+			}(stop)
+		}
+		s.mu.Lock()
+		s.stopping--
+		s.finishLocked()
+		s.mu.Unlock()
+	}
+	select {
+	case <-s.done:
+		return nil
+	default:
+	}
+	select {
+	case <-s.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+type revocationScopeKey struct{}
+
+func IndependentRevocationContext(parent context.Context) (context.Context, context.CancelFunc) {
+	detached, cancel := context.WithCancel(context.Background())
+	scope := RevocationScopeFromContext(parent)
+	if scope == nil {
+		return detached, cancel
+	}
+	stop := context.AfterFunc(scope.Context(), cancel)
+	if scope.Context().Err() != nil {
+		cancel()
+	}
+	return detached, func() { stop(); cancel() }
+}
+
+func ContextWithRevocationScope(ctx context.Context, scope *RevocationScope) context.Context {
+	return context.WithValue(ctx, revocationScopeKey{}, scope)
+}
+func RevocationScopeFromContext(ctx context.Context) *RevocationScope {
+	scope, _ := ctx.Value(revocationScopeKey{}).(*RevocationScope)
+	return scope
+}

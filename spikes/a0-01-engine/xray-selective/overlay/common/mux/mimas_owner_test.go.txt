@@ -1,0 +1,25 @@
+package mux
+
+import (
+	"context"
+	"github.com/xtls/xray-core/common/session"
+	"testing"
+)
+
+func TestMimasXUDPGlobalIDCannotCrossUserOrReaddGeneration(t *testing.T) {
+	id := [8]byte{1, 2, 3, 4, 5, 6, 7, 8}
+	alice, bob, newAlice := session.NewRevocationScope(), session.NewRevocationScope(), session.NewRevocationScope()
+	key := func(scope *session.RevocationScope) xudpOwnerKey {
+		return makeXUDPOwnerKey(session.ContextWithRevocationScope(context.Background(), scope), id)
+	}
+	if key(alice) == key(bob) || key(alice) == key(newAlice) {
+		t.Fatal("XUDP global ID escaped its user generation")
+	}
+	if key(alice) != key(alice) {
+		t.Fatal("ordinary Mux reattachment lost the same user scope")
+	}
+	legacy := makeXUDPOwnerKey(context.Background(), id)
+	if legacy.Owner != nil || legacy.ID != id {
+		t.Fatal("unscoped upstream XUDP compatibility changed")
+	}
+}

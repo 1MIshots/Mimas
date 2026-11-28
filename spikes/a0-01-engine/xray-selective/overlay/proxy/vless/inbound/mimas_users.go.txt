@@ -1,0 +1,115 @@
+package inbound
+
+import (
+	"context"
+	"errors"
+	"github.com/xtls/xray-core/common/protocol"
+	"github.com/xtls/xray-core/common/session"
+	"github.com/xtls/xray-core/proxy/vless"
+	"strings"
+	"sync"
+)
+
+type revocationUsers struct {
+	mu        sync.Mutex
+	validator vless.Validator
+	scopes    map[*protocol.MemoryUser]*session.RevocationScope
+	retired   map[string]*session.RevocationScope
+	closed    bool
+}
+
+func newRevocationUsers(v vless.Validator) *revocationUsers {
+	return &revocationUsers{validator: v, scopes: make(map[*protocol.MemoryUser]*session.RevocationScope), retired: make(map[string]*session.RevocationScope)}
+}
+func (r *revocationUsers) Add(u *protocol.MemoryUser) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return errors.New("inbound is closed")
+	}
+	if r.retired[strings.ToLower(u.Email)] != nil {
+		return errors.New("previous user generation is still draining; retry remove first")
+	}
+	// Never reuse a MemoryUser pointer from an earlier authentication, even if
+	// the caller re-adds the same Go object and credential.
+	fresh := *u
+	return r.validator.Add(&fresh)
+}
+func (r *revocationUsers) Attach(u *protocol.MemoryUser, stop func()) (*session.RevocationScope, func(), error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed || u == nil {
+		return nil, nil, errors.New("inbound closed or user absent")
+	}
+	account, ok := u.Account.(*vless.MemoryAccount)
+	if !ok || account.ID == nil || r.validator.Get(account.ID.UUID()) != u {
+		return nil, nil, errors.New("user authentication generation is no longer current")
+	}
+	scope := r.scopes[u]
+	if scope == nil {
+		scope = session.NewRevocationScope()
+		r.scopes[u] = scope
+	}
+	release, ok := scope.Join(stop)
+	if !ok {
+		return nil, nil, errors.New("user generation is revoked")
+	}
+	return scope, release, nil
+}
+func (r *revocationUsers) Remove(ctx context.Context, email string) error {
+	key := strings.ToLower(email)
+	r.mu.Lock()
+	scope := r.retired[key]
+	if scope == nil {
+		user := r.validator.GetByEmail(email)
+		if err := r.validator.Del(email); err != nil {
+			r.mu.Unlock()
+			return err
+		}
+		scope = r.scopes[user]
+		delete(r.scopes, user)
+		if scope != nil {
+			r.retired[key] = scope
+		}
+	}
+	r.mu.Unlock()
+	if scope == nil {
+		return nil
+	}
+	err := scope.Revoke(ctx)
+	if err == nil {
+		r.mu.Lock()
+		if r.retired[key] == scope {
+			delete(r.retired, key)
+		}
+		r.mu.Unlock()
+	}
+	return err
+}
+func (r *revocationUsers) Close(ctx context.Context) error {
+	r.mu.Lock()
+	r.closed = true
+	scopes := make(map[*session.RevocationScope]struct{})
+	for _, scope := range r.scopes {
+		scopes[scope] = struct{}{}
+	}
+	for _, scope := range r.retired {
+		scopes[scope] = struct{}{}
+	}
+	r.mu.Unlock()
+	results := make(chan error, len(scopes))
+	for scope := range scopes {
+		go func(s *session.RevocationScope) { results <- s.Revoke(ctx) }(scope)
+	}
+	for range scopes {
+		select {
+		case err := <-results:
+			if err != nil {
+				return err
+			}
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return nil
+}

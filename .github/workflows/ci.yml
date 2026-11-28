@@ -9,6 +9,29 @@ permissions:
   contents: read
 
 jobs:
+  xray-selective:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Isolated pinned Xray source
+        run: git clone --depth 1 --branch v26.10.31 https://github.com/XTLS/Xray-core.git "$RUNNER_TEMP/xray-selective-source"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+          cache-dependency-path: ${{ runner.temp }}/xray-selective-source/go.sum
+      - name: Revocation barrier, races, mutations and stock-client loopback proof
+        run: |
+          export MIMAS_XRAY_SOURCE="$RUNNER_TEMP/xray-selective-source"
+          export MIMAS_XRAY_ARTIFACTS="$RUNNER_TEMP/xray-selective-results"
+          bash spikes/a0-01-engine/xray-selective/build_and_check.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: experimental-xray-selective
+          path: ${{ runner.temp }}/xray-selective-results/
+          if-no-files-found: warn
+
   nginx:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

@@ -22,6 +22,8 @@ class OverlayTests(unittest.TestCase):
         self.git("config", "user.email", "fixture@example.invalid")
         self.tracked = self.source / "tracked.txt"
         self.tracked.write_text("before\n")
+        self.other = self.source / "other.txt"
+        self.other.write_bytes(b"other base\n")
         self.git("add", ".")
         self.git("commit", "-qm", "fixture")
         self.pin = self.git("rev-parse", "HEAD").decode().strip()
@@ -56,6 +58,45 @@ class OverlayTests(unittest.TestCase):
         self.patch.write_bytes(self.patch.read_bytes().replace(b"\n", b"\r\n"))
         self.apply()
         self.assertEqual(self.tracked.read_text(), "after\n")
+
+    def test_build_requires_canonical_bytes_even_when_git_reports_clean(self):
+        self.tracked.write_bytes(b"before\n")
+        prepare.check_pristine_build_tree(self.source, self.pin)
+        self.tracked.write_bytes(b"before\r\n")
+        self.assertEqual(self.git("diff", "--binary"), b"")
+        with self.assertRaises(ValueError):
+            prepare.check_pristine_build_tree(self.source, self.pin)
+
+    def test_build_rejects_wrong_source_pin_before_compilation(self):
+        self.tracked.write_bytes(b"before\n")
+        with self.assertRaises(ValueError):
+            prepare.check_pristine_build_tree(self.source, "0" * 40)
+
+    def test_build_rejects_even_ignored_untracked_source(self):
+        self.tracked.write_bytes(b"before\n")
+        (self.source / ".git/info/exclude").write_text("extra.go\n")
+        extra = self.source / "extra.go"
+        extra.write_text("package fixture\n")
+        self.assertEqual(self.git("diff", "--binary"), b"")
+        self.assertEqual(self.git("ls-files", "--others", "--exclude-standard"), b"")
+        with self.assertRaises(ValueError):
+            prepare.check_pristine_build_tree(self.source, self.pin)
+        self.assertEqual(extra.read_text(), "package fixture\n")
+
+    def test_unrelated_owner_edits_are_not_layered_into_reviewed_patch(self):
+        self.other.write_text("owner draft\n")
+        with self.assertRaises(ValueError):
+            self.apply()
+        self.assertEqual(self.tracked.read_text(), "before\n")
+        self.assertEqual(self.other.read_text(), "owner draft\n")
+
+    def test_staged_owner_edits_are_preserved(self):
+        self.other.write_text("owner staged\n")
+        self.git("add", "other.txt")
+        with self.assertRaises(ValueError):
+            self.apply()
+        self.assertEqual(self.tracked.read_text(), "before\n")
+        self.assertEqual(self.other.read_text(), "owner staged\n")
 
     def test_tracked_owner_edits_are_preserved(self):
         self.tracked.write_text("owner draft\n")

@@ -1,10 +1,37 @@
 """Apply the experimental overlay to an isolated pinned Xray source checkout."""
 
 import argparse
+import hashlib
+import os
 from pathlib import Path
 import subprocess
 
 UPSTREAM = "a4a3dff5b20c2faae567b742c172c7b95e75c083"
+
+
+def check_pristine_build_tree(source, expected_pin):
+    source = Path(source).resolve()
+    if git(source, "rev-parse", "HEAD").decode().strip() != expected_pin:
+        raise ValueError("wrong upstream commit for the stock baseline")
+    if git(source, "diff", "--binary") or git(source, "diff", "--cached", "--binary"):
+        raise ValueError("stock baseline requires an unmodified checkout")
+    if git(source, "ls-files", "--others", "-z"):
+        raise ValueError("stock baseline refuses untracked files, including ignored source")
+    for entry in git(source, "ls-files", "-s", "-z").split(b"\0"):
+        if not entry:
+            continue
+        metadata, name = entry.split(b"\t", 1)
+        mode, expected, stage = metadata.split()
+        path = source / os.fsdecode(name)
+        if mode == b"120000":
+            data = os.fsencode(os.readlink(path))
+        elif mode in (b"100644", b"100755") and stage == b"0":
+            data = path.read_bytes()
+        else:
+            raise ValueError("unsupported source index entry")
+        blob = b"blob " + str(len(data)).encode() + b"\0" + data
+        if hashlib.sha1(blob, usedforsecurity=False).hexdigest().encode() != expected:
+            raise ValueError("source bytes differ from Git; use a fresh canonical LF checkout")
 
 
 def git(source, *args, input_data=None):
@@ -45,13 +72,17 @@ def apply_overlay(source, expected_pin, patch_path, overlay_root):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
+    parser.add_argument("--check-pristine", action="store_true")
     args = parser.parse_args()
     directory = Path(__file__).resolve().parent
     try:
-        apply_overlay(args.source, UPSTREAM, directory / "xray.patch", directory / "overlay")
+        if args.check_pristine:
+            check_pristine_build_tree(args.source, UPSTREAM)
+        else:
+            apply_overlay(args.source, UPSTREAM, directory / "xray.patch", directory / "overlay")
     except (ValueError, OSError, subprocess.SubprocessError) as error:
         parser.exit(1, f"overlay refused: {error}\n")
-    print("Pinned Xray overlay ready; application go.mod unchanged")
+    print("Canonical pinned checkout verified" if args.check_pristine else "Pinned Xray overlay ready; application go.mod unchanged")
 
 
 if __name__ == "__main__":

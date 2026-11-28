@@ -10,9 +10,12 @@ Root `go.mod` Mimas не меняется. Файлы `overlay/*.go.txt` коп�
 `prepare.py` проверяет точный upstream commit и сохраняет чужие staged,
 tracked и конфликтующие untracked правки. Успешное повторное применение
 допускается; автоматического reset или удаления каталога нет.
+Перед stock-сборкой `--check-pristine` требует байты tracked файлов как в Git
+и отсутствие любых untracked (включая ignored). Используйте свежий LF checkout
+в Linux/WSL: чистый Git diff при Windows CRLF не гарантирует тот же binary hash.
 
 ```sh
-git clone --depth 1 --branch v26.10.31 https://github.com/XTLS/Xray-core.git /tmp/mimas-xray-source
+git -c core.autocrlf=input clone --depth 1 --branch v26.10.31 https://github.com/XTLS/Xray-core.git /tmp/mimas-xray-source
 export MIMAS_XRAY_SOURCE=/tmp/mimas-xray-source
 export MIMAS_XRAY_ARTIFACTS=/tmp/mimas-xray-results
 export GO_BIN=/path/to/go1.27.4/bin/go
@@ -43,8 +46,11 @@ python3 spikes/a0-01-engine/internal_probe.py \
 ```
 
 Нельзя считать сборку или unit tests доказательством успешного реального
-отзыва. Все попытки реального процесса сохраняются; при незавершённых
-потоках программа возвращает ошибку и не строит p95 по успешному подмножеству.
+отзыва. Завершённые измерения, включая неуспешные, сохраняются. Ошибка setup/API
+прерывает серию; частичный набор не получает итогового успеха или p95.
+При незавершённых потоках программа возвращает ошибку и не строит p95
+по успешному подмножеству. Поля `*_states_at_ack` — первый снимок после
+ответа API, а не измерение в точный момент ACK.
 Известная upstream race `TestTagsCache` воспроизведена на нетронутом commit;
 патч также переносит чтение указателя кэша под lock и исправляет неатомарные
 stop-флаги этого теста, сохраняя 10 секунд/50 потоков нагрузки. Тест не пропускается.

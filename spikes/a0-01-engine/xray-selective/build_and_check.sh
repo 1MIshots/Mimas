@@ -8,10 +8,7 @@ REPO_ROOT=$(cd -- "$SCRIPT_DIR/../../.." && pwd)
 : "${MIMAS_XRAY_SOURCE:?set an isolated pristine Xray checkout}"
 : "${MIMAS_XRAY_ARTIFACTS:?set a private output directory}"
 GO_BIN=${GO_BIN:-go}
-UPSTREAM=a4a3dff5b20c2faae567b742c172c7b95e75c083
-[[ $(git -C "$MIMAS_XRAY_SOURCE" rev-parse HEAD) == "$UPSTREAM" ]] || { echo 'wrong upstream commit' >&2; exit 1; }
-git -c core.autocrlf=true -C "$MIMAS_XRAY_SOURCE" diff --quiet
-git -c core.autocrlf=true -C "$MIMAS_XRAY_SOURCE" diff --cached --quiet
+python3 "$SCRIPT_DIR/prepare.py" --source "$MIMAS_XRAY_SOURCE" --check-pristine
 [[ ! -e "$MIMAS_XRAY_SOURCE/common/session/mimas_revocation.go" ]] || { echo 'stock baseline requires pristine source' >&2; exit 1; }
 [[ $("$GO_BIN" version) == 'go version go1.27.4 linux/amd64' ]] || { echo 'use pinned Go 1.27.4 linux/amd64' >&2; exit 1; }
 mkdir -p "$MIMAS_XRAY_ARTIFACTS"
@@ -31,6 +28,7 @@ export CGO_ENABLED=1
 "$GO_BIN" vet ./common/session ./common/mux ./proxy/vless/inbound ./proxy/freedom ./app/proxyman/outbound
 "$GO_BIN" test -p=2 -trimpath -race -count=1 -timeout=60s ./common/session ./common/mux ./proxy/vless/inbound ./proxy/freedom ./app/proxyman/outbound
 python3 "$SCRIPT_DIR/mutation_check.py" --source "$MIMAS_XRAY_SOURCE" --go "$GO_BIN"
+python3 "$SCRIPT_DIR/overlay_mutation_check.py"
 CGO_ENABLED=0 "$GO_BIN" build -p=2 -trimpath -o "$MIMAS_XRAY_ARTIFACTS/xray-selective" ./main
 stock_digest=$(sha256sum "$MIMAS_XRAY_ARTIFACTS/xray-stock" | cut -d' ' -f1)
 patched_digest=$(sha256sum "$MIMAS_XRAY_ARTIFACTS/xray-selective" | cut -d' ' -f1)

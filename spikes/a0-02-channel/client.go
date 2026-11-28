@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -54,8 +53,14 @@ func EnrollNodeWithDialer(ctx context.Context, baseURL, serverName, token, caPin
 	}
 	defer transport.CloseIdleConnections()
 	hc := &http.Client{Timeout: 30 * time.Second, Transport: transport}
-	body, _ := json.Marshal(enrollRequest{Token: token, CSR: csr})
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/v1/enroll", bytes.NewReader(body))
+	body, err := marshalWithinLimit(enrollRequest{Token: token, CSR: csr}, 16<<10)
+	if err != nil {
+		return tls.Certificate{}, nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/v1/enroll", bytes.NewReader(body))
+	if err != nil {
+		return tls.Certificate{}, nil, err
+	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := hc.Do(req)
 	if err != nil {
@@ -66,7 +71,7 @@ func EnrollNodeWithDialer(ctx context.Context, baseURL, serverName, token, caPin
 		return tls.Certificate{}, nil, fmt.Errorf("enroll: status %d", resp.StatusCode)
 	}
 	var er enrollResponse
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&er); err != nil {
+	if err := decodeOneJSON(resp.Body, 64<<10, &er); err != nil {
 		return tls.Certificate{}, nil, err
 	}
 	if fingerprint(er.CA) != caPin {
@@ -164,6 +169,8 @@ func statusErr(code int) error {
 		return ErrStreamUnsupported
 	case http.StatusUpgradeRequired, http.StatusUnprocessableEntity:
 		return ErrIncompatible
+	case http.StatusRequestEntityTooLarge:
+		return ErrMessageTooLarge
 	}
 	return fmt.Errorf("control endpoint: status %d", code)
 }
@@ -172,7 +179,10 @@ func (c *NodeClient) negotiate(ctx context.Context) (negotiation, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.requestTimeout())
 	defer cancel()
 	var selected negotiation
-	body, _ := json.Marshal(c.hello())
+	body, err := marshalWithinLimit(c.hello(), 64<<10)
+	if err != nil {
+		return selected, err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/v1/hello", bytes.NewReader(body))
 	if err != nil {
 		return selected, err
@@ -189,7 +199,7 @@ func (c *NodeClient) negotiate(ctx context.Context) (negotiation, error) {
 	if err := statusErr(resp.StatusCode); err != nil {
 		return selected, err
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&selected); err != nil {
+	if err := decodeOneJSON(resp.Body, 64<<10, &selected); err != nil {
 		return selected, err
 	}
 	allowed := false
@@ -240,8 +250,8 @@ func (c *NodeClient) heartbeatInterval() time.Duration {
 func (c *NodeClient) Stream(ctx context.Context) (resultErr error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer func() {
-		if errors.Is(context.Cause(ctx), ErrPeerTimeout) {
-			resultErr = ErrPeerTimeout
+		if cause := context.Cause(ctx); errors.Is(cause, ErrPeerTimeout) || errors.Is(cause, ErrMessageTooLarge) {
+			resultErr = cause
 		}
 		cancel(context.Canceled)
 	}()
@@ -254,12 +264,12 @@ func (c *NodeClient) Stream(ctx context.Context) (resultErr error) {
 	defer pw.Close()
 	out := make(chan Envelope, 16)
 	go func() {
-		enc := json.NewEncoder(pw)
 		for {
 			select {
 			case env := <-out:
-				if err := enc.Encode(env); err != nil {
+				if err := writeEnvelope(pw, env); err != nil {
 					pw.CloseWithError(err)
+					cancel(err)
 					return
 				}
 			case <-ctx.Done():
@@ -329,7 +339,13 @@ func (c *NodeClient) PollOnce(ctx context.Context, acks []Envelope) ([]Envelope,
 		return acks, err
 	}
 	heartbeat := c.heartbeat(session)
-	body, _ := json.Marshal(pollRequest{Hello: c.sessionHello(session.ProtocolVersion), Acks: acks, Heartbeat: &heartbeat})
+	if len(acks) > maxPollEnvelopes {
+		return acks, ErrMessageTooLarge
+	}
+	body, err := marshalWithinLimit(pollRequest{Hello: c.sessionHello(session.ProtocolVersion), Acks: acks, Heartbeat: &heartbeat}, maxPollRequestBytes)
+	if err != nil {
+		return acks, err
+	}
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/v1/poll", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.controlHTTP().Do(req)
@@ -343,15 +359,17 @@ func (c *NodeClient) PollOnce(ctx context.Context, acks []Envelope) ([]Envelope,
 	if resp.Header.Get(protocolHeader) != strconv.Itoa(session.ProtocolVersion) {
 		return acks, ErrIncompatible
 	}
-	var pr pollResponse
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&pr); err != nil {
+	pr, err := readPollResponse(resp.Body)
+	if err != nil {
 		return acks, err
+	}
+	for _, env := range pr.Commands {
+		if env.ProtocolVersion != session.ProtocolVersion || env.NodeID != c.NodeID || (env.Type != TypeCommand && env.Type != TypeEpochAdvance) || (env.Type == TypeCommand && env.Command == nil) || (env.Type == TypeEpochAdvance && env.EpochAdvance == nil) {
+			return acks, ErrIncompatible
+		}
 	}
 	var next []Envelope
 	for _, env := range pr.Commands {
-		if env.ProtocolVersion != session.ProtocolVersion {
-			return next, ErrIncompatible
-		}
 		reply, err := c.Agent.Handle(env)
 		if err != nil {
 			return next, err
@@ -406,7 +424,7 @@ func (c *NodeClient) Run(ctx context.Context, rc RunConfig) error {
 				continue
 			}
 		}
-		if errors.Is(err, ErrFenced) || errors.Is(err, ErrUnauthorized) || errors.Is(err, ErrIncompatible) {
+		if errors.Is(err, ErrFenced) || errors.Is(err, ErrUnauthorized) || errors.Is(err, ErrIncompatible) || errors.Is(err, ErrMessageTooLarge) {
 			return err
 		}
 		if errors.Is(err, ErrPeerTimeout) || errors.Is(err, context.DeadlineExceeded) {

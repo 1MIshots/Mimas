@@ -2,7 +2,6 @@ package channel
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"time"
 )
@@ -38,7 +37,7 @@ func (c *NodeClient) receiveStream(ctx context.Context, body io.Reader, version 
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		decoder := json.NewDecoder(body)
+		decoder := newEnvelopeDecoder(body)
 		for {
 			var env Envelope
 			if err := decoder.Decode(&env); err != nil {

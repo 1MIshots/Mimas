@@ -174,8 +174,8 @@ func (p *Panel) compatibilityFailure(nodeID, message string) {
 
 func (p *Panel) handleHello(w http.ResponseWriter, r *http.Request, nodeID string) {
 	var env Envelope
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&env) != nil {
-		http.Error(w, "bad hello", 400)
+	if err := decodeOneJSON(r.Body, 64<<10, &env); err != nil {
+		wireRequestError(w, err)
 		return
 	}
 	contract, code, message := p.prepareHello(env, nodeID)

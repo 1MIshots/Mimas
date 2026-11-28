@@ -7,9 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"sort"
 	"strconv"
 	"sync"
 	"time"
@@ -83,6 +81,15 @@ func (p *Panel) Enqueue(nodeID, kind string, payload json.RawMessage) (string, e
 	if !p.cfg.Registry.known(nodeID) {
 		return "", fmt.Errorf("%w: %q", ErrUnknownNode, nodeID)
 	}
+	if len(payload) > maxEnvelopeBytes {
+		return "", ErrMessageTooLarge
+	}
+	// Match the bytes encoding/json actually transmits, including whitespace
+	// compaction and HTML escaping. This also takes ownership of the payload.
+	payload, err := json.Marshal(payload)
+	if err != nil {
+		return "", fmt.Errorf("invalid command JSON: %w", err)
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if peer, known := p.peers[nodeID]; known && !peer.commands[kind] {
@@ -94,12 +101,21 @@ func (p *Panel) Enqueue(nodeID, kind string, payload json.RawMessage) (string, e
 	}
 	now := p.cfg.Now().UTC()
 	id := randomID("cmd-")
-	q.pending = append(q.pending, Envelope{
+	env := Envelope{
 		ProtocolVersion: ProtocolVersion, ControlEpoch: p.cfg.Epoch, NodeID: nodeID,
 		MessageID: randomID("msg-"), IssuedAt: now, Type: TypeCommand,
 		Command: &Command{CommandID: id, Seq: q.nextSeq, Deadline: now.Add(p.cfg.CommandTTL),
 			Kind: kind, Checksum: PayloadChecksum(payload), Payload: payload},
-	})
+	}
+	worst := env
+	command := *env.Command
+	command.Seq = ^uint64(0)
+	worst.Command = &command
+	worst.IssuedAt = time.Date(9999, 12, 31, 23, 59, 59, 999999999, time.UTC)
+	if _, err := marshalWithinLimit(worst, maxEnvelopeBytes); err != nil {
+		return "", err
+	}
+	q.pending = append(q.pending, env)
 	q.nextSeq++
 	p.states[id] = StateQueued
 	q.signal()
@@ -165,8 +181,8 @@ type enrollResponse struct {
 
 func (p *Panel) handleEnroll(w http.ResponseWriter, r *http.Request) {
 	var req enrollRequest
-	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&req); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
+	if err := decodeOneJSON(r.Body, 16<<10, &req); err != nil {
+		wireRequestError(w, err)
 		return
 	}
 	cert, err := p.cfg.Registry.Enroll(req.Token, req.CSR)
@@ -247,9 +263,9 @@ type pollResponse struct {
 }
 
 func (p *Panel) handlePoll(w http.ResponseWriter, r *http.Request, nodeID string) {
-	var req pollRequest
-	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
+	req, err := readPollRequest(r.Body)
+	if err != nil {
+		wireRequestError(w, err)
 		return
 	}
 	contract, code, msg := p.prepareHello(req.Hello, nodeID)
@@ -272,18 +288,35 @@ func (p *Panel) handlePoll(w http.ResponseWriter, r *http.Request, nodeID string
 	}
 	p.mu.Lock()
 	q := p.queue(nodeID)
-	out := append([]Envelope(nil), q.pending...)
-	for _, c := range out {
-		if p.states[c.Command.CommandID] == StateQueued {
-			p.states[c.Command.CommandID] = StateDelivered
+	var out []Envelope
+	var data []byte
+	for _, command := range q.pending {
+		if len(out) >= maxPollEnvelopes {
+			break
+		}
+		candidate := append(append([]Envelope(nil), out...), p.forDelivery(command, contract.version))
+		encoded, err := marshalWithinLimit(pollResponse{Commands: candidate}, maxPollReplyBytes)
+		if errors.Is(err, ErrMessageTooLarge) && len(out) > 0 {
+			break // Leave the remaining commands queued for the next bounded poll.
+		}
+		if err != nil {
+			p.mu.Unlock()
+			http.Error(w, "control response cannot be encoded", 500)
+			return
+		}
+		out, data = candidate, encoded
+	}
+	if len(out) == 0 {
+		data = []byte(`{"commands":[]}`)
+	}
+	for _, command := range out {
+		if p.states[command.Command.CommandID] == StateQueued {
+			p.states[command.Command.CommandID] = StateDelivered
 		}
 	}
-	for i := range out {
-		out[i] = p.forDelivery(out[i], contract.version)
-	}
 	p.mu.Unlock()
-	sort.Slice(out, func(i, j int) bool { return out[i].Command.Seq < out[j].Command.Seq })
-	json.NewEncoder(w).Encode(pollResponse{Commands: out})
+	w.Header().Set("Content-Type", "application/json")
+	w.Write(data)
 }
 
 // --- streaming transport (HTTP/2 full duplex, NDJSON both ways) ---
@@ -305,10 +338,10 @@ func (p *Panel) handleStream(w http.ResponseWriter, r *http.Request, nodeID stri
 		http.Error(w, "HTTP/2 required", http.StatusHTTPVersionNotSupported)
 		return
 	}
-	dec := json.NewDecoder(r.Body)
+	dec := newEnvelopeDecoder(r.Body)
 	var hello Envelope
 	if err := dec.Decode(&hello); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
+		wireRequestError(w, err)
 		return
 	}
 	contract, code, msg := p.prepareHello(hello, nodeID)
@@ -365,7 +398,6 @@ func (p *Panel) handleStream(w http.ResponseWriter, r *http.Request, nodeID stri
 		}
 	}()
 
-	enc := json.NewEncoder(w)
 	for {
 		if _, err := p.cfg.Registry.Authorize(r.TLS.VerifiedChains[0][0]); err != nil {
 			return
@@ -403,7 +435,7 @@ func (p *Panel) handleStream(w http.ResponseWriter, r *http.Request, nodeID stri
 
 		for _, c := range batch {
 			c = p.forDelivery(c, contract.version)
-			if err := enc.Encode(c); err != nil {
+			if err := writeEnvelope(w, c); err != nil {
 				return
 			}
 		}
@@ -413,7 +445,7 @@ func (p *Panel) handleStream(w http.ResponseWriter, r *http.Request, nodeID stri
 		select {
 		case <-wake:
 		case receipt := <-receipts:
-			if err := enc.Encode(receipt); err != nil {
+			if err := writeEnvelope(w, receipt); err != nil {
 				return
 			}
 			flusher.Flush()

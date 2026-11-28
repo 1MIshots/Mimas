@@ -10,12 +10,13 @@
 | [0004](0004-repository-and-workflow.md) | Monorepo, порядок работы; лицензия — открыта | accepted / лицензия открыта | 7 |
 | [0005](0005-node-installer-trust-and-network-changes.md) | Доверие при установке ноды, транзакция SSH/firewall | proposed | — (A0-04) |
 | [0006](0006-access-state-and-forced-revocation.md) | Access State и общий рестарт для принудительного отзыва | proposed | 3, 4 |
+| [0007](0007-control-channel-transport-and-trust.md) | HTTP/2/polling, mTLS и доверие прокси | proposed | 2 |
 
 ## Ожидают A0
 
 | Решение | Спайк |
 |---|---|
-| Управляющий канал, mTLS-схема, enrollment, версионирование | A0-02 (часть установщика — ADR-0005) |
+| Управляющий канал, mTLS-схема, enrollment, версионирование | ADR-0007 proposed по A0-02 (часть установщика — ADR-0005) |
 | Access State, отзыв, TTL AuthorizationLease | A0-01, A0-03, A0-06 |
 | Control epoch / fencing, перенос счётного узла | A0-02, A0-06 |
 | Mimas Spec, overrides, интерфейс адаптера | A0-05 |

@@ -87,6 +87,9 @@ CASES = [
      "TestRetirePoolClosesActiveSocketWithoutChangingPublicClient"),
     ("retired pool refuses late dial", "client_pool.go", "./spikes/a0-02-channel",
      "if pool.closed {", "if false && pool.closed {", "TestRetiredPoolRefusesLateDialCompletion"),
+    ("old v2 reader receives no unnegotiated frame", "panel.go", "./spikes/a0-02-channel",
+     "if env.Type == TypeHeartbeat && contract.heartbeatReceipts {", "if env.Type == TypeHeartbeat {",
+     "TestPreviousV2PeerWithoutReceiptCapabilityStillWorks"),
 ]
 
 

@@ -64,3 +64,7 @@ Nginx извлечён из deb в частный каталог и запуск
 отдельную обязательную job; без бинарника она завершается ошибкой, а не skip.
 Публикуется только агрегированный JSON с версией/hash бинарника, без ключей
 или конфигурации. Нагрузку Nginx и публичную сеть этот loopback-прогон не доказывает.
+
+Агрегированный результат CI: [results-nginx-ci.json](results-nginx-ci.json),
+[прогон c7099ab](https://github.com/1MIshots/Mimas/actions/runs/46130967770).
+Поле source_commit содержит checkout merge-ref PR (`dbe16c5`), а не имя ветки.

@@ -57,14 +57,14 @@ def udp_socket_filter(output, pid, mark):
             "and", "dport", "=", "0", "and", "fwmark", "=", hex(mark)]
 
 
-def inbound_ports(output, pid):
+def inbound_ports(output, pid, previous=()):
     ports = []
     for line in output.strip().splitlines():
         columns = line.split()
         if len(columns) < 5 or not owned_sockets(line, pid) or columns[4] != f"127.0.0.1:{SERVER_PORT}":
             continue
         local = re.fullmatch(r"127\.0\.0\.1:(\d+)", columns[3])
-        if local:
+        if local and int(local[1]) not in previous:
             ports.append(int(local[1]))
     return ports
 
@@ -179,6 +179,8 @@ class Fixture:
 
     def execute(self, action):
         self.start()
+        before_downloads = run("sudo", "-n", "ss", "-Hntp", "-4", "dst", "127.0.0.1", "dport", "=", str(SERVER_PORT))
+        previous_alice_ports = inbound_ports(before_downloads, self.client_pids["alice"])
         downloads = {}
         sizes = lambda: {name: (self.directory / (name + ".bin")).stat().st_size for name in SOCKS}
         for name in SOCKS:
@@ -194,7 +196,10 @@ class Fixture:
             if not owned_sockets(self.selected(name), self.server_pid):
                 raise RuntimeError("marked socket ownership precondition failed: " + name)
         before_transports = run("sudo", "-n", "ss", "-Hntp", "-4", "dst", "127.0.0.1", "dport", "=", str(SERVER_PORT))
-        alice_ports = inbound_ports(before_transports, self.client_pids["alice"])
+        # Mux reuses its existing transport; plain/Vision downloads create a new
+        # transport. Exclude the earlier readiness probes from their attribution.
+        alice_ports = inbound_ports(before_transports, self.client_pids["alice"],
+                                    previous=previous_alice_ports if self.mode == "vision" else ())
         if not alice_ports:
             raise RuntimeError("cannot attribute Alice's server transport")
         started = time.monotonic()

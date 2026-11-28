@@ -41,6 +41,8 @@ class SocketSelectionTests(unittest.TestCase):
         others = [line.replace("pid=123", "pid=321"), line.replace(":24545", ":22"),
                   line.replace("127.0.0.1:50002", "0.0.0.0:50002")]
         self.assertEqual(inbound_ports('\n'.join([line, *others]), 123), [50002])
+        previous = line.replace(":50002", ":50001")
+        self.assertEqual(inbound_ports(previous + '\n' + line, 123, previous=[50001]), [50002])
 
 
 if __name__ == "__main__":

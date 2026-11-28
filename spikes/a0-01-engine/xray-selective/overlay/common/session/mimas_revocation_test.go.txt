@@ -226,3 +226,12 @@ func TestMimasAlreadyRevokedDetachedContextCannotBeginWork(t *testing.T) {
 		t.Fatal("late detached work ignored the authorization barrier")
 	}
 }
+
+func TestMimasDetachedContextRetainsAccountingOwner(t *testing.T) {
+	scope := NewRevocationScope()
+	ctx, cancel := IndependentRevocationContext(ContextWithRevocationScope(context.Background(), scope))
+	defer cancel()
+	if RevocationScopeFromContext(ctx) != scope {
+		t.Fatal("detached work lost its accounting owner")
+	}
+}

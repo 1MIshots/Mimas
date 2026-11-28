@@ -8,6 +8,10 @@ import subprocess
 import tempfile
 
 CASES = [
+    ("task worker remains owned through final accounting", "common/task/mimas_barrier.go", "return barrier.Join(nil)", "return func() {}, true", "./common/task", "TestMimasTaskCancellationWaitsForFinalAccounting"),
+    ("task release follows worker completion", "common/task/task.go", "defer release()", "release()", "./common/task", "TestMimasTaskErrorRetainsSiblingAccounting"),
+    ("revoked task cannot start", "common/task/task.go", "if !ok {\n\t\t\treturn context.Canceled\n\t\t}", "if !ok {\n\t\t\trelease = func() {}\n\t\t}", "./common/task", "TestMimasRevokedTaskCannotStartWork"),
+    ("detached context retains accounting owner", "common/session/mimas_revocation.go", "return ContextWithRevocationScope(detached, scope), func() { stop(); cancel() }", "return detached, func() { stop(); cancel() }", "./common/session", "TestMimasDetachedContextRetainsAccountingOwner"),
     ("scope rejects late join", "common/session/mimas_revocation.go", "if s.revoked {", "if false && s.revoked {", "./common/session", "TestMimasRevokeCancelsScopeAndFencesNewJoin"),
     ("scope cancels detached owner", "common/session/mimas_revocation.go", "s.cancel()", "// omitted owner cancel", "./common/session", "TestMimasRevokeCancelsScopeAndFencesNewJoin"),
     ("confirmation waits for resource release", "common/session/mimas_revocation.go", "len(s.active) == 0", "true", "./common/session", "TestMimasRevokeWaitsForResourceRelease"),

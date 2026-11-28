@@ -1,0 +1,23 @@
+package task
+
+import "context"
+
+// Keep task independent of session (session already imports task via signal).
+// Only work carrying the experimental owner barrier changes its lifetime rules.
+type revocationBarrier interface {
+	Join(func()) (func(), bool)
+}
+
+type revocationBarrierKey struct{}
+
+func ContextWithRevocationBarrier(ctx context.Context, barrier revocationBarrier) context.Context {
+	return context.WithValue(ctx, revocationBarrierKey{}, barrier)
+}
+
+func joinRevocationTask(ctx context.Context) (func(), bool) {
+	barrier, _ := ctx.Value(revocationBarrierKey{}).(revocationBarrier)
+	if barrier == nil {
+		return func() {}, true
+	}
+	return barrier.Join(nil)
+}

@@ -3,6 +3,8 @@ package session
 import (
 	"context"
 	"sync"
+
+	"github.com/xtls/xray-core/common/task"
 )
 
 // Experimental Mimas scope. Not part of an approved production Xray build.
@@ -111,11 +113,11 @@ func IndependentRevocationContext(parent context.Context) (context.Context, cont
 	if scope.Context().Err() != nil {
 		cancel()
 	}
-	return detached, func() { stop(); cancel() }
+	return ContextWithRevocationScope(detached, scope), func() { stop(); cancel() }
 }
 
 func ContextWithRevocationScope(ctx context.Context, scope *RevocationScope) context.Context {
-	return context.WithValue(ctx, revocationScopeKey{}, scope)
+	return task.ContextWithRevocationBarrier(context.WithValue(ctx, revocationScopeKey{}, scope), scope)
 }
 func RevocationScopeFromContext(ctx context.Context) *RevocationScope {
 	scope, _ := ctx.Value(revocationScopeKey{}).(*RevocationScope)

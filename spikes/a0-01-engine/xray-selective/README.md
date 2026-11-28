@@ -56,3 +56,6 @@ python3 spikes/a0-01-engine/internal_probe.py \
 stop-флаги этого теста, сохраняя 10 секунд/50 потоков нагрузки. Тест не пропускается.
 
 Текущие доказательства и границы — [INTERNAL-REPORT.md](../INTERNAL-REPORT.md).
+Продолжение учёта после принятия ADR-0008 — [ACCOUNTING-REPORT.md](../ACCOUNTING-REPORT.md).
+Новый патч учитывает также workers task.Run, включая detached context;
+build script проверяет common/task и запускает отдельную реальную серию counters.

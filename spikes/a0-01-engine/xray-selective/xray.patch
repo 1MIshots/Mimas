@@ -143,6 +143,82 @@ index 53bc535..7ab4c36 100644
  	go func() {
  		for {
  			time.Sleep(time.Minute)
+diff --git a/common/task/periodic_test.go b/common/task/periodic_test.go
+index 9cad301..9cd858d 100644
+--- a/common/task/periodic_test.go
++++ b/common/task/periodic_test.go
+@@ -1,6 +1,7 @@
+ package task_test
+ 
+ import (
++	"sync/atomic"
+ 	"testing"
+ 	"time"
+ 
+@@ -9,28 +10,28 @@ import (
+ )
+ 
+ func TestPeriodicTaskStop(t *testing.T) {
+-	value := 0
++	var value atomic.Int64
+ 	task := &Periodic{
+ 		Interval: time.Second * 2,
+ 		Execute: func() error {
+-			value++
++			value.Add(1)
+ 			return nil
+ 		},
+ 	}
+ 	common.Must(task.Start())
+ 	time.Sleep(time.Second * 5)
+ 	common.Must(task.Close())
+-	if value != 3 {
+-		t.Fatal("expected 3, but got ", value)
++	if value.Load() != 3 {
++		t.Fatal("expected 3, but got ", value.Load())
+ 	}
+ 	time.Sleep(time.Second * 4)
+-	if value != 3 {
+-		t.Fatal("expected 3, but got ", value)
++	if value.Load() != 3 {
++		t.Fatal("expected 3, but got ", value.Load())
+ 	}
+ 	common.Must(task.Start())
+ 	time.Sleep(time.Second * 3)
+-	if value != 5 {
+-		t.Fatal("Expected 5, but ", value)
++	if value.Load() != 5 {
++		t.Fatal("Expected 5, but ", value.Load())
+ 	}
+ 	common.Must(task.Close())
+ }
+diff --git a/common/task/task.go b/common/task/task.go
+index eeba1dc..32e907f 100644
+--- a/common/task/task.go
++++ b/common/task/task.go
+@@ -24,7 +24,12 @@ func Run(ctx context.Context, tasks ...func() error) error {
+ 
+ 	for _, task := range tasks {
+ 		<-s.Wait()
+-		go func(f func() error) {
++		release, ok := joinRevocationTask(ctx)
++		if !ok {
++			return context.Canceled
++		}
++		go func(f func() error, release func()) {
++			defer release()
+ 			err := f()
+ 			if err == nil {
+ 				s.Signal()
+@@ -35,7 +40,7 @@ func Run(ctx context.Context, tasks ...func() error) error {
+ 			case done <- err:
+ 			default:
+ 			}
+-		}(task)
++		}(task, release)
+ 	}
+ 
+ 	/*
 diff --git a/proxy/freedom/freedom.go b/proxy/freedom/freedom.go
 index 85ae6ee..17e7f1b 100644
 --- a/proxy/freedom/freedom.go

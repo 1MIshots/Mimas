@@ -1,6 +1,7 @@
 package channel
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/hex"
@@ -24,22 +25,27 @@ type PanelConfig struct {
 	HeartbeatTimeout  time.Duration
 	MaxClockSkew      time.Duration
 	SupportedVersions []int
+	Limits            ResourceLimits
 }
 
 // Panel is the panel side of the control channel.
 type Panel struct {
-	cfg    PanelConfig
-	mu     sync.Mutex
-	queues map[string]*nodeQueue
-	states map[string]string // command ID → state
-	health map[string]NodeStatus
-	peers  map[string]peerContract
+	cfg         PanelConfig
+	mu          sync.Mutex
+	queues      map[string]*nodeQueue
+	states      map[string]string // command ID → state
+	health      map[string]NodeStatus
+	peers       map[string]peerContract
+	resources   *resourceGate
+	queuedBytes int64
 }
 
 type nodeQueue struct {
 	nextSeq uint64
 	pending []Envelope    // unacknowledged commands, ordered by seq
 	wake    chan struct{} // closed and replaced whenever something changes
+	bytes   int64
+	costs   map[string]int64
 }
 
 // NewPanel creates a panel endpoint.
@@ -53,7 +59,8 @@ func NewPanel(cfg PanelConfig) *Panel {
 	if cfg.MaxClockSkew <= 0 {
 		cfg.MaxClockSkew = 2 * time.Minute
 	}
-	return &Panel{cfg: cfg, queues: map[string]*nodeQueue{}, states: map[string]string{}, health: map[string]NodeStatus{}, peers: map[string]peerContract{}}
+	cfg.Limits = normalizedLimits(cfg.Limits)
+	return &Panel{cfg: cfg, queues: map[string]*nodeQueue{}, states: map[string]string{}, health: map[string]NodeStatus{}, peers: map[string]peerContract{}, resources: newResourceGate(cfg.Limits)}
 }
 
 func randomID(prefix string) string {
@@ -65,7 +72,7 @@ func randomID(prefix string) string {
 func (p *Panel) queue(nodeID string) *nodeQueue {
 	q, ok := p.queues[nodeID]
 	if !ok {
-		q = &nodeQueue{nextSeq: 1, wake: make(chan struct{})}
+		q = &nodeQueue{nextSeq: 1, wake: make(chan struct{}), costs: map[string]int64{}}
 		p.queues[nodeID] = q
 	}
 	return q
@@ -112,9 +119,17 @@ func (p *Panel) Enqueue(nodeID, kind string, payload json.RawMessage) (string, e
 	command.Seq = ^uint64(0)
 	worst.Command = &command
 	worst.IssuedAt = time.Date(9999, 12, 31, 23, 59, 59, 999999999, time.UTC)
-	if _, err := marshalWithinLimit(worst, maxEnvelopeBytes); err != nil {
+	encoded, err := marshalWithinLimit(worst, maxEnvelopeBytes)
+	if err != nil {
 		return "", err
 	}
+	cost := int64(len(encoded))
+	if cost > p.cfg.Limits.MaxQueueBytesPerNode-q.bytes || cost > p.cfg.Limits.MaxQueueBytes-p.queuedBytes {
+		return "", ErrQueueFull
+	}
+	q.costs[id] = cost
+	q.bytes += cost
+	p.queuedBytes += cost
 	q.pending = append(q.pending, env)
 	q.nextSeq++
 	p.states[id] = StateQueued
@@ -145,7 +160,9 @@ func ServerTLS(ca *CA, cert tls.Certificate) *tls.Config {
 // Handler serves /v1/enroll, /v1/stream and /v1/poll.
 func (p *Panel) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /v1/enroll", p.handleEnroll)
+	mux.HandleFunc("POST /v1/enroll", func(w http.ResponseWriter, r *http.Request) {
+		p.admitted(func(w http.ResponseWriter, r *http.Request, _ string) { p.handleEnroll(w, r) }, "", w, r)
+	})
 	mux.HandleFunc("POST /v1/hello", p.authenticated(p.handleHello))
 	mux.HandleFunc("POST /v1/poll", p.authenticated(p.handlePoll))
 	mux.HandleFunc("POST /v1/stream", p.authenticated(p.handleStream))
@@ -165,7 +182,7 @@ func (p *Panel) authenticated(next func(http.ResponseWriter, *http.Request, stri
 			http.Error(w, "node identity not authorized", http.StatusUnauthorized)
 			return
 		}
-		next(w, r, id)
+		p.admitted(next, id, w, r)
 	}
 }
 
@@ -238,13 +255,29 @@ func (p *Panel) handleNodeMessage(nodeID string, env Envelope, version int, rese
 	if idx < 0 {
 		return nil // duplicate ack for a finished command
 	}
+	if env.Ack.Seq != q.pending[idx].Command.Seq {
+		return ErrIncompatible
+	}
 	if env.Ack.State == StateRejected && env.Ack.Retry {
 		if resend != nil {
 			resend(env.Ack.CommandID)
 		}
 		return nil
 	}
+	if env.Ack.State == StateAccepted {
+		p.states[env.Ack.CommandID] = StateAccepted
+		return nil
+	}
+	switch env.Ack.State {
+	case StateApplied, StateFailed, StateRejected, StateNeedsCheck, "rolled_back":
+	default:
+		return ErrIncompatible
+	}
 	p.states[env.Ack.CommandID] = env.Ack.State
+	cost := q.costs[env.Ack.CommandID]
+	delete(q.costs, env.Ack.CommandID)
+	q.bytes -= cost
+	p.queuedBytes -= cost
 	q.pending = append(q.pending[:idx], q.pending[idx+1:]...)
 	q.signal()
 	return nil
@@ -349,6 +382,9 @@ func (p *Panel) handleStream(w http.ResponseWriter, r *http.Request, nodeID stri
 		http.Error(w, msg, code)
 		return
 	}
+	if readDeadline(r, time.Time{}) != nil {
+		return
+	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
@@ -358,6 +394,9 @@ func (p *Panel) handleStream(w http.ResponseWriter, r *http.Request, nodeID stri
 	w.Header().Set(protocolHeader, strconv.Itoa(contract.version))
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
+	writeDeadline(r, time.Time{})
+	ctx, cancel := context.WithCancel(r.Context())
+	r = r.WithContext(ctx)
 
 	var smu sync.Mutex
 	sent := map[string]bool{} // commands written in this session
@@ -369,11 +408,23 @@ func (p *Panel) handleStream(w http.ResponseWriter, r *http.Request, nodeID stri
 
 	readErr := make(chan error, 1)
 	receipts := make(chan Envelope, 1)
+	readDone := make(chan struct{})
 	go func() {
+		defer close(readDone)
 		for {
+			if contract.heartbeatReceipts {
+				if err := readDeadline(r, time.Now().Add(p.cfg.Limits.FrameReadTimeout)); err != nil {
+					readErr <- err
+					return
+				}
+			}
 			var env Envelope
 			if err := dec.Decode(&env); err != nil {
 				readErr <- err
+				return
+			}
+			if !p.resources.frame(nodeID) && r.Context().Value(deadlineKey{}) != nil {
+				readErr <- errors.New("frame rate limited")
 				return
 			}
 			if _, err := p.cfg.Registry.Authorize(r.TLS.VerifiedChains[0][0]); err != nil {
@@ -397,6 +448,7 @@ func (p *Panel) handleStream(w http.ResponseWriter, r *http.Request, nodeID stri
 			p.mu.Unlock()
 		}
 	}()
+	defer func() { cancel(); r.Body.Close(); <-readDone }()
 
 	for {
 		if _, err := p.cfg.Registry.Authorize(r.TLS.VerifiedChains[0][0]); err != nil {
@@ -435,7 +487,7 @@ func (p *Panel) handleStream(w http.ResponseWriter, r *http.Request, nodeID stri
 
 		for _, c := range batch {
 			c = p.forDelivery(c, contract.version)
-			if err := writeEnvelope(w, c); err != nil {
+			if err := p.writeStreamEnvelope(w, r, flusher, c); err != nil {
 				return
 			}
 		}
@@ -445,7 +497,7 @@ func (p *Panel) handleStream(w http.ResponseWriter, r *http.Request, nodeID stri
 		select {
 		case <-wake:
 		case receipt := <-receipts:
-			if err := writeEnvelope(w, receipt); err != nil {
+			if err := p.writeStreamEnvelope(w, r, flusher, receipt); err != nil {
 				return
 			}
 			flusher.Flush()
@@ -455,6 +507,17 @@ func (p *Panel) handleStream(w http.ResponseWriter, r *http.Request, nodeID stri
 			return
 		}
 	}
+}
+
+func (p *Panel) writeStreamEnvelope(w http.ResponseWriter, r *http.Request, flusher http.Flusher, env Envelope) error {
+	if err := writeDeadline(r, time.Now().Add(p.cfg.Limits.WriteTimeout)); err != nil {
+		return err
+	}
+	if err := writeEnvelope(w, env); err != nil {
+		return err
+	}
+	flusher.Flush()
+	return writeDeadline(r, time.Time{})
 }
 
 // known reports whether a node exists.

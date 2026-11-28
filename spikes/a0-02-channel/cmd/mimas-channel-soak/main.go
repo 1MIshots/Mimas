@@ -361,7 +361,7 @@ func run(ctx context.Context, cfg config, progress func(sample)) (result stats, 
 		return result, err
 	}
 	server := &http.Server{Handler: panel.Handler(), TLSConfig: channel.ServerTLS(ca, cert), ReadHeaderTimeout: 5 * time.Second, ErrorLog: log.New(io.Discard, "", 0)}
-	go server.ServeTLS(listener, "", "")
+	go server.ServeTLS(channel.BoundControlListener(listener, 256), "", "")
 	defer server.Close()
 	proxy, err := newRelay(listener.Addr().String())
 	if err != nil {

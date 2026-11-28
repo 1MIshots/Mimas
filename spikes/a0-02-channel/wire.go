@@ -61,6 +61,8 @@ func wireRequestError(writer http.ResponseWriter, err error) {
 	status := http.StatusBadRequest
 	if errors.Is(err, ErrMessageTooLarge) {
 		status = http.StatusRequestEntityTooLarge
+	} else if readTimedOut(err) {
+		status = http.StatusRequestTimeout
 	}
 	http.Error(writer, "invalid control message", status)
 }

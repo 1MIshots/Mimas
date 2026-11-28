@@ -111,8 +111,8 @@ CASES = [
      "dec := newEnvelopeDecoder(r.Body)", "dec := json.NewDecoder(r.Body)",
      "TestPanelStream(RejectsOversizedHello|OversizedAckCannotCompleteCommand)"),
     ("enqueue reserves serialized envelope space", "panel.go", "./spikes/a0-02-channel",
-     "if _, err := marshalWithinLimit(worst, maxEnvelopeBytes); err != nil {",
-     "if _, err := marshalWithinLimit(worst, maxEnvelopeBytes); false && err != nil {",
+     "encoded, err := marshalWithinLimit(worst, maxEnvelopeBytes)\n\tif err != nil {",
+     "encoded, err := marshalWithinLimit(worst, maxEnvelopeBytes)\n\tif false && err != nil {",
      "TestEnqueueRefusesOversizedCommandBeforeSequence"),
     ("payload checksum binds transmitted JSON bytes", "panel.go", "./spikes/a0-02-channel",
      "payload, err := json.Marshal(payload)", "payload, err := payload, error(nil)",
@@ -131,15 +131,69 @@ CASES = [
      "marshalWithinLimit(enrollRequest{Token: token, CSR: csr}, 16<<10)",
      "marshalWithinLimit(enrollRequest{Token: token, CSR: csr}, 1<<30)",
      "TestOversizedEnrollmentRefusedBeforeDial"),
+    ("first message has a body deadline", "resources.go", "./spikes/a0-02-channel",
+     "controller.SetReadDeadline(time.Now().Add(p.cfg.Limits.BodyReadTimeout))", "controller.SetReadDeadline(time.Time{})",
+     "TestSlowFirstMessageHasServerDeadline"),
+    ("socket cap includes incomplete TLS", "resources.go", "./spikes/a0-02-channel",
+     "if listener.active.Add(1) > listener.maximum {", "if listener.active.Add(1) > 1<<30 {",
+     "TestSocketBudgetIncludesUnhandshakenConnections"),
+    ("one identity cannot occupy every request", "resources.go", "./spikes/a0-02-channel",
+     "peer.active >= limits.MaxActivePerNode", "false", "TestNodeAdmissionCannotOccupyAllRequestSlots"),
+    ("per-node request rate applies", "resources.go", "./spikes/a0-02-channel",
+     "peer.requests.tokens < 1", "false", "TestRequestRateIsPerVerifiedNodeAndRefills"),
+    ("global active count applies", "resources.go", "./spikes/a0-02-channel",
+     "gate.active >= limits.MaxActive", "false", "TestGlobalAdmissionAndReadReservationsReturnOnCancel"),
+    ("global read reservations apply", "resources.go", "./spikes/a0-02-channel",
+     "cost > limits.MaxReadReservations-gate.reserved", "false", "TestGlobalAdmissionAndReadReservationsReturnOnCancel"),
+    ("peer metadata has a hard cap", "resources.go", "./spikes/a0-02-channel",
+     "if len(gate.peers) >= limits.MaxPeers {\n\t\t\treturn nil, 503\n\t\t}",
+     "if false && len(gate.peers) >= limits.MaxPeers {\n\t\t\treturn nil, 503\n\t\t}",
+     "TestAdmissionPeerTableIsBoundedAndEvictsOnlyIdle"),
+    ("frame flood does not refresh health", "resources.go", "./spikes/a0-02-channel",
+     "if peer.frames.tokens < 1 {", "if false && peer.frames.tokens < 1 {", "TestFrameRateCannotRefreshHealthAfterQuota"),
+    ("per-node queued bytes apply", "panel.go", "./spikes/a0-02-channel",
+     "cost > p.cfg.Limits.MaxQueueBytesPerNode-q.bytes", "false", "TestQueuedByteBudgetRejectsBeforeSequenceAndReleases"),
+    ("global queued bytes apply", "panel.go", "./spikes/a0-02-channel",
+     "cost > p.cfg.Limits.MaxQueueBytes-p.queuedBytes", "false", "TestGlobalQueuedBudgetIsSharedAndNotCreditedTwice"),
+    ("ACK sequence binds final result", "panel.go", "./spikes/a0-02-channel",
+     "if env.Ack.Seq != q.pending[idx].Command.Seq {", "if false && env.Ack.Seq != q.pending[idx].Command.Seq {",
+     "TestNonfinalOrWrongSequenceAckCannotReleaseQueueBudget"),
+    ("accepted is not a capacity credit", "panel.go", "./spikes/a0-02-channel",
+     "if env.Ack.State == StateAccepted {\n\t\tp.states",
+     "if env.Ack.State == StateAccepted {\n p.queuedBytes -= q.costs[env.Ack.CommandID]\n\t\tp.states",
+     "TestNonfinalOrWrongSequenceAckCannotReleaseQueueBudget"),
+    ("retry respects admission cooldown", "client.go", "./spikes/a0-02-channel",
+     "if errors.As(err, &busy) {", "if false && errors.As(err, &busy) {", "TestRunHonorsRetryAfterWithoutRequestStorm"),
+    ("old idle peer is not given a heartbeat deadline", "panel.go", "./spikes/a0-02-channel",
+     "if contract.heartbeatReceipts {", "if true {", "TestLegacyWithoutReceiptsKeepsIdleStream"),
+    ("silent current peer has a frame deadline", "panel.go", "./spikes/a0-02-channel",
+     "time.Now().Add(p.cfg.Limits.FrameReadTimeout)", "time.Time{}", "TestQuietCurrentStreamHasFrameDeadline"),
+    ("active limiter identity cannot be evicted", "resources.go", "./spikes/a0-02-channel",
+     "old.active == 0 && now.Sub(old.used) >= time.Minute", "now.Sub(old.used) >= time.Minute",
+     "TestActivePeerCannotBeEvictedForAnotherIdentity"),
+    ("public enrollment has a separate quota", "resources.go", "./spikes/a0-02-channel",
+     "if gate.enroll.tokens < 1 || gate.enrolling >= limits.MaxEnrollActive {",
+     "if false && (gate.enroll.tokens < 1 || gate.enrolling >= limits.MaxEnrollActive) {",
+     "TestEnrollmentStormCannotConsumeAuthenticatedBudget"),
+    ("global request rate spans identities", "resources.go", "./spikes/a0-02-channel",
+     "if gate.global.tokens < 1 {", "if false && gate.global.tokens < 1 {", "TestGlobalRequestRateAppliesAcrossIdentities"),
+    ("slow writer cannot retain its slot", "panel.go", "./spikes/a0-02-channel",
+     "writeDeadline(r, time.Now().Add(p.cfg.Limits.WriteTimeout))", "writeDeadline(r, time.Time{})",
+     "TestSlowResponseConsumerReturnsStreamSlot"),
 ]
 
 
 def run(directory, package, pattern):
-    return subprocess.run([GO, "test", "-trimpath", package, "-run", "^" + pattern + "$", "-count=1"],
+    return subprocess.run([GO, "test", "-trimpath", package, "-run", "^" + pattern + "$", "-count=1", "-timeout=20s"],
                           cwd=directory, capture_output=True, text=True, timeout=120)
 
 
 def main():
+    for name, filename, _, original, _, _ in CASES:
+        source = (ROOT / "spikes/a0-02-channel" / filename).read_text()
+        if source.count(original) != 1:
+            raise SystemExit("mutation anchor is not unique: " + name)
+    print(f"Verified mutation anchors: {len(CASES)}", flush=True)
     for name, filename, package, original, replacement, pattern in CASES:
         with tempfile.TemporaryDirectory(prefix="mimas-channel-mutation-") as directory:
             target = Path(directory)

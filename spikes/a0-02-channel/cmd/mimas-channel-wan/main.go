@@ -223,7 +223,7 @@ func runPanel(ctx context.Context, listener net.Listener, cfg config, progress f
 	if err != nil {
 		return result, err
 	}
-	gate := &cutListener{Listener: listener}
+	gate := &cutListener{Listener: channel.BoundControlListener(listener, 256)}
 	server := &http.Server{Handler: mux, TLSConfig: channel.ServerTLS(ca, certificate), ReadHeaderTimeout: 5 * time.Second, ErrorLog: log.New(io.Discard, "", 0)}
 	go server.ServeTLS(gate, "", "")
 	defer server.Close()

@@ -49,6 +49,9 @@ func newHarness(t *testing.T, cfg PanelConfig) *harness {
 		t.Fatal(err)
 	}
 	srv := httptest.NewUnstartedServer(panel.Handler())
+	srv.Listener = BoundControlListener(srv.Listener, 256)
+	srv.Config.ReadHeaderTimeout = 5 * time.Second
+	srv.Config.MaxHeaderBytes = 16 << 10
 	srv.EnableHTTP2 = true
 	srv.TLS = ServerTLS(ca, cert)
 	srv.StartTLS()

@@ -15,11 +15,12 @@ func TestMeasureStreamDelivery(t *testing.T) {
 	if testing.Short() {
 		t.Skip("measurement")
 	}
-	h := newHarness(t, PanelConfig{MaxQueue: 1024})
+	h := newHarness(t, PanelConfig{MaxQueue: 1024, Limits: ResourceLimits{FrameBurst: 1024, FrameRate: 5000}})
 	n := h.enroll("node-a")
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	go n.client.Stream(ctx)
+	done := make(chan error, 1)
+	go func() { done <- n.client.Stream(ctx) }()
 
 	const total = 500
 	lat := make([]time.Duration, 0, total)
@@ -30,7 +31,14 @@ func TestMeasureStreamDelivery(t *testing.T) {
 			t.Fatal(err)
 		}
 		for h.panel.CommandState(id) != StateApplied {
-			time.Sleep(50 * time.Microsecond)
+			select {
+			case err := <-done:
+				t.Fatalf("measurement stream ended: %v", err)
+			case <-ctx.Done():
+				t.Fatal("measurement deadline exceeded")
+			default:
+				time.Sleep(50 * time.Microsecond)
+			}
 		}
 		lat = append(lat, time.Since(start))
 	}

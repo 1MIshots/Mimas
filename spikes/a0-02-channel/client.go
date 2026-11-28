@@ -24,6 +24,7 @@ var (
 	ErrUnauthorized      = errors.New("control endpoint refused node identity")
 	errAckDropped        = errors.New("test: ack dropped")
 	ErrPeerTimeout       = errors.New("control peer response timeout")
+	ErrPeerBusy          = errors.New("control peer admission limited")
 )
 
 // EnrollNode enrolls with a one-time token, trusting only the pinned panel CA.
@@ -175,6 +176,24 @@ func statusErr(code int) error {
 	return fmt.Errorf("control endpoint: status %d", code)
 }
 
+type retryAfterError struct{ delay time.Duration }
+
+func (e *retryAfterError) Error() string { return ErrPeerBusy.Error() }
+func (e *retryAfterError) Unwrap() error { return ErrPeerBusy }
+func responseError(response *http.Response) error {
+	if response.StatusCode == 429 || (response.StatusCode == 503 && response.Header.Get("Retry-After") != "") {
+		delay := time.Second
+		value := response.Header.Get("Retry-After")
+		if seconds, err := strconv.ParseInt(value, 10, 64); err == nil && seconds > 0 {
+			delay = time.Duration(min(seconds, 30)) * time.Second
+		} else if at, err := http.ParseTime(value); err == nil {
+			delay = min(30*time.Second, max(time.Second, time.Until(at)))
+		}
+		return &retryAfterError{delay}
+	}
+	return statusErr(response.StatusCode)
+}
+
 func (c *NodeClient) negotiate(ctx context.Context) (negotiation, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.requestTimeout())
 	defer cancel()
@@ -196,7 +215,7 @@ func (c *NodeClient) negotiate(ctx context.Context) (negotiation, error) {
 	if resp.StatusCode == http.StatusNotFound {
 		return selected, ErrIncompatible
 	}
-	if err := statusErr(resp.StatusCode); err != nil {
+	if err := responseError(resp); err != nil {
 		return selected, err
 	}
 	if err := decodeOneJSON(resp.Body, 64<<10, &selected); err != nil {
@@ -292,7 +311,7 @@ func (c *NodeClient) Stream(ctx context.Context) (resultErr error) {
 	if resp.ProtoMajor != 2 && resp.StatusCode == http.StatusOK {
 		return ErrStreamUnsupported
 	}
-	if err := statusErr(resp.StatusCode); err != nil {
+	if err := responseError(resp); err != nil {
 		return err
 	}
 	if resp.Header.Get(protocolHeader) != strconv.Itoa(session.ProtocolVersion) {
@@ -353,7 +372,7 @@ func (c *NodeClient) PollOnce(ctx context.Context, acks []Envelope) ([]Envelope,
 		return acks, err
 	}
 	defer resp.Body.Close()
-	if err := statusErr(resp.StatusCode); err != nil {
+	if err := responseError(resp); err != nil {
 		return acks, err
 	}
 	if resp.Header.Get(protocolHeader) != strconv.Itoa(session.ProtocolVersion) {
@@ -429,6 +448,11 @@ func (c *NodeClient) Run(ctx context.Context, rc RunConfig) error {
 		}
 		if errors.Is(err, ErrPeerTimeout) || errors.Is(err, context.DeadlineExceeded) {
 			c.retirePool()
+		}
+		var busy *retryAfterError
+		if errors.As(err, &busy) {
+			sleep(ctx, busy.delay)
+			continue
 		}
 		sleep(ctx, Backoff(attempt, rc.BackoffBase, rc.BackoffMax, rc.Rand))
 		attempt++

@@ -210,7 +210,7 @@ func startNamedPanel(listener net.Listener, directory, serverName string) (*http
 		return nil, bootstrap{}, err
 	}
 	server := &http.Server{Handler: mux, TLSConfig: channel.ServerTLS(ca, cert), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, ErrorLog: log.New(io.Discard, "", 0)}
-	go server.ServeTLS(listener, "", "")
+	go server.ServeTLS(channel.BoundControlListener(listener, 256), "", "")
 	return server, boot, nil
 }
 

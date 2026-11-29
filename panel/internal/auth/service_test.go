@@ -632,3 +632,27 @@ func TestLockOutlivesTheFailureWindow(t *testing.T) {
 		t.Fatalf("lock ended with the failure window: %v", err)
 	}
 }
+
+// The pre-check and the transaction are separated by the PBKDF2 computation
+// (hundreds of milliseconds at production cost). A token that expires in that
+// gap must not create an administrator: the transaction re-checks the expiry.
+func TestSetupTokenExpiringBetweenPreCheckAndTransactionIsRefused(t *testing.T) {
+	s, pool := fixture(t)
+	token, err := s.CreateSetupToken(testCtx(t), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.newHash = func(p string) (string, error) {
+		exec(t, pool, `UPDATE mimas.setup_tokens SET created_at = now() - interval '2 hours', expires_at = now() - interval '1 second'`)
+		return fast.Hash(p)
+	}
+	if _, err := s.CompleteSetup(testCtx(t), token, "admin", password); !errors.Is(err, ErrInvalidSetupToken) {
+		t.Fatalf("token expired during hashing: %v", err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM mimas.admins`); n != 0 {
+		t.Fatalf("%d administrators created with an expired token", n)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM mimas.panel_setup`); n != 0 {
+		t.Fatal("setup recorded as completed with an expired token")
+	}
+}

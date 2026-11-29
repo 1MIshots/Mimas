@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Documents the two setup-transaction re-checks that no test can catch alone
-# (panel/AUTH-REPORT.md): each mutant must still PASS the setup tests,
-# because the singleton row and the pre-check already cover it.
+# Documents the setup-transaction re-check that no test can catch alone
+# (panel/AUTH-REPORT.md): the mutant must still PASS the setup tests, because
+# the single panel_setup row already makes a second use of a token useless.
+# The expiry re-check is caught by a test since 2026-11-29 and is in
+# mutation_check.py instead.
 # Run from the repository root with MIMAS_TEST_DATABASE_URL set.
 set -euo pipefail
 root=$(pwd)
 tests='^(TestSetup.*|TestParallelSetup.*|TestWrongSetupToken.*)$'
-for mutation in 's/AND used_at IS NULL AND expires_at > now() RETURNING id/AND expires_at > now() RETURNING id/' \
-	's/AND used_at IS NULL AND expires_at > now() RETURNING id/AND used_at IS NULL RETURNING id/'; do
+for mutation in 's/AND used_at IS NULL AND expires_at > now() RETURNING id/AND expires_at > now() RETURNING id/'; do
 	work=$(mktemp -d)
 	cp "$root/go.mod" "$root/go.sum" "$work/"
 	cp -r "$root/panel" "$work/panel"

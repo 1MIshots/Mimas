@@ -25,13 +25,13 @@ const (
 	maxIterations    = 10_000_000
 	saltBytes        = 16
 	keyBytes         = 32
-	minPasswordRunes = 12
+	minPasswordRunes = 15
 	maxPasswordBytes = 1024
 	hashAlgorithm    = "pbkdf2-sha256"
 )
 
 // ErrWeakPassword is returned for a password outside the length policy.
-var ErrWeakPassword = errors.New("password must be 12 to 1024 bytes of valid UTF-8 and at least 12 characters")
+var ErrWeakPassword = errors.New("password must be at least 15 characters and at most 1024 bytes of valid UTF-8")
 
 var errMalformedHash = errors.New("stored password hash is malformed")
 

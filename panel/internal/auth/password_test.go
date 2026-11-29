@@ -61,12 +61,12 @@ func TestProductionIterationsFollowOWASP(t *testing.T) {
 }
 
 func TestPasswordLengthPolicy(t *testing.T) {
-	for _, p := range []string{"", "short", strings.Repeat("a", 11), strings.Repeat("a", 1025)} {
+	for _, p := range []string{"", "short", strings.Repeat("a", 14), strings.Repeat("я", 14), strings.Repeat("a", 1025)} {
 		if _, err := fast.Hash(p); !errors.Is(err, ErrWeakPassword) {
 			t.Fatalf("password of %d bytes: %v", len(p), err)
 		}
 	}
-	for _, p := range []string{strings.Repeat("a", 12), strings.Repeat("я", 512)} {
+	for _, p := range []string{strings.Repeat("a", 15), strings.Repeat("я", 15), strings.Repeat("я", 512)} {
 		if _, err := fast.Hash(p); err != nil {
 			t.Fatalf("password of %d bytes refused: %v", len(p), err)
 		}

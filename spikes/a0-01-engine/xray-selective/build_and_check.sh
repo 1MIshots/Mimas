@@ -20,7 +20,7 @@ CGO_ENABLED=0 "$GO_BIN" build -p=2 -trimpath -o "$MIMAS_XRAY_ARTIFACTS/xray-stoc
 python3 "$SCRIPT_DIR/prepare.py" --source "$MIMAS_XRAY_SOURCE"
 go_bin_directory=$(dirname -- "$(command -v "$GO_BIN")")
 unformatted=$("$go_bin_directory/gofmt" -l proxy/proxy.go proxy/mimas_*test.go common/task/task.go common/task/periodic_test.go common/task/mimas_*.go common/session/mimas_revocation*.go common/mux/mimas_owner*.go \
-  common/mux/session.go common/mux/server.go proxy/vless/inbound/mimas_users*.go \
+  common/mux/session.go common/mux/server.go proxy/vless/inbound/mimas_users*.go proxy/vless/inbound/mimas_lease*.go \
   proxy/vless/inbound/inbound.go proxy/freedom/freedom.go app/proxyman/outbound/handler*.go \
   app/proxyman/outbound/mimas_*.go app/proxyman/outbound/outbound.go)
 [[ -z "$unformatted" ]] || { printf 'Unformatted isolated source:\n%s\n' "$unformatted" >&2; exit 1; }

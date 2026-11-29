@@ -1,0 +1,634 @@
+package auth
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/1mishots/mimas/panel/internal/db"
+	"github.com/1mishots/mimas/panel/internal/dbtest"
+	"github.com/1mishots/mimas/panel/internal/schema"
+)
+
+// MIM-SEC-001 (part), ADR-0017.
+
+const password = "correct horse battery staple"
+
+func testCtx(t *testing.T) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	t.Cleanup(cancel)
+	return ctx
+}
+
+func migratedPool(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	url := dbtest.FreshDatabase(t)
+	if _, err := schema.Migrate(testCtx(t), url); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.Open(testCtx(t), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
+
+func newTestService(t *testing.T, pool *pgxpool.Pool, policy Policy) *Service {
+	t.Helper()
+	s, err := NewService(pool, fast, policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func fixture(t *testing.T) (*Service, *pgxpool.Pool) {
+	pool := migratedPool(t)
+	return newTestService(t, pool, DefaultPolicy()), pool
+}
+
+func setUp(t *testing.T, s *Service) {
+	t.Helper()
+	token, err := s.CreateSetupToken(testCtx(t), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CompleteSetup(testCtx(t), token, "admin", password); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func login(t *testing.T, s *Service) (string, Principal) {
+	t.Helper()
+	session, err := s.Login(testCtx(t), "admin", password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.Authenticate(testCtx(t), session.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return session.Token, p
+}
+
+func count(t *testing.T, pool *pgxpool.Pool, query string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := pool.QueryRow(testCtx(t), query, args...).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func exec(t *testing.T, pool *pgxpool.Pool, query string, args ...any) {
+	t.Helper()
+	if _, err := pool.Exec(testCtx(t), query, args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSetupCreatesTheFirstAdministratorOnlyOnce(t *testing.T) {
+	s, pool := fixture(t)
+	token, err := s.CreateSetupToken(testCtx(t), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(token, string(KindSetup)) {
+		t.Fatalf("setup token shape: %q", token)
+	}
+	admin, err := s.CompleteSetup(testCtx(t), token, "admin", password)
+	if err != nil || admin.Username != "admin" || admin.ID == "" {
+		t.Fatalf("setup: %+v %v", admin, err)
+	}
+	if _, err := s.CompleteSetup(testCtx(t), token, "second", password); err == nil {
+		t.Fatal("setup token reused")
+	}
+	if _, err := s.CreateSetupToken(testCtx(t), time.Hour); !errors.Is(err, ErrAlreadySetUp) {
+		t.Fatalf("new setup token after setup: %v", err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM mimas.admins`); n != 1 {
+		t.Fatalf("%d administrators", n)
+	}
+}
+
+// parallelSetup starts every attempt at once and returns how many succeeded.
+func parallelSetup(t *testing.T, s *Service, tokens []string) int {
+	t.Helper()
+	var wg sync.WaitGroup
+	var ok atomic.Int32
+	start := make(chan struct{})
+	for i, token := range tokens {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			if _, err := s.CompleteSetup(context.Background(), token, fmt.Sprintf("admin%d", i), password); err == nil {
+				ok.Add(1)
+			} else if !errors.Is(err, ErrAlreadySetUp) && !errors.Is(err, ErrInvalidSetupToken) {
+				t.Errorf("unexpected setup error: %v", err)
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	return int(ok.Load())
+}
+
+func TestParallelSetupWithOneTokenCreatesOneAdministrator(t *testing.T) {
+	for round := range 3 {
+		s, pool := fixture(t)
+		token, err := s.CreateSetupToken(testCtx(t), time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tokens := make([]string, 24)
+		for i := range tokens {
+			tokens[i] = token
+		}
+		if ok := parallelSetup(t, s, tokens); ok != 1 {
+			t.Fatalf("round %d: %d setups succeeded with one token", round, ok)
+		}
+		if n := count(t, pool, `SELECT count(*) FROM mimas.admins`); n != 1 {
+			t.Fatalf("round %d: %d administrators", round, n)
+		}
+	}
+}
+
+func TestParallelSetupWithManyTokensCreatesOneAdministrator(t *testing.T) {
+	for round := range 3 {
+		s, pool := fixture(t)
+		tokens := make([]string, 24)
+		for i := range tokens {
+			token, err := s.CreateSetupToken(testCtx(t), time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tokens[i] = token
+		}
+		if ok := parallelSetup(t, s, tokens); ok != 1 {
+			t.Fatalf("round %d: %d setups succeeded with distinct tokens", round, ok)
+		}
+		if n := count(t, pool, `SELECT count(*) FROM mimas.admins`); n != 1 {
+			t.Fatalf("round %d: %d administrators", round, n)
+		}
+	}
+}
+
+func TestSetupTokenExpiresAndHasABoundedLifetime(t *testing.T) {
+	s, pool := fixture(t)
+	for _, ttl := range []time.Duration{0, -time.Minute, 25 * time.Hour} {
+		if _, err := s.CreateSetupToken(testCtx(t), ttl); err == nil {
+			t.Fatalf("setup token with ttl %v accepted", ttl)
+		}
+	}
+	token, err := s.CreateSetupToken(testCtx(t), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(t, pool, `UPDATE mimas.setup_tokens SET created_at = now() - interval '2 hours', expires_at = now() - interval '1 second'`)
+	if _, err := s.CompleteSetup(testCtx(t), token, "admin", password); !errors.Is(err, ErrInvalidSetupToken) {
+		t.Fatalf("expired setup token: %v", err)
+	}
+	for _, bad := range []string{"", "mimas_setup_x", strings.Replace(token, "mimas_setup_", "mimas_api_", 1)} {
+		if _, err := s.CompleteSetup(testCtx(t), bad, "admin", password); !errors.Is(err, ErrInvalidSetupToken) {
+			t.Fatalf("malformed setup token %q: %v", bad, err)
+		}
+	}
+}
+
+func TestSetupValidatesInputWithoutSpendingTheToken(t *testing.T) {
+	s, _ := fixture(t)
+	token, _ := s.CreateSetupToken(testCtx(t), time.Hour)
+	if _, err := s.CompleteSetup(testCtx(t), token, "admin", "short"); !errors.Is(err, ErrWeakPassword) {
+		t.Fatalf("weak password: %v", err)
+	}
+	for _, name := range []string{"", "Admin", "-admin", strings.Repeat("a", 65), "ad min"} {
+		if _, err := s.CompleteSetup(testCtx(t), token, name, password); !errors.Is(err, ErrInvalidUsername) {
+			t.Fatalf("username %q: %v", name, err)
+		}
+	}
+	if _, err := s.CompleteSetup(testCtx(t), token, "admin", password); err != nil {
+		t.Fatalf("token spent by refused input: %v", err)
+	}
+}
+
+func TestLoginIssuesASessionWithAllScopes(t *testing.T) {
+	s, _ := fixture(t)
+	setUp(t, s)
+	session, err := s.Login(testCtx(t), "admin", password)
+	if err != nil || !strings.HasPrefix(session.Token, string(KindSession)) {
+		t.Fatalf("login: %v", err)
+	}
+	if d := time.Until(session.ExpiresAt); d < 11*time.Hour || d > 13*time.Hour {
+		t.Fatalf("session lifetime %v, want 12h", d)
+	}
+	p, err := s.Authenticate(testCtx(t), session.Token)
+	if err != nil || p.Kind != KindSession || p.Username != "admin" {
+		t.Fatalf("authenticate: %+v %v", p, err)
+	}
+	for _, scope := range Scopes() {
+		if !p.Allows(scope) {
+			t.Fatalf("session lacks %s", scope)
+		}
+	}
+	for _, wrong := range [][2]string{{"admin", password + "x"}, {"nobody", password}, {"", ""}} {
+		if _, err := s.Login(testCtx(t), wrong[0], wrong[1]); !errors.Is(err, ErrInvalidCredentials) {
+			t.Fatalf("login %q: %v", wrong[0], err)
+		}
+	}
+}
+
+func TestSessionExpiresAbsolutelyAndAfterIdleTime(t *testing.T) {
+	s, pool := fixture(t)
+	setUp(t, s)
+	absolute, p := login(t, s)
+	exec(t, pool, `UPDATE mimas.admin_sessions SET created_at = now() - interval '13 hours', expires_at = now() - interval '1 second' WHERE id = $1`, p.CredentialID)
+	if _, err := s.Authenticate(testCtx(t), absolute); !errors.Is(err, ErrUnauthenticated) {
+		t.Fatalf("expired session: %v", err)
+	}
+	idle, p := login(t, s)
+	exec(t, pool, `UPDATE mimas.admin_sessions SET created_at = now() - interval '1 hour', last_seen_at = now() - interval '31 minutes' WHERE id = $1`, p.CredentialID)
+	if _, err := s.Authenticate(testCtx(t), idle); !errors.Is(err, ErrUnauthenticated) {
+		t.Fatalf("idle session: %v", err)
+	}
+	active, p := login(t, s)
+	exec(t, pool, `UPDATE mimas.admin_sessions SET created_at = now() - interval '1 hour', last_seen_at = now() - interval '29 minutes' WHERE id = $1`, p.CredentialID)
+	if _, err := s.Authenticate(testCtx(t), active); err != nil {
+		t.Fatalf("active session refused: %v", err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM mimas.admin_sessions WHERE id = $1 AND last_seen_at > now() - interval '1 minute'`, p.CredentialID); n != 1 {
+		t.Fatal("use does not refresh the idle timer")
+	}
+}
+
+func TestLogoutRevokesOnlyThatSession(t *testing.T) {
+	s, _ := fixture(t)
+	setUp(t, s)
+	first, p := login(t, s)
+	second, _ := login(t, s)
+	if err := s.Logout(testCtx(t), p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Authenticate(testCtx(t), first); !errors.Is(err, ErrUnauthenticated) {
+		t.Fatalf("session after logout: %v", err)
+	}
+	if _, err := s.Authenticate(testCtx(t), second); err != nil {
+		t.Fatalf("other session revoked by logout: %v", err)
+	}
+}
+
+func TestAPITokenScopesExpiryAndRevocation(t *testing.T) {
+	s, pool := fixture(t)
+	setUp(t, s)
+	_, admin := login(t, s)
+	created, err := s.CreateAPIToken(testCtx(t), admin, "billing", []string{ScopeUsersRead}, 24*time.Hour)
+	if err != nil || !strings.HasPrefix(created.Token, string(KindAPI)) {
+		t.Fatalf("create: %+v %v", created, err)
+	}
+	p, err := s.Authenticate(testCtx(t), created.Token)
+	if err != nil || p.Kind != KindAPI || p.CredentialID != created.ID {
+		t.Fatalf("authenticate: %+v %v", p, err)
+	}
+	if !p.Allows(ScopeUsersRead) || p.Allows(ScopeEntitlementsWrite) || p.Allows(ScopeEntitlementsRead) || p.Allows("") {
+		t.Fatalf("scopes not enforced: %+v", p)
+	}
+	if err := s.RevokeAPIToken(testCtx(t), admin, created.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Authenticate(testCtx(t), created.Token); !errors.Is(err, ErrUnauthenticated) {
+		t.Fatalf("revoked token: %v", err)
+	}
+	if err := s.RevokeAPIToken(testCtx(t), admin, created.ID); err != nil {
+		t.Fatalf("second revoke: %v", err)
+	}
+
+	expiring, _ := s.CreateAPIToken(testCtx(t), admin, "expiring", []string{ScopeUsersRead}, time.Hour)
+	exec(t, pool, `UPDATE mimas.api_tokens SET created_at = now() - interval '2 hours', expires_at = now() - interval '1 second' WHERE id = $1`, expiring.ID)
+	if _, err := s.Authenticate(testCtx(t), expiring.Token); !errors.Is(err, ErrUnauthenticated) {
+		t.Fatalf("expired token: %v", err)
+	}
+	if err := s.RevokeAPIToken(testCtx(t), admin, "00000000-0000-0000-0000-000000000000"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("revoke unknown: %v", err)
+	}
+	if err := s.RevokeAPIToken(testCtx(t), admin, "not-a-uuid"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("revoke malformed id: %v", err)
+	}
+	list, err := s.ListAPITokens(testCtx(t), admin)
+	if err != nil || len(list) != 2 || list[0].RevokedAt == nil && list[1].RevokedAt == nil {
+		t.Fatalf("list: %+v %v", list, err)
+	}
+}
+
+func TestOnlyAnAdministratorSessionManagesAPITokens(t *testing.T) {
+	s, _ := fixture(t)
+	setUp(t, s)
+	_, admin := login(t, s)
+	created, _ := s.CreateAPIToken(testCtx(t), admin, "all", Scopes(), time.Hour)
+	api, err := s.Authenticate(testCtx(t), created.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateAPIToken(testCtx(t), api, "escalate", Scopes(), time.Hour); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("API token created a token: %v", err)
+	}
+	if _, err := s.ListAPITokens(testCtx(t), api); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("API token listed tokens: %v", err)
+	}
+	if err := s.RevokeAPIToken(testCtx(t), api, created.ID); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("API token revoked a token: %v", err)
+	}
+	if err := s.Logout(testCtx(t), api); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("API token used logout: %v", err)
+	}
+}
+
+func TestAPITokenRequestIsValidated(t *testing.T) {
+	s, _ := fixture(t)
+	setUp(t, s)
+	_, admin := login(t, s)
+	cases := []struct {
+		name   string
+		scopes []string
+		ttl    time.Duration
+	}{
+		{"", []string{ScopeUsersRead}, time.Hour},
+		{strings.Repeat("n", 101), []string{ScopeUsersRead}, time.Hour},
+		{"x", nil, time.Hour},
+		{"x", []string{"admin"}, time.Hour},
+		{"x", []string{ScopeUsersRead, ScopeUsersRead}, time.Hour},
+		{"x", []string{ScopeUsersRead}, 0},
+		{"x", []string{ScopeUsersRead}, 367 * 24 * time.Hour},
+	}
+	for _, c := range cases {
+		if _, err := s.CreateAPIToken(testCtx(t), admin, c.name, c.scopes, c.ttl); !errors.Is(err, ErrInvalidRequest) {
+			t.Fatalf("%q %v %v accepted: %v", c.name, c.scopes, c.ttl, err)
+		}
+	}
+}
+
+func TestAuthenticateRefusesMalformedUnknownAndSetupTokens(t *testing.T) {
+	s, _ := fixture(t)
+	setupToken, _ := s.CreateSetupToken(testCtx(t), time.Hour)
+	unknown, _ := newToken(KindSession)
+	unknownAPI, _ := newToken(KindAPI)
+	for _, token := range []string{"", "Bearer", "mimas_ses_", unknown, unknownAPI, setupToken} {
+		if _, err := s.Authenticate(testCtx(t), token); !errors.Is(err, ErrUnauthenticated) {
+			t.Fatalf("token %q authenticated: %v", token, err)
+		}
+	}
+}
+
+func TestLoginIsLockedAfterRepeatedFailuresEvenWithTheRightPassword(t *testing.T) {
+	s, pool := fixture(t)
+	setUp(t, s)
+	for i := range DefaultPolicy().MaxFailures {
+		if _, err := s.Login(testCtx(t), "admin", "wrong password "+fmt.Sprint(i)); !errors.Is(err, ErrInvalidCredentials) {
+			t.Fatalf("attempt %d: %v", i, err)
+		}
+	}
+	_, err := s.Login(testCtx(t), "admin", password)
+	var locked *LockedError
+	if !errors.As(err, &locked) || locked.RetryAfter <= 0 || locked.RetryAfter > DefaultPolicy().Lockout {
+		t.Fatalf("right password after %d failures: %v", DefaultPolicy().MaxFailures, err)
+	}
+	// The lock lives in the database: a restarted panel keeps it.
+	restarted := newTestService(t, pool, DefaultPolicy())
+	if _, err := restarted.Login(testCtx(t), "admin", password); !errors.As(err, &locked) {
+		t.Fatalf("lock lost on restart: %v", err)
+	}
+	exec(t, pool, `UPDATE mimas.login_throttle SET locked_until = now() - interval '1 second', window_started_at = now() - interval '1 hour'`)
+	if _, err := restarted.Login(testCtx(t), "admin", password); err != nil {
+		t.Fatalf("login after the lock expired: %v", err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM mimas.login_throttle WHERE username = 'admin'`); n != 0 {
+		t.Fatal("successful login does not reset the failure counter")
+	}
+}
+
+func TestParallelGuessesAreCappedBeforeAnyPasswordIsHashed(t *testing.T) {
+	s, _ := fixture(t)
+	setUp(t, s)
+	var hashed atomic.Int32
+	verify := s.verify
+	s.verify = func(stored, candidate string) (bool, error) {
+		hashed.Add(1)
+		return verify(stored, candidate)
+	}
+	var wg sync.WaitGroup
+	var invalid, locked atomic.Int32
+	start := make(chan struct{})
+	for i := range 40 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			_, err := s.Login(context.Background(), "admin", fmt.Sprintf("guess number %d", i))
+			var l *LockedError
+			switch {
+			case errors.Is(err, ErrInvalidCredentials):
+				invalid.Add(1)
+			case errors.As(err, &l):
+				locked.Add(1)
+			default:
+				t.Errorf("guess %d: %v", i, err)
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	limit := int32(DefaultPolicy().MaxFailures)
+	if invalid.Load() != limit || hashed.Load() != limit || locked.Load() != 40-limit {
+		t.Fatalf("40 parallel guesses: %d checked, %d hashed, %d locked; want %d checked", invalid.Load(), hashed.Load(), locked.Load(), limit)
+	}
+}
+
+func TestUnknownUsernamesAreThrottledLikeKnownOnes(t *testing.T) {
+	s, _ := fixture(t)
+	setUp(t, s)
+	var hashed atomic.Int32
+	verify := s.verify
+	s.verify = func(stored, candidate string) (bool, error) {
+		hashed.Add(1)
+		return verify(stored, candidate)
+	}
+	for range DefaultPolicy().MaxFailures {
+		if _, err := s.Login(testCtx(t), "ghost", password); !errors.Is(err, ErrInvalidCredentials) {
+			t.Fatal(err)
+		}
+	}
+	if hashed.Load() != int32(DefaultPolicy().MaxFailures) {
+		t.Fatal("an unknown username is answered without hashing: timing reveals which names exist")
+	}
+	var locked *LockedError
+	if _, err := s.Login(testCtx(t), "ghost", password); !errors.As(err, &locked) {
+		t.Fatalf("unknown username never locks, so the lock reveals real names: %v", err)
+	}
+}
+
+func TestSuccessfulLoginResetsTheFailureCount(t *testing.T) {
+	s, _ := fixture(t)
+	setUp(t, s)
+	for range 2 {
+		for range DefaultPolicy().MaxFailures - 1 {
+			if _, err := s.Login(testCtx(t), "admin", "wrong password!"); !errors.Is(err, ErrInvalidCredentials) {
+				t.Fatal(err)
+			}
+		}
+		if _, err := s.Login(testCtx(t), "admin", password); err != nil {
+			t.Fatalf("right password: %v", err)
+		}
+	}
+}
+
+func TestPasswordHashingConcurrencyIsBounded(t *testing.T) {
+	pool := migratedPool(t)
+	policy := DefaultPolicy()
+	policy.MaxConcurrentHashes, policy.HashWait = 2, 200*time.Millisecond
+	s := newTestService(t, pool, policy)
+	setUp(t, s)
+	release := make(chan struct{})
+	entered := make(chan struct{}, 3)
+	s.verify = func(string, string) (bool, error) {
+		entered <- struct{}{}
+		<-release
+		return false, nil
+	}
+	defer close(release) // never leave a hash blocked, even when the test fails
+	results := make(chan error, 3)
+	for i := range 2 {
+		go func() {
+			_, err := s.Login(context.Background(), fmt.Sprintf("user%d", i), password)
+			results <- err
+		}()
+	}
+	<-entered
+	<-entered
+	go func() {
+		_, err := s.Login(context.Background(), "user9", password)
+		results <- err
+	}()
+	select {
+	case err := <-results:
+		if !errors.Is(err, ErrBusy) {
+			t.Fatalf("third concurrent hash: %v", err)
+		}
+	case <-entered:
+		t.Fatal("a third PBKDF2 computation started while two were running")
+	case <-time.After(10 * time.Second):
+		t.Fatal("third login neither refused nor started")
+	}
+}
+
+func TestDatabaseHoldsNoPlaintextSecrets(t *testing.T) {
+	s, pool := fixture(t)
+	setupToken, _ := s.CreateSetupToken(testCtx(t), time.Hour)
+	if _, err := s.CompleteSetup(testCtx(t), setupToken, "admin", password); err != nil {
+		t.Fatal(err)
+	}
+	sessionToken, admin := login(t, s)
+	api, _ := s.CreateAPIToken(testCtx(t), admin, "billing", []string{ScopeUsersRead}, time.Hour)
+	_, _ = s.Login(testCtx(t), "admin", "a wrong password here")
+	rows, err := pool.Query(testCtx(t), `SELECT row_to_json(t)::text FROM mimas.admins t
+		UNION ALL SELECT row_to_json(t)::text FROM mimas.setup_tokens t
+		UNION ALL SELECT row_to_json(t)::text FROM mimas.panel_setup t
+		UNION ALL SELECT row_to_json(t)::text FROM mimas.admin_sessions t
+		UNION ALL SELECT row_to_json(t)::text FROM mimas.api_tokens t
+		UNION ALL SELECT row_to_json(t)::text FROM mimas.login_throttle t`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var dump strings.Builder
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			t.Fatal(err)
+		}
+		dump.WriteString(line + "\n")
+	}
+	for _, secret := range []string{password, "a wrong password here", setupToken, setupToken[len(KindSetup):],
+		sessionToken, sessionToken[len(KindSession):], api.Token, api.Token[len(KindAPI):]} {
+		if strings.Contains(dump.String(), secret) {
+			t.Fatalf("database holds a plaintext secret:\n%s", dump.String())
+		}
+	}
+	if !strings.Contains(dump.String(), "pbkdf2-sha256$") {
+		t.Fatal("dump did not include the password hash; the check above saw nothing")
+	}
+}
+
+func TestFailuresOutsideTheWindowAreForgotten(t *testing.T) {
+	s, pool := fixture(t)
+	setUp(t, s)
+	for range DefaultPolicy().MaxFailures {
+		if _, err := s.Login(testCtx(t), "admin", "wrong password!"); !errors.Is(err, ErrInvalidCredentials) {
+			t.Fatal(err)
+		}
+	}
+	exec(t, pool, `UPDATE mimas.login_throttle SET window_started_at = now() - interval '16 minutes'`)
+	for range DefaultPolicy().MaxFailures - 1 {
+		if _, err := s.Login(testCtx(t), "admin", "wrong password!"); !errors.Is(err, ErrInvalidCredentials) {
+			t.Fatalf("failure in a new window: %v", err)
+		}
+	}
+	if _, err := s.Login(testCtx(t), "admin", password); err != nil {
+		t.Fatalf("old failures still counted: %v", err)
+	}
+}
+
+func TestTheDummyPasswordNeverLogsIn(t *testing.T) {
+	s, _ := fixture(t)
+	setUp(t, s)
+	if _, err := s.Login(testCtx(t), "nobody", dummyPassword); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("unknown username with the timing password: %v", err)
+	}
+}
+
+func TestWrongSetupTokenCostsNoPasswordHash(t *testing.T) {
+	s, pool := fixture(t)
+	var hashed atomic.Int32
+	s.newHash = func(p string) (string, error) {
+		hashed.Add(1)
+		return fast.Hash(p)
+	}
+	expired, _ := s.CreateSetupToken(testCtx(t), time.Hour)
+	exec(t, pool, `UPDATE mimas.setup_tokens SET created_at = now() - interval '2 hours', expires_at = now() - interval '1 second'`)
+	unknown, _ := newToken(KindSetup)
+	for _, token := range []string{unknown, expired} {
+		if _, err := s.CompleteSetup(testCtx(t), token, "admin", password); !errors.Is(err, ErrInvalidSetupToken) {
+			t.Fatal(err)
+		}
+	}
+	if hashed.Load() != 0 {
+		t.Fatalf("%d PBKDF2 computations for invalid setup tokens", hashed.Load())
+	}
+	valid, _ := s.CreateSetupToken(testCtx(t), time.Hour)
+	if _, err := s.CompleteSetup(testCtx(t), valid, "admin", password); err != nil || hashed.Load() != 1 {
+		t.Fatalf("valid setup: %v, %d hashes", err, hashed.Load())
+	}
+}
+
+// Found while writing step 3: the failure window (15 min) ends before a lock
+// set late in it (15 min from the lock), and a reset of the counter then
+// reopened the login early.
+func TestLockOutlivesTheFailureWindow(t *testing.T) {
+	s, pool := fixture(t)
+	setUp(t, s)
+	for range DefaultPolicy().MaxFailures + 1 {
+		_, _ = s.Login(testCtx(t), "admin", "wrong password!")
+	}
+	exec(t, pool, `UPDATE mimas.login_throttle SET window_started_at = now() - interval '16 minutes'`)
+	var locked *LockedError
+	if _, err := s.Login(testCtx(t), "admin", password); !errors.As(err, &locked) {
+		t.Fatalf("lock ended with the failure window: %v", err)
+	}
+}

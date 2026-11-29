@@ -1,0 +1,310 @@
+// Package api serves the administrative HTTP API (/api/v1) of the panel:
+// setup of the first administrator, sessions, API tokens and a first read
+// endpoint guarded by a scope (ADR-0017).
+//
+// Credentials travel only in the request body (setup, login) or the
+// Authorization header; neither is ever logged, and error replies never echo
+// input secrets.
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"math"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/1mishots/mimas/panel/internal/auth"
+)
+
+const maxBodyBytes = 16 << 10
+
+type handler struct {
+	svc    *auth.Service
+	pool   *pgxpool.Pool
+	logger *slog.Logger
+}
+
+// New returns the /api/v1 handler.
+func New(svc *auth.Service, pool *pgxpool.Pool, logger *slog.Logger) http.Handler {
+	h := &handler{svc: svc, pool: pool, logger: logger}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/v1/setup", h.setup)
+	mux.HandleFunc("POST /api/v1/sessions", h.login)
+	mux.HandleFunc("DELETE /api/v1/sessions/current", h.authenticated(h.logout))
+	mux.HandleFunc("GET /api/v1/whoami", h.authenticated(h.whoami))
+	mux.HandleFunc("POST /api/v1/api-tokens", h.authenticated(h.createToken))
+	mux.HandleFunc("GET /api/v1/api-tokens", h.authenticated(h.listTokens))
+	mux.HandleFunc("DELETE /api/v1/api-tokens/{id}", h.authenticated(h.revokeToken))
+	mux.HandleFunc("GET /api/v1/users", h.authenticated(h.requireScope(auth.ScopeUsersRead, h.listUsers)))
+	return mux
+}
+
+type principalKey struct{}
+
+func principal(r *http.Request) auth.Principal {
+	return r.Context().Value(principalKey{}).(auth.Principal)
+}
+
+// bearer returns the token of exactly one "Authorization: Bearer" header.
+func bearer(r *http.Request) string {
+	values := r.Header.Values("Authorization")
+	if len(values) != 1 {
+		return ""
+	}
+	scheme, token, found := strings.Cut(values[0], " ")
+	if !found || !strings.EqualFold(scheme, "Bearer") {
+		return ""
+	}
+	return token
+}
+
+func (h *handler) authenticated(next func(http.ResponseWriter, *http.Request)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, err := h.svc.Authenticate(r.Context(), bearer(r))
+		if err != nil {
+			h.fail(w, "authenticate", err)
+			return
+		}
+		next(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, p)))
+	}
+}
+
+func (h *handler) requireScope(scope string, next func(http.ResponseWriter, *http.Request)) func(http.ResponseWriter, *http.Request) {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !principal(r).Allows(scope) {
+			h.fail(w, "scope", auth.ErrForbidden)
+			return
+		}
+		next(w, r)
+	}
+}
+
+// decode reads one bounded JSON object without unknown fields.
+func decode(w http.ResponseWriter, r *http.Request, into any) error {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+	data, err := io.ReadAll(r.Body)
+	if err != nil {
+		return err
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(into); err != nil {
+		return errBadJSON
+	}
+	if decoder.More() {
+		return errBadJSON
+	}
+	var rest any
+	if decoder.Decode(&rest) != io.EOF {
+		return errBadJSON
+	}
+	return nil
+}
+
+var errBadJSON = errors.New("request body must be one JSON object with known fields")
+
+func (h *handler) setup(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		SetupToken string `json:"setup_token"`
+		Username   string `json:"username"`
+		Password   string `json:"password"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		h.fail(w, "setup", err)
+		return
+	}
+	admin, err := h.svc.CompleteSetup(r.Context(), in.SetupToken, in.Username, in.Password)
+	if err != nil {
+		h.fail(w, "setup", err)
+		return
+	}
+	h.logger.Info("first administrator created", "admin_id", admin.ID, "username", admin.Username)
+	reply(w, http.StatusCreated, map[string]string{"id": admin.ID, "username": admin.Username})
+}
+
+func (h *handler) login(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		h.fail(w, "login", err)
+		return
+	}
+	session, err := h.svc.Login(r.Context(), in.Username, in.Password)
+	if err != nil {
+		h.fail(w, "login", err)
+		return
+	}
+	reply(w, http.StatusCreated, map[string]any{"token": session.Token, "expires_at": session.ExpiresAt.UTC()})
+}
+
+func (h *handler) logout(w http.ResponseWriter, r *http.Request) {
+	if err := h.svc.Logout(r.Context(), principal(r)); err != nil {
+		h.fail(w, "logout", err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *handler) whoami(w http.ResponseWriter, r *http.Request) {
+	p := principal(r)
+	out := map[string]any{"kind": "session", "admin_id": p.AdminID, "username": p.Username, "scopes": auth.Scopes()}
+	if p.Kind == auth.KindAPI {
+		out["kind"], out["token_id"], out["token_name"], out["scopes"] = "api_token", p.CredentialID, p.Name, p.Scopes
+	}
+	reply(w, http.StatusOK, out)
+}
+
+func (h *handler) createToken(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name      string   `json:"name"`
+		Scopes    []string `json:"scopes"`
+		ExpiresIn string   `json:"expires_in"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		h.fail(w, "create token", err)
+		return
+	}
+	ttl, err := time.ParseDuration(in.ExpiresIn)
+	if err != nil {
+		h.fail(w, "create token", fmt.Errorf("%w: expires_in must be a duration such as 720h", auth.ErrInvalidRequest))
+		return
+	}
+	created, err := h.svc.CreateAPIToken(r.Context(), principal(r), in.Name, in.Scopes, ttl)
+	if err != nil {
+		h.fail(w, "create token", err)
+		return
+	}
+	h.logger.Info("API token created", "token_id", created.ID, "scopes", strings.Join(created.Scopes, ","), "by", principal(r).Username)
+	reply(w, http.StatusCreated, map[string]any{"id": created.ID, "token": created.Token, "name": created.Name,
+		"scopes": created.Scopes, "expires_at": created.ExpiresAt.UTC()})
+}
+
+func (h *handler) listTokens(w http.ResponseWriter, r *http.Request) {
+	tokens, err := h.svc.ListAPITokens(r.Context(), principal(r))
+	if err != nil {
+		h.fail(w, "list tokens", err)
+		return
+	}
+	out := make([]map[string]any, 0, len(tokens))
+	for _, t := range tokens {
+		out = append(out, map[string]any{"id": t.ID, "name": t.Name, "scopes": t.Scopes, "created_at": t.CreatedAt.UTC(),
+			"expires_at": t.ExpiresAt.UTC(), "revoked_at": t.RevokedAt, "last_used_at": t.LastUsedAt})
+	}
+	reply(w, http.StatusOK, map[string]any{"api_tokens": out})
+}
+
+func (h *handler) revokeToken(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := h.svc.RevokeAPIToken(r.Context(), principal(r), id); err != nil {
+		h.fail(w, "revoke token", err)
+		return
+	}
+	h.logger.Info("API token revoked", "token_id", id, "by", principal(r).Username)
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *handler) listUsers(w http.ResponseWriter, r *http.Request) {
+	rows, err := h.pool.Query(r.Context(), `SELECT id, handle, display_name FROM mimas.users ORDER BY handle LIMIT 1000`)
+	if err != nil {
+		h.fail(w, "list users", err)
+		return
+	}
+	users, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (map[string]any, error) {
+		var id, handle string
+		var display *string
+		err := row.Scan(&id, &handle, &display)
+		return map[string]any{"id": id, "handle": handle, "display_name": display}, err
+	})
+	if err != nil {
+		h.fail(w, "list users", err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"users": users})
+}
+
+// fail maps an error to a status. Messages are fixed texts from the auth
+// package; internal errors are logged by SQLSTATE only, without details.
+func (h *handler) fail(w http.ResponseWriter, operation string, err error) {
+	var locked *auth.LockedError
+	var tooLarge *http.MaxBytesError
+	status, code := http.StatusInternalServerError, "internal_error"
+	message := "internal error"
+	switch {
+	case errors.As(err, &tooLarge):
+		status, code, message = http.StatusRequestEntityTooLarge, "too_large", "request body is too large"
+	case errors.Is(err, errBadJSON):
+		status, code, message = http.StatusBadRequest, "bad_request", err.Error()
+	case errors.Is(err, auth.ErrInvalidRequest), errors.Is(err, auth.ErrWeakPassword), errors.Is(err, auth.ErrInvalidUsername):
+		status, code, message = http.StatusBadRequest, "bad_request", err.Error()
+	case errors.Is(err, auth.ErrUnauthenticated):
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		status, code, message = http.StatusUnauthorized, "unauthenticated", err.Error()
+	case errors.Is(err, auth.ErrInvalidCredentials), errors.Is(err, auth.ErrInvalidSetupToken):
+		status, code, message = http.StatusUnauthorized, "invalid_credentials", err.Error()
+	case errors.As(err, &locked):
+		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(locked.RetryAfter.Seconds()))))
+		status, code, message = http.StatusTooManyRequests, "locked", "too many failed logins; try again later"
+	case errors.Is(err, auth.ErrBusy):
+		w.Header().Set("Retry-After", "1")
+		status, code, message = http.StatusServiceUnavailable, "busy", err.Error()
+	case errors.Is(err, auth.ErrForbidden):
+		status, code, message = http.StatusForbidden, "forbidden", err.Error()
+	case errors.Is(err, auth.ErrNotFound):
+		status, code, message = http.StatusNotFound, "not_found", err.Error()
+	case errors.Is(err, auth.ErrAlreadySetUp):
+		status, code, message = http.StatusConflict, "already_set_up", err.Error()
+	default:
+		var pg *pgconn.PgError
+		sqlstate := ""
+		if errors.As(err, &pg) {
+			sqlstate = pg.Code
+		}
+		h.logger.Error("request failed", "operation", operation, "sqlstate", sqlstate)
+	}
+	reply(w, status, map[string]string{"error": code, "message": message})
+}
+
+func reply(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (s *statusRecorder) WriteHeader(code int) {
+	s.status = code
+	s.ResponseWriter.WriteHeader(code)
+}
+
+// AccessLog records method, path, status and duration only: never headers,
+// the query string or the body, which may carry credentials.
+func AccessLog(logger *slog.Logger, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(rec, r)
+		logger.Info("http request", "method", r.Method, "path", r.URL.Path, "status", rec.status,
+			"duration_ms", time.Since(start).Milliseconds())
+	})
+}

@@ -13,7 +13,7 @@ Mimas — self-hosted система управления сетевыми но�
 
 ## Состояние (обновлено 2026-11-29)
 
-**Фаза: Foundation A1** (с 2026-11-29). **A0 завершена** по согласованным условиям; решения владельца — `docs/a0-owner-decisions.md`; план — `docs/plan/a1-first-slice.md` (шаги 1–10 и подготовка выпуска R1–R15). Ниже — история A0.
+**Фаза: Foundation A1** (с 2026-11-29). **A0 завершена** по согласованным условиям; решения владельца — `docs/a0-owner-decisions.md`; план — `docs/plan/a1-first-slice.md` (шаги 1–10 и подготовка выпуска R1–R15). Сделаны шаги 1–3: каркас, схема и миграции (PR #21), вход администратора/сессии/API-токены (ADR-0017 proposed, `panel/AUTH-REPORT.md`, 62 мутации панели). Следующий — шаг 4 (Entitlement API). Ниже — история A0.
 
 **Итог A0 (2026-11-29):** технически готов к выходу — `docs/a0-exit-review.md`. Пакет ADR-0011…0015 (proposed) оформлен по данным A0. Выход ждёт решений владельца: `docs/a0-owner-decisions.md` (time-box, пакет ADR, ADR-0005, офлайн-ключ, ADR-0006 → rejected, входные данные TTL, лицензия, хранилище агента). План первого среза и подготовки выпуска (R1–R14, включая медленный Vision и выбор TTL после M1–M7): `docs/plan/a1-first-slice.md`.
 
@@ -94,7 +94,7 @@ docs/adr/        решения
 docs/runbooks/   инструкции (vps-testing-guide.md — для владельца, пошагово)
 spikes/a0-0X-*/  эксперименты A0; у каждого REPORT.md; рабочий код их не импортирует
 installer/       установщик ноды (bash) + cmd/mimas-release (подпись выпусков)
-panel/           Mimas Panel (A1): cmd/mimas-panel, internal/{config,db,httpapi,server}; panel/README.md
+panel/           Mimas Panel (A1): cmd/mimas-panel, internal/{config,db,httpapi,server,schema,auth,api}, migrations; panel/README.md
 .github/         CI
 ```
 
@@ -109,6 +109,7 @@ go test -race -count=1 ./...    # все тесты (симуляция A0-06 п
 MIMAS_TEST_DATABASE_URL=postgres://… MIMAS_TEST_DATABASE_REQUIRED=1 go test -race ./panel/...  # с PostgreSQL 18
 python3 panel/mutation_check.py # мутации защит панели (с БД — и схемы/развёртывания)
 mimas-panel migrate -config …   # миграции вручную; serve отказывает при несовпадении версии схемы
+mimas-panel setup-token -config … -out <новый файл>  # токен установки первого администратора (не печатается)
 go test -run '^$' -fuzz FuzzOverrides -fuzztime 30s ./spikes/a0-05-compiler/
 python3 -m unittest discover -v -s spikes/a0-01-engine -p 'test_*.py'
 bash -n <script.sh>             # синтаксис shell; в CI ещё shellcheck -S error

@@ -17,3 +17,13 @@ func downToZeroForTests(ctx context.Context, url string) error {
 		return nil
 	})
 }
+
+// upToForTests applies migrations up to version, to test an upgrade path.
+func upToForTests(ctx context.Context, url string, version int64) error {
+	return withProvider(ctx, url, func(p *goose.Provider) error {
+		if _, err := p.UpTo(ctx, version); err != nil {
+			return fmt.Errorf("up to %d: %w", version, err)
+		}
+		return nil
+	})
+}

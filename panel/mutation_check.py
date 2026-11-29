@@ -15,10 +15,11 @@ ROOT = Path(__file__).resolve().parents[1]
 GO = os.environ.get("GO_BIN", "go")
 CFG, HTTP, DB, SRV = ("panel/internal/config", "panel/internal/httpapi", "panel/internal/db", "panel/internal/server")
 SCHEMA, E2E = "panel/internal/schema", "panel/e2e"
+AUTH, API = "panel/internal/auth", "panel/internal/api"
 MIGRATION = "../../migrations/00001_identity.sql"  # relative to the schema package
 MAIN = "../cmd/mimas-panel/main.go"  # relative to the e2e package
 # These packages need PostgreSQL; without MIMAS_TEST_DATABASE_URL their cases are skipped, not caught.
-NEEDS_DATABASE = {SCHEMA, E2E}
+NEEDS_DATABASE = {SCHEMA, E2E, AUTH, API}
 CASES = [
     ("TTL is required without a default", CFG, "config.go", 'if s.AuthorizationLeaseTTL == "" {', "if false {",
      "TestAuthorizationLeaseTTLIsRequiredAndBounded"),
@@ -89,12 +90,78 @@ CASES = [
      'if errors.As(err, &pgErr) && pgErr.Code == "42P01" && false {', "TestCheckVersionRefusesAnUnmigratedOrOlderSchema"),
     ("serve refuses a mismatched schema", E2E, MAIN, "if err := schema.CheckVersion(checkCtx, pool); err != nil {",
      "if err := schema.CheckVersion(checkCtx, pool); err != nil && false {", "TestDeployOnEmptyDatabaseAndKeepDataAcrossRestarts"),
+    # Step 3: administrator authentication (ADR-0017).
+    ("only one first administrator", AUTH, "service.go",
+     "_, err = tx.Exec(ctx, `INSERT INTO mimas.panel_setup (admin_id, setup_token_id) VALUES ($1, $2)`, admin.ID, tokenID)",
+     "_, err = tokenID, error(nil)", "TestParallelSetupWithManyTokensCreatesOneAdministrator"),
+    ("wrong setup token costs no hash", AUTH, "service.go", "if !usable {", "if false {", "TestWrongSetupTokenCostsNoPasswordHash"),
+    ("password stored only as a hash", AUTH, "service.go", "username, hash).Scan(&admin.ID)",
+     'username, "pbkdf2-sha256$"+password+hash[:0]).Scan(&admin.ID)', "TestDatabaseHoldsNoPlaintextSecrets"),
+    ("login locks after the limit", AUTH, "service.go", "if attempts > s.policy.MaxFailures {", "if false {",
+     "TestLoginIsLockedAfterRepeatedFailuresEvenWithTheRightPassword|TestParallelGuessesAreCappedBeforeAnyPasswordIsHashed"),
+    ("lock outlives the failure window", AUTH, "service.go",
+     "t.locked_until <= now() OR (t.locked_until IS NULL AND t.window_started_at <= now() - $2::interval) THEN 1 ELSE",
+     "t.locked_until <= now() OR t.window_started_at <= now() - $2::interval THEN 1 ELSE", "TestLockOutlivesTheFailureWindow"),
+    ("old failures are forgotten", AUTH, "service.go",
+     "THEN 1 ELSE t.failures + 1 END", "THEN t.failures + 1 ELSE t.failures + 1 END", "TestFailuresOutsideTheWindowAreForgotten"),
+    ("unknown username is hashed too", AUTH, "service.go", "\t\tstored = s.dummy", "\t\treturn Session{}, ErrInvalidCredentials",
+     "TestUnknownUsernamesAreThrottledLikeKnownOnes"),
+    ("dummy password never logs in", AUTH, "service.go", "if !known || verr != nil || !ok {", "if verr != nil || !ok || known && false {",
+     "TestTheDummyPasswordNeverLogsIn"),
+    ("concurrent hashes bounded", AUTH, "service.go", "hashes: make(chan struct{}, policy.MaxConcurrentHashes)",
+     "hashes: make(chan struct{}, 1000)", "TestPasswordHashingConcurrencyIsBounded"),
+    ("logged-out session refused", AUTH, "service.go", "AND s.revoked_at IS NULL AND s.expires_at", "AND s.expires_at",
+     "TestLogoutRevokesOnlyThatSession"),
+    ("expired session refused", AUTH, "service.go", "s.expires_at > now() AND s.last_seen_at", "s.last_seen_at",
+     "TestSessionExpiresAbsolutelyAndAfterIdleTime"),
+    ("idle session refused", AUTH, "service.go", "AND s.last_seen_at > now() - $2::interval",
+     "AND (s.last_seen_at > now() - $2::interval OR true)", "TestSessionExpiresAbsolutelyAndAfterIdleTime"),
+    ("revoked API token refused", AUTH, "service.go", "AND t.revoked_at IS NULL AND t.expires_at > now()",
+     "AND t.expires_at > now()", "TestAPITokenScopesExpiryAndRevocation"),
+    ("expired API token refused", AUTH, "service.go", "AND t.revoked_at IS NULL AND t.expires_at > now()",
+     "AND t.revoked_at IS NULL", "TestAPITokenScopesExpiryAndRevocation"),
+    ("API token scopes enforced", AUTH, "service.go", "return p.Kind == KindAPI && slices.Contains(p.Scopes, scope)",
+     "return p.Kind == KindAPI", "TestAPITokenScopesExpiryAndRevocation"),
+    ("API token cannot mint tokens", AUTH, "service.go", "if p.Kind != KindSession {\n\t\treturn APIToken{}, ErrForbidden",
+     "if false {\n\t\treturn APIToken{}, ErrForbidden", "TestOnlyAnAdministratorSessionManagesAPITokens"),
+    ("API token cannot revoke tokens", AUTH, "service.go", "if p.Kind != KindSession {\n\t\treturn ErrForbidden\n\t}\n\tif !uuidPattern",
+     "if false {\n\t\treturn ErrForbidden\n\t}\n\tif !uuidPattern", "TestOnlyAnAdministratorSessionManagesAPITokens"),
+    ("OWASP iteration count", AUTH, "password.go", "DefaultIterations = 600_000", "DefaultIterations = 100_000",
+     "TestProductionIterationsFollowOWASP"),
+    ("minimum password length", AUTH, "password.go", "utf8.RuneCountInString(password) < minPasswordRunes",
+     "utf8.RuneCountInString(password) < 1", "TestPasswordLengthPolicy"),
+    ("random salt", AUTH, "password.go", "if _, err := rand.Read(salt); err != nil {", "if _, err := rand.Read(salt[:0]); err != nil {",
+     "TestPasswordHashIsSaltedAndRecordsItsParameters"),
+    ("password comparison", AUTH, "password.go", "return subtle.ConstantTimeCompare(got, want) == 1, nil", "return subtle.ConstantTimeCompare(got, got) == 1, nil",
+     "TestPasswordHashVerifiesOnlyTheSamePassword"),
+    ("one Authorization header", API, "api.go", "if len(values) != 1 {", "if len(values) == 0 {",
+     "TestEveryInvalidCredentialGetsTheSame401"),
+    ("WWW-Authenticate on 401", API, "api.go", '\t\tw.Header().Set("WWW-Authenticate", "Bearer")\n', "",
+     "TestEveryInvalidCredentialGetsTheSame401"),
+    ("endpoint scope check", API, "api.go", "if !principal(r).Allows(scope) {", "if false {", "TestScopesAreEnforcedPerEndpoint"),
+    ("access log without the query", API, "api.go", '"path", r.URL.Path,', '"path", r.URL.String(),',
+     "TestAccessLogNeverRecordsHeadersQueryOrBody"),
+    ("request body bounded", API, "api.go", "r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)", "_ = maxBodyBytes",
+     "TestRequestBodiesAreStrictAndBounded"),
+    ("unknown JSON fields refused", API, "api.go", "decoder.DisallowUnknownFields()", "_ = decoder",
+     "TestRequestBodiesAreStrictAndBounded"),
+    ("token replies not cached", API, "api.go",
+     'w.Header().Set("Content-Type", "application/json")\n\tw.Header().Set("Cache-Control", "no-store")',
+     'w.Header().Set("Content-Type", "application/json")', "TestAdministratorScenarioThroughTheAPI"),
+    ("setup token file new and private", E2E, MAIN, "os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600", "os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644",
+     "TestAdministratorScenarioWithTheRealBinary"),
+    ("setup token never printed", E2E, MAIN, 'works once\\n", out, ttl)', 'works once\\n", out+" "+token, ttl)',
+     "TestAdministratorScenarioWithTheRealBinary"),
 ]
 
 
 def run(directory, package, pattern):
+    # Every mutant adds build-cache entries; a full run once filled the 6.8 GB
+    # test VPS and PostgreSQL stopped ("No space left on device"). The run
+    # uses its own GOCACHE, removed at the end; -trimpath lets the copies share it.
+    env = dict(os.environ, GOCACHE=CACHE, GOFLAGS=(os.environ.get("GOFLAGS", "") + " -trimpath").strip())
     return subprocess.run([GO, "test", "./" + package, "-run", "^(" + pattern + ")$", "-count=1"],
-                          cwd=directory, text=True, capture_output=True, timeout=300)
+                          cwd=directory, env=env, text=True, capture_output=True, timeout=300)
 
 
 def main():
@@ -129,5 +196,10 @@ def main():
         raise SystemExit("database mutations were skipped although a database is required")
 
 
+CACHE = tempfile.mkdtemp(prefix="mimas-mutation-gocache-")
+
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    finally:
+        shutil.rmtree(CACHE, ignore_errors=True)

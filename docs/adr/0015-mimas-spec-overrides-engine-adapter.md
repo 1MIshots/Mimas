@@ -1,6 +1,6 @@
 # ADR-0015: Mimas Spec, overrides и интерфейс Engine Adapter
 
-- **Статус:** proposed (пакет §17.1, ждёт решения владельца)
+- **Статус:** accepted — владелец 2026-11-29 (решение 2-А)
 - **Дата:** 2026-11-29
 - **Требования:** MIM-CFG-001…005, MIM-NODE-004, §4, §4.1, §4.2 ТЗ
 - **Эксперимент:** A0-05 [REPORT.md](../../spikes/a0-05-compiler/REPORT.md) (accepted модель),

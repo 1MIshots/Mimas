@@ -2,6 +2,17 @@
 
 ## Текущий срез
 
+- **Claude 29.11, ветка `spike/a0-01-readv-cost` (от 5fffe81):** измерена цена
+  counted readv — READV-COST-REPORT.md, results-readv-cost-vps.json, код 55f6657.
+  VPS 60/60 по 1 ГиБ: download CPU сервера ≈2,1× splice (+0,6 с/ГиБ), скорость
+  −10…−14%; upload патч не меняет. Двухрежимный Vision (медленный ≈11–16 с/ГиБ)
+  найден во всех вариантах, включая stock; механизм не установлен. Stock binary
+  bd8c… взят из artifact CI run 46233977463 с проверкой SHA-256. На VPS очищен
+  только кэш сборки Go (`go clean -cache`); каталог стенда
+  `~/mimas-claude-readv-cost`, private config/keys в нём не сохраняются.
+  **ADR-0009 accepted 2026-11-29:** counted readv — базовый путь MVP,
+  частичный splice отложен; до production — многопоточная нагрузка, WAN/Happ,
+  медленный режим Vision. Следующая задача — журнал учёта до ACK.
 - **Текущий backend c0efaf6**, binary **53f9cdd8…5fc8ec**: 95/95 VPS
   (20 HTTPS/TLS 1.3 counters, 20 HTTP counters, 55 отзывов) и 11/11 CI.
   Полный CI c0efaf6 — 5/5, run 46232537293; окончательный SHA/checks в PR #13.
@@ -10,7 +21,8 @@
   splice активный поток передавал данные с неподвижным counter. Сохранён
   отрицательный результат 6bcd995/677f…; он не является успешной квотой.
   С персональными stats теперь counted readv, без них прямой TCP.ReadFrom
-  путь сохранён. Цена counted readv под нагрузкой пока не измерена.
+  путь сохранён. Цена counted readv для одного потока измерена (см. выше);
+  многопоточная нагрузка не измерена.
   23 новых Go tests/22 мутации, полные vet/-race семи подсистем; 29 Python
   tests/7 counter + 7 overlay мутаций. Локальные/CI binaries совпали.
   ACCOUNTING-REPORT.md и results-accounting-live-*.json содержат все SHA,
@@ -212,7 +224,8 @@ Python использует только стандартную библиоте
 1. **ADR-0008 принят владельцем 2026-11-28.** Непрерывный counter/последние
    bytes/reset/re-add доказаны компонентно на c0efaf6: ACCOUNTING-REPORT.md.
    Дальше A0-01/06 — локальные сроки/квота, аварии вокруг финальной сверки,
-   цена counted readv. Cumulative/last-seen/epoch сохраняются надёжно до ACK;
+   режимы Vision при upload. Цена counted readv одного потока измерена
+   (READV-COST-REPORT.md). Cumulative/last-seen/epoch сохраняются надёжно до ACK;
    read/reset не заменяет ledger, re-add по email не создаёт новую эпоху.
    Общий рестарт ADR-0006 не принят. Agent начинается после
    сверки остальных выходных критериев A0. Для A1 остаются

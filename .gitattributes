@@ -5,3 +5,4 @@ spikes/a0-02-channel/testdata/legacyv1/*.go text eol=lf
 # Unified diff context intentionally contains a space before Go tabs and blank lines.
 spikes/a0-01-engine/xray-selective/xray.patch whitespace=-blank-at-eol,-space-before-tab
 spikes/a0-01-engine/results-accounting-*.json text eol=lf
+spikes/a0-01-engine/results-readv-cost-*.json text eol=lf

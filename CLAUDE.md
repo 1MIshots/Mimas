@@ -23,13 +23,21 @@ Vision splice counter. При user stats применяется counted readv; �
 23 новых Go tests, полные vet/-race семи подсистем, 22 Go мутации; 29 Python
 tests и 7 counter-мутаций. CI c0efaf6 — все 5 jobs (run 46232537293).
 Сохранять отрицательный TLS результат 6bcd995/677f…; его 0/2 Vision выявили
-непригодность прежнего splice для непрерывного учёта. Полная нагрузка/readv CPU,
+непригодность прежнего splice для непрерывного учёта. Полная нагрузка,
 Happ с патчем, durable ledger, квота/TTL и длинные upload/UDP counters впереди.
+**Цена counted readv (55f6657, READV-COST-REPORT.md):** VPS 60/60, 1 ГиБ,
+один поток, loopback. Download: CPU сервера 1145 против 555/545 мс/ГиБ
+(≈2,1×, +0,6 с/ГиБ), скорость −10…−14%. Upload патч не меняет (upstream uplink
+splice выключен). Найден двухрежимный Vision во всех вариантах (медленный
+≈11–16 с/ГиБ, ≈50 МиБ/с; upload 13/30): механизм не установлен.
+**ADR-0009 accepted владельцем 2026-11-29:** counted readv — базовый путь MVP,
+частичный splice отложен; до production — многопоточная нагрузка, WAN/Happ,
+медленный режим Vision. Следующее: журнал учёта до ACK (A0-01/06).
 Текущий SHA/итог финального CI сверять в PR #13; принятые ADR-0007/0008 неизменяемы.
 
 | Спайк | Каталог | Состояние |
 |---|---|---|
-| A0-01 Xray | `spikes/a0-01-engine` | ADR-0008 accepted. c0efaf6, LF binary 53f9cdd8…: 95/95 VPS (20 TLS counters/20 HTTP counters/55 отзыв), 11/11 CI; 23 Go tests/22 мутации, 29 Python tests/7 counter + 7 overlay мутаций. Scope учитывает task workers; user stats используют counted readv. Отрицательный TLS опыт сохранён. ACCOUNTING-REPORT.md. Производительность readv, реальные Agent/ledger/TTL/квота не проверены; архив f4dc6d6 — INTERNAL-REPORT.md |
+| A0-01 Xray | `spikes/a0-01-engine` | ADR-0008 accepted. c0efaf6, LF binary 53f9cdd8…: 95/95 VPS (20 TLS counters/20 HTTP counters/55 отзыв), 11/11 CI; 23 Go tests/22 мутации, 29 Python tests/7 counter + 7 overlay мутаций. Scope учитывает task workers; user stats используют counted readv. Отрицательный TLS опыт сохранён. ACCOUNTING-REPORT.md. Цена counted readv: download ≈2,1× CPU сервера, upload без изменений (READV-COST-REPORT.md, 60/60 VPS); многопоточная нагрузка, режимы Vision, реальные Agent/ledger/TTL/квота не проверены; архив f4dc6d6 — INTERNAL-REPORT.md |
 | A0-02 канал Panel↔Node | `spikes/a0-02-channel` | ADR-0007 accepted. Byte/batch limits, admission TCP/HTTP, deadlines, rate и queued byte budgets: Go 1.24.13 -race, Nginx, 56 мутаций канала + 8 proxy прошли; CI f4dc6d6 5/5. Код 02f834b Windows50→VPS: 3000/3000 без дублей, 50 потерянных ACK, восстановление 30-секундного blackhole за 2929.939 мс. RESOURCE-REPORT.md; бюджеты не являются cap RSS или полным anti-DoS. Старые час/WAN сохранены с исходными SHA; настоящий NAT и полный MIM-PERF-001 впереди |
 | A0-03 клиент Happ | `spikes/a0-03-client` | **go**: Happ 4.11.2 Android 16 — импорт, подключение, заголовки статуса, метаданные (`x-hwid`, ОС, модель, локаль; в User-Agent есть идентификатор); iOS/INCY/ClickHide не проверены |
 | A0-04 установщик | `installer/`, `spikes/a0-04-installer` | **критерий go выполнен** (части 1, 1b, 2, 2b; 2b на реальном VPS с перезагрузкой 25 из 25); ADR-0005 proposed; `net remove` готов во временном корне (шаг 9 на VPS не прогонялся); изоляция unit 1.6 OK (проверено на VPS); до MVP: ротация ключа выпусков |

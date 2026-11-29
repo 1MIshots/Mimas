@@ -135,3 +135,4 @@ jobs:
           python3 -m unittest discover -v -s spikes/a0-01-engine -p 'test_*.py'
           python3 spikes/a0-01-engine/selective_mutation_check.py
           python3 spikes/a0-01-engine/counter_mutation_check.py
+          python3 spikes/a0-01-engine/readv_cost_mutation_check.py

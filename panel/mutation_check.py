@@ -50,6 +50,8 @@ CASES = [
     ("only GET and HEAD", HTTP, "health.go", "if r.Method == http.MethodGet || r.Method == http.MethodHead {",
      "if true {", "TestOnlyGetAndHeadAndKnownPaths"),
     ("server header timeout", SRV, "server.go", "ReadHeaderTimeout: 5 * time.Second,", "", "TestServerTimeoutsAreSet"),
+    ("shutdown not held by a connection without a request", SRV, "server.go", "\t\t\t\t_ = c.Close()", "\t\t\t\t_ = c",
+     "TestRunIsNotHeldByAConnectionWithoutARequest"),
     ("shutdown timeout reported", SRV, "server.go", "if err := srv.Shutdown(shutdownCtx); err != nil {",
      "if err := srv.Shutdown(shutdownCtx); err != nil && false {", "TestRunReportsShutdownTimeout"),
     ("database errors hide connection details", DB, "db.go",

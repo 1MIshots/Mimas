@@ -1,0 +1,1340 @@
+{
+  "source_commit": "55f6657cce06f95f7da8c5706fe3a7e64af22b45",
+  "upstream_commit": "a4a3dff5b20c2faae567b742c172c7b95e75c083",
+  "patched_sha256": "53f9cdd8835c8f36cdfad7223b3ba8128f72f4f41ea1856aefbd8a2d1d5fc8ec",
+  "stock_sha256": "bd8cc428d3374df8725832f0a1a91cbbbe723d68d221ac3457f8cdb4c9df4dec",
+  "client_sha256": "bd8cc428d3374df8725832f0a1a91cbbbe723d68d221ac3457f8cdb4c9df4dec",
+  "loopback_only": true,
+  "origin_tls13": true,
+  "flows_per_transfer": 1,
+  "bytes_per_transfer": 1073741824,
+  "repeat": 10,
+  "variants": {
+    "patched-stats": {
+      "server": "selective",
+      "user_stats": true,
+      "expected_path": "counted"
+    },
+    "patched-nostats": {
+      "server": "selective",
+      "user_stats": false,
+      "expected_path": "splice"
+    },
+    "stock-stats": {
+      "server": "stock",
+      "user_stats": true,
+      "expected_path": "splice"
+    }
+  },
+  "host": {
+    "cpus": 2,
+    "kernel": "6.8.0-31-generic",
+    "cpu_model": "Intel(R) Xeon(R) E-2136 CPU @ 3.30GHz",
+    "clk_tck": 100
+  },
+  "trials": [
+    {
+      "direction": "download",
+      "bytes": 1073741824,
+      "wall_seconds": 3.223,
+      "server_cpu_ticks": 105,
+      "counted_markers": 4,
+      "splice_markers": 0,
+      "user_counter_delta": 1075189616,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 317.764,
+        "server_cpu_ms_per_gib": 1050.0,
+        "client_cpu_ms_per_gib_context": 510.0
+      },
+      "same_server_pid": true,
+      "repetition": 0,
+      "variant": "patched-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "upload",
+      "bytes": 1073741824,
+      "wall_seconds": 6.106,
+      "server_cpu_ticks": 161,
+      "counted_markers": 3,
+      "splice_markers": 0,
+      "user_counter_delta": 1075184583,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 167.695,
+        "server_cpu_ms_per_gib": 1610.0,
+        "client_cpu_ms_per_gib_context": 2050.0
+      },
+      "same_server_pid": true,
+      "repetition": 0,
+      "variant": "patched-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "download",
+      "bytes": 1073741824,
+      "wall_seconds": 2.971,
+      "server_cpu_ticks": 77,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": null,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 344.629,
+        "server_cpu_ms_per_gib": 770.0,
+        "client_cpu_ms_per_gib_context": 270.0
+      },
+      "same_server_pid": true,
+      "repetition": 0,
+      "variant": "patched-nostats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "upload",
+      "bytes": 1073741824,
+      "wall_seconds": 6.148,
+      "server_cpu_ticks": 138,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": null,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 166.568,
+        "server_cpu_ms_per_gib": 1380.0,
+        "client_cpu_ms_per_gib_context": 1770.0
+      },
+      "same_server_pid": true,
+      "repetition": 0,
+      "variant": "patched-nostats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "download",
+      "bytes": 1073741824,
+      "wall_seconds": 2.894,
+      "server_cpu_ticks": 67,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": 1075189616,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 353.834,
+        "server_cpu_ms_per_gib": 670.0,
+        "client_cpu_ms_per_gib_context": 300.0
+      },
+      "same_server_pid": true,
+      "repetition": 0,
+      "variant": "stock-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "upload",
+      "bytes": 1073741824,
+      "wall_seconds": 20.809,
+      "server_cpu_ticks": 1376,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": 1075184583,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 49.208,
+        "server_cpu_ms_per_gib": 13760.0,
+        "client_cpu_ms_per_gib_context": 14030.0
+      },
+      "same_server_pid": true,
+      "repetition": 0,
+      "variant": "stock-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "download",
+      "bytes": 1073741824,
+      "wall_seconds": 2.583,
+      "server_cpu_ticks": 45,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": null,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 396.469,
+        "server_cpu_ms_per_gib": 450.0,
+        "client_cpu_ms_per_gib_context": 320.0
+      },
+      "same_server_pid": true,
+      "repetition": 1,
+      "variant": "patched-nostats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "upload",
+      "bytes": 1073741824,
+      "wall_seconds": 20.842,
+      "server_cpu_ticks": 1329,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": null,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 49.133,
+        "server_cpu_ms_per_gib": 13290.0,
+        "client_cpu_ms_per_gib_context": 13800.0
+      },
+      "same_server_pid": true,
+      "repetition": 1,
+      "variant": "patched-nostats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "download",
+      "bytes": 1073741824,
+      "wall_seconds": 3.233,
+      "server_cpu_ticks": 71,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": 1075189616,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 316.696,
+        "server_cpu_ms_per_gib": 710.0,
+        "client_cpu_ms_per_gib_context": 470.0
+      },
+      "same_server_pid": true,
+      "repetition": 1,
+      "variant": "stock-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "upload",
+      "bytes": 1073741824,
+      "wall_seconds": 21.383,
+      "server_cpu_ticks": 1249,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": 1075184583,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 47.888,
+        "server_cpu_ms_per_gib": 12490.0,
+        "client_cpu_ms_per_gib_context": 13680.0
+      },
+      "same_server_pid": true,
+      "repetition": 1,
+      "variant": "stock-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "download",
+      "bytes": 1073741824,
+      "wall_seconds": 3.287,
+      "server_cpu_ticks": 113,
+      "counted_markers": 4,
+      "splice_markers": 0,
+      "user_counter_delta": 1075189616,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 311.492,
+        "server_cpu_ms_per_gib": 1130.0,
+        "client_cpu_ms_per_gib_context": 420.0
+      },
+      "same_server_pid": true,
+      "repetition": 1,
+      "variant": "patched-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "upload",
+      "bytes": 1073741824,
+      "wall_seconds": 5.697,
+      "server_cpu_ticks": 116,
+      "counted_markers": 2,
+      "splice_markers": 0,
+      "user_counter_delta": 1075184340,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 179.744,
+        "server_cpu_ms_per_gib": 1160.0,
+        "client_cpu_ms_per_gib_context": 1570.0
+      },
+      "same_server_pid": true,
+      "repetition": 1,
+      "variant": "patched-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "download",
+      "bytes": 1073741824,
+      "wall_seconds": 3.299,
+      "server_cpu_ticks": 76,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": 1075189616,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 310.362,
+        "server_cpu_ms_per_gib": 760.0,
+        "client_cpu_ms_per_gib_context": 560.0
+      },
+      "same_server_pid": true,
+      "repetition": 2,
+      "variant": "stock-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "upload",
+      "bytes": 1073741824,
+      "wall_seconds": 17.613,
+      "server_cpu_ticks": 1045,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": 1075184340,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 58.14,
+        "server_cpu_ms_per_gib": 10450.0,
+        "client_cpu_ms_per_gib_context": 11660.0
+      },
+      "same_server_pid": true,
+      "repetition": 2,
+      "variant": "stock-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "download",
+      "bytes": 1073741824,
+      "wall_seconds": 3.071,
+      "server_cpu_ticks": 112,
+      "counted_markers": 4,
+      "splice_markers": 0,
+      "user_counter_delta": 1075189616,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 333.418,
+        "server_cpu_ms_per_gib": 1120.0,
+        "client_cpu_ms_per_gib_context": 510.0
+      },
+      "same_server_pid": true,
+      "repetition": 2,
+      "variant": "patched-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "upload",
+      "bytes": 1073741824,
+      "wall_seconds": 5.599,
+      "server_cpu_ticks": 118,
+      "counted_markers": 2,
+      "splice_markers": 0,
+      "user_counter_delta": 1075184340,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 182.878,
+        "server_cpu_ms_per_gib": 1180.0,
+        "client_cpu_ms_per_gib_context": 1570.0
+      },
+      "same_server_pid": true,
+      "repetition": 2,
+      "variant": "patched-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "download",
+      "bytes": 1073741824,
+      "wall_seconds": 2.965,
+      "server_cpu_ticks": 62,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": null,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 345.363,
+        "server_cpu_ms_per_gib": 620.0,
+        "client_cpu_ms_per_gib_context": 470.0
+      },
+      "same_server_pid": true,
+      "repetition": 2,
+      "variant": "patched-nostats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "upload",
+      "bytes": 1073741824,
+      "wall_seconds": 5.537,
+      "server_cpu_ticks": 141,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": null,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 184.945,
+        "server_cpu_ms_per_gib": 1410.0,
+        "client_cpu_ms_per_gib_context": 1570.0
+      },
+      "same_server_pid": true,
+      "repetition": 2,
+      "variant": "patched-nostats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "download",
+      "bytes": 1073741824,
+      "wall_seconds": 3.33,
+      "server_cpu_ticks": 135,
+      "counted_markers": 4,
+      "splice_markers": 0,
+      "user_counter_delta": 1075189616,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 307.543,
+        "server_cpu_ms_per_gib": 1350.0,
+        "client_cpu_ms_per_gib_context": 450.0
+      },
+      "same_server_pid": true,
+      "repetition": 3,
+      "variant": "patched-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "upload",
+      "bytes": 1073741824,
+      "wall_seconds": 17.282,
+      "server_cpu_ticks": 1025,
+      "counted_markers": 3,
+      "splice_markers": 0,
+      "user_counter_delta": 1075184583,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 59.253,
+        "server_cpu_ms_per_gib": 10250.0,
+        "client_cpu_ms_per_gib_context": 11720.0
+      },
+      "same_server_pid": true,
+      "repetition": 3,
+      "variant": "patched-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "download",
+      "bytes": 1073741824,
+      "wall_seconds": 2.824,
+      "server_cpu_ticks": 46,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": null,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 362.586,
+        "server_cpu_ms_per_gib": 460.0,
+        "client_cpu_ms_per_gib_context": 500.0
+      },
+      "same_server_pid": true,
+      "repetition": 3,
+      "variant": "patched-nostats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "upload",
+      "bytes": 1073741824,
+      "wall_seconds": 5.056,
+      "server_cpu_ticks": 110,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": null,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 202.531,
+        "server_cpu_ms_per_gib": 1100.0,
+        "client_cpu_ms_per_gib_context": 1320.0
+      },
+      "same_server_pid": true,
+      "repetition": 3,
+      "variant": "patched-nostats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "download",
+      "bytes": 1073741824,
+      "wall_seconds": 2.79,
+      "server_cpu_ticks": 50,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": 1075188279,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 367.074,
+        "server_cpu_ms_per_gib": 500.0,
+        "client_cpu_ms_per_gib_context": 340.0
+      },
+      "same_server_pid": true,
+      "repetition": 3,
+      "variant": "stock-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "upload",
+      "bytes": 1073741824,
+      "wall_seconds": 18.414,
+      "server_cpu_ticks": 1090,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": 1075184583,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 55.61,
+        "server_cpu_ms_per_gib": 10900.0,
+        "client_cpu_ms_per_gib_context": 12030.0
+      },
+      "same_server_pid": true,
+      "repetition": 3,
+      "variant": "stock-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "download",
+      "bytes": 1073741824,
+      "wall_seconds": 3.027,
+      "server_cpu_ticks": 61,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": null,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 338.26,
+        "server_cpu_ms_per_gib": 610.0,
+        "client_cpu_ms_per_gib_context": 470.0
+      },
+      "same_server_pid": true,
+      "repetition": 4,
+      "variant": "patched-nostats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "upload",
+      "bytes": 1073741824,
+      "wall_seconds": 5.407,
+      "server_cpu_ticks": 169,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": null,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 189.375,
+        "server_cpu_ms_per_gib": 1690.0,
+        "client_cpu_ms_per_gib_context": 1380.0
+      },
+      "same_server_pid": true,
+      "repetition": 4,
+      "variant": "patched-nostats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "download",
+      "bytes": 1073741824,
+      "wall_seconds": 2.787,
+      "server_cpu_ticks": 64,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": 1075188279,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 367.399,
+        "server_cpu_ms_per_gib": 640.0,
+        "client_cpu_ms_per_gib_context": 420.0
+      },
+      "same_server_pid": true,
+      "repetition": 4,
+      "variant": "stock-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "upload",
+      "bytes": 1073741824,
+      "wall_seconds": 19.05,
+      "server_cpu_ticks": 1186,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": 1075184826,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 53.754,
+        "server_cpu_ms_per_gib": 11860.0,
+        "client_cpu_ms_per_gib_context": 12580.0
+      },
+      "same_server_pid": true,
+      "repetition": 4,
+      "variant": "stock-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "download",
+      "bytes": 1073741824,
+      "wall_seconds": 2.793,
+      "server_cpu_ticks": 105,
+      "counted_markers": 3,
+      "splice_markers": 0,
+      "user_counter_delta": 1075188279,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 366.678,
+        "server_cpu_ms_per_gib": 1050.0,
+        "client_cpu_ms_per_gib_context": 250.0
+      },
+      "same_server_pid": true,
+      "repetition": 4,
+      "variant": "patched-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "upload",
+      "bytes": 1073741824,
+      "wall_seconds": 18.31,
+      "server_cpu_ticks": 1113,
+      "counted_markers": 2,
+      "splice_markers": 0,
+      "user_counter_delta": 1075184583,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 55.924,
+        "server_cpu_ms_per_gib": 11130.0,
+        "client_cpu_ms_per_gib_context": 12360.0
+      },
+      "same_server_pid": true,
+      "repetition": 4,
+      "variant": "patched-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "download",
+      "bytes": 1073741824,
+      "wall_seconds": 3.037,
+      "server_cpu_ticks": 40,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": 1075189616,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 337.142,
+        "server_cpu_ms_per_gib": 400.0,
+        "client_cpu_ms_per_gib_context": 320.0
+      },
+      "same_server_pid": true,
+      "repetition": 5,
+      "variant": "stock-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "upload",
+      "bytes": 1073741824,
+      "wall_seconds": 5.183,
+      "server_cpu_ticks": 124,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": 1075184583,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 197.582,
+        "server_cpu_ms_per_gib": 1240.0,
+        "client_cpu_ms_per_gib_context": 1610.0
+      },
+      "same_server_pid": true,
+      "repetition": 5,
+      "variant": "stock-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "download",
+      "bytes": 1073741824,
+      "wall_seconds": 3.316,
+      "server_cpu_ticks": 116,
+      "counted_markers": 4,
+      "splice_markers": 0,
+      "user_counter_delta": 1075189616,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 308.789,
+        "server_cpu_ms_per_gib": 1160.0,
+        "client_cpu_ms_per_gib_context": 440.0
+      },
+      "same_server_pid": true,
+      "repetition": 5,
+      "variant": "patched-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "upload",
+      "bytes": 1073741824,
+      "wall_seconds": 19.181,
+      "server_cpu_ticks": 1192,
+      "counted_markers": 3,
+      "splice_markers": 0,
+      "user_counter_delta": 1075184583,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 53.386,
+        "server_cpu_ms_per_gib": 11920.0,
+        "client_cpu_ms_per_gib_context": 13150.0
+      },
+      "same_server_pid": true,
+      "repetition": 5,
+      "variant": "patched-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "download",
+      "bytes": 1073741824,
+      "wall_seconds": 2.524,
+      "server_cpu_ticks": 36,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": null,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 405.767,
+        "server_cpu_ms_per_gib": 360.0,
+        "client_cpu_ms_per_gib_context": 240.0
+      },
+      "same_server_pid": true,
+      "repetition": 5,
+      "variant": "patched-nostats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "upload",
+      "bytes": 1073741824,
+      "wall_seconds": 7.401,
+      "server_cpu_ticks": 285,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": null,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 138.363,
+        "server_cpu_ms_per_gib": 2850.0,
+        "client_cpu_ms_per_gib_context": 3590.0
+      },
+      "same_server_pid": true,
+      "repetition": 5,
+      "variant": "patched-nostats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "download",
+      "bytes": 1073741824,
+      "wall_seconds": 18.213,
+      "server_cpu_ticks": 1577,
+      "counted_markers": 5,
+      "splice_markers": 0,
+      "user_counter_delta": 1075190953,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 56.223,
+        "server_cpu_ms_per_gib": 15770.0,
+        "client_cpu_ms_per_gib_context": 6850.0
+      },
+      "same_server_pid": true,
+      "repetition": 6,
+      "variant": "patched-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "upload",
+      "bytes": 1073741824,
+      "wall_seconds": 5.269,
+      "server_cpu_ticks": 131,
+      "counted_markers": 1,
+      "splice_markers": 0,
+      "user_counter_delta": 1075184121,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 194.355,
+        "server_cpu_ms_per_gib": 1310.0,
+        "client_cpu_ms_per_gib_context": 1560.0
+      },
+      "same_server_pid": true,
+      "repetition": 6,
+      "variant": "patched-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "download",
+      "bytes": 1073741824,
+      "wall_seconds": 2.958,
+      "server_cpu_ticks": 55,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": null,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 346.196,
+        "server_cpu_ms_per_gib": 550.0,
+        "client_cpu_ms_per_gib_context": 250.0
+      },
+      "same_server_pid": true,
+      "repetition": 6,
+      "variant": "patched-nostats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "upload",
+      "bytes": 1073741824,
+      "wall_seconds": 7.998,
+      "server_cpu_ticks": 308,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": null,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 128.038,
+        "server_cpu_ms_per_gib": 3080.0,
+        "client_cpu_ms_per_gib_context": 3270.0
+      },
+      "same_server_pid": true,
+      "repetition": 6,
+      "variant": "patched-nostats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "download",
+      "bytes": 1073741824,
+      "wall_seconds": 2.895,
+      "server_cpu_ticks": 54,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": 1075189616,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 353.729,
+        "server_cpu_ms_per_gib": 540.0,
+        "client_cpu_ms_per_gib_context": 510.0
+      },
+      "same_server_pid": true,
+      "repetition": 6,
+      "variant": "stock-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "upload",
+      "bytes": 1073741824,
+      "wall_seconds": 19.503,
+      "server_cpu_ticks": 1192,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": 1075184583,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 52.505,
+        "server_cpu_ms_per_gib": 11920.0,
+        "client_cpu_ms_per_gib_context": 13080.0
+      },
+      "same_server_pid": true,
+      "repetition": 6,
+      "variant": "stock-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "download",
+      "bytes": 1073741824,
+      "wall_seconds": 2.989,
+      "server_cpu_ticks": 65,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": null,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 342.619,
+        "server_cpu_ms_per_gib": 650.0,
+        "client_cpu_ms_per_gib_context": 480.0
+      },
+      "same_server_pid": true,
+      "repetition": 7,
+      "variant": "patched-nostats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "upload",
+      "bytes": 1073741824,
+      "wall_seconds": 5.708,
+      "server_cpu_ticks": 101,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": null,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 179.386,
+        "server_cpu_ms_per_gib": 1010.0,
+        "client_cpu_ms_per_gib_context": 1380.0
+      },
+      "same_server_pid": true,
+      "repetition": 7,
+      "variant": "patched-nostats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "download",
+      "bytes": 1073741824,
+      "wall_seconds": 2.707,
+      "server_cpu_ticks": 28,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": 1075188279,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 378.305,
+        "server_cpu_ms_per_gib": 280.0,
+        "client_cpu_ms_per_gib_context": 240.0
+      },
+      "same_server_pid": true,
+      "repetition": 7,
+      "variant": "stock-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "upload",
+      "bytes": 1073741824,
+      "wall_seconds": 5.207,
+      "server_cpu_ticks": 122,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": 1075184583,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 196.671,
+        "server_cpu_ms_per_gib": 1220.0,
+        "client_cpu_ms_per_gib_context": 1390.0
+      },
+      "same_server_pid": true,
+      "repetition": 7,
+      "variant": "stock-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "download",
+      "bytes": 1073741824,
+      "wall_seconds": 3.389,
+      "server_cpu_ticks": 140,
+      "counted_markers": 4,
+      "splice_markers": 0,
+      "user_counter_delta": 1075189616,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 302.179,
+        "server_cpu_ms_per_gib": 1400.0,
+        "client_cpu_ms_per_gib_context": 420.0
+      },
+      "same_server_pid": true,
+      "repetition": 7,
+      "variant": "patched-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "upload",
+      "bytes": 1073741824,
+      "wall_seconds": 20.027,
+      "server_cpu_ticks": 1248,
+      "counted_markers": 2,
+      "splice_markers": 0,
+      "user_counter_delta": 1075184340,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 51.131,
+        "server_cpu_ms_per_gib": 12480.0,
+        "client_cpu_ms_per_gib_context": 12570.0
+      },
+      "same_server_pid": true,
+      "repetition": 7,
+      "variant": "patched-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "download",
+      "bytes": 1073741824,
+      "wall_seconds": 2.674,
+      "server_cpu_ticks": 55,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": 1075188279,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 382.883,
+        "server_cpu_ms_per_gib": 550.0,
+        "client_cpu_ms_per_gib_context": 380.0
+      },
+      "same_server_pid": true,
+      "repetition": 8,
+      "variant": "stock-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "upload",
+      "bytes": 1073741824,
+      "wall_seconds": 18.753,
+      "server_cpu_ticks": 1159,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": 1075184583,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 54.604,
+        "server_cpu_ms_per_gib": 11590.0,
+        "client_cpu_ms_per_gib_context": 11680.0
+      },
+      "same_server_pid": true,
+      "repetition": 8,
+      "variant": "stock-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "download",
+      "bytes": 1073741824,
+      "wall_seconds": 2.753,
+      "server_cpu_ticks": 86,
+      "counted_markers": 3,
+      "splice_markers": 0,
+      "user_counter_delta": 1075188279,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 371.987,
+        "server_cpu_ms_per_gib": 860.0,
+        "client_cpu_ms_per_gib_context": 270.0
+      },
+      "same_server_pid": true,
+      "repetition": 8,
+      "variant": "patched-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "upload",
+      "bytes": 1073741824,
+      "wall_seconds": 5.568,
+      "server_cpu_ticks": 131,
+      "counted_markers": 3,
+      "splice_markers": 0,
+      "user_counter_delta": 1075184583,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 183.923,
+        "server_cpu_ms_per_gib": 1310.0,
+        "client_cpu_ms_per_gib_context": 1620.0
+      },
+      "same_server_pid": true,
+      "repetition": 8,
+      "variant": "patched-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "download",
+      "bytes": 1073741824,
+      "wall_seconds": 3.09,
+      "server_cpu_ticks": 56,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": null,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 331.429,
+        "server_cpu_ms_per_gib": 560.0,
+        "client_cpu_ms_per_gib_context": 310.0
+      },
+      "same_server_pid": true,
+      "repetition": 8,
+      "variant": "patched-nostats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "upload",
+      "bytes": 1073741824,
+      "wall_seconds": 5.116,
+      "server_cpu_ticks": 97,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": null,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 200.145,
+        "server_cpu_ms_per_gib": 970.0,
+        "client_cpu_ms_per_gib_context": 1710.0
+      },
+      "same_server_pid": true,
+      "repetition": 8,
+      "variant": "patched-nostats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "download",
+      "bytes": 1073741824,
+      "wall_seconds": 3.466,
+      "server_cpu_ticks": 150,
+      "counted_markers": 4,
+      "splice_markers": 0,
+      "user_counter_delta": 1075189616,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 295.421,
+        "server_cpu_ms_per_gib": 1500.0,
+        "client_cpu_ms_per_gib_context": 650.0
+      },
+      "same_server_pid": true,
+      "repetition": 9,
+      "variant": "patched-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "upload",
+      "bytes": 1073741824,
+      "wall_seconds": 5.74,
+      "server_cpu_ticks": 110,
+      "counted_markers": 3,
+      "splice_markers": 0,
+      "user_counter_delta": 1075184583,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 178.402,
+        "server_cpu_ms_per_gib": 1100.0,
+        "client_cpu_ms_per_gib_context": 1830.0
+      },
+      "same_server_pid": true,
+      "repetition": 9,
+      "variant": "patched-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "download",
+      "bytes": 1073741824,
+      "wall_seconds": 3.004,
+      "server_cpu_ticks": 55,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": null,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 340.929,
+        "server_cpu_ms_per_gib": 550.0,
+        "client_cpu_ms_per_gib_context": 280.0
+      },
+      "same_server_pid": true,
+      "repetition": 9,
+      "variant": "patched-nostats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "upload",
+      "bytes": 1073741824,
+      "wall_seconds": 5.978,
+      "server_cpu_ticks": 171,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": null,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 171.288,
+        "server_cpu_ms_per_gib": 1710.0,
+        "client_cpu_ms_per_gib_context": 1440.0
+      },
+      "same_server_pid": true,
+      "repetition": 9,
+      "variant": "patched-nostats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "download",
+      "bytes": 1073741824,
+      "wall_seconds": 2.728,
+      "server_cpu_ticks": 53,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": 1075188279,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 375.352,
+        "server_cpu_ms_per_gib": 530.0,
+        "client_cpu_ms_per_gib_context": 350.0
+      },
+      "same_server_pid": true,
+      "repetition": 9,
+      "variant": "stock-stats",
+      "path_ok": true,
+      "passed": true
+    },
+    {
+      "direction": "upload",
+      "bytes": 1073741824,
+      "wall_seconds": 18.862,
+      "server_cpu_ticks": 1183,
+      "counted_markers": 0,
+      "splice_markers": 1,
+      "user_counter_delta": 1075184583,
+      "counter_covers_payload": true,
+      "metrics": {
+        "mib_per_s": 54.288,
+        "server_cpu_ms_per_gib": 11830.0,
+        "client_cpu_ms_per_gib_context": 12760.0
+      },
+      "same_server_pid": true,
+      "repetition": 9,
+      "variant": "stock-stats",
+      "path_ok": true,
+      "passed": true
+    }
+  ],
+  "summary": {
+    "download": {
+      "patched-stats": {
+        "mib_per_s": {
+          "n": 10,
+          "min": 56.223,
+          "median": 310.1405,
+          "max": 371.987
+        },
+        "server_cpu_ms_per_gib": {
+          "n": 10,
+          "min": 860.0,
+          "median": 1145.0,
+          "max": 15770.0
+        }
+      },
+      "patched-nostats": {
+        "mib_per_s": {
+          "n": 10,
+          "min": 331.429,
+          "median": 344.996,
+          "max": 405.767
+        },
+        "server_cpu_ms_per_gib": {
+          "n": 10,
+          "min": 360.0,
+          "median": 555.0,
+          "max": 770.0
+        }
+      },
+      "stock-stats": {
+        "mib_per_s": {
+          "n": 10,
+          "min": 310.362,
+          "median": 360.454,
+          "max": 382.883
+        },
+        "server_cpu_ms_per_gib": {
+          "n": 10,
+          "min": 280.0,
+          "median": 545.0,
+          "max": 760.0
+        }
+      },
+      "ratios": {
+        "cpu_counted_vs_patched_nostats": 2.063,
+        "throughput_counted_vs_patched_nostats": 0.899,
+        "cpu_counted_vs_stock_stats": 2.101,
+        "throughput_counted_vs_stock_stats": 0.86
+      }
+    },
+    "upload": {
+      "patched-stats": {
+        "mib_per_s": {
+          "n": 10,
+          "min": 51.131,
+          "median": 173.0485,
+          "max": 194.355
+        },
+        "server_cpu_ms_per_gib": {
+          "n": 10,
+          "min": 1100.0,
+          "median": 1460.0,
+          "max": 12480.0
+        }
+      },
+      "patched-nostats": {
+        "mib_per_s": {
+          "n": 10,
+          "min": 49.133,
+          "median": 175.337,
+          "max": 202.531
+        },
+        "server_cpu_ms_per_gib": {
+          "n": 10,
+          "min": 970.0,
+          "median": 1550.0,
+          "max": 13290.0
+        }
+      },
+      "stock-stats": {
+        "mib_per_s": {
+          "n": 10,
+          "min": 47.888,
+          "median": 54.446,
+          "max": 197.582
+        },
+        "server_cpu_ms_per_gib": {
+          "n": 10,
+          "min": 1220.0,
+          "median": 11710.0,
+          "max": 13760.0
+        }
+      },
+      "ratios": {
+        "cpu_counted_vs_patched_nostats": 0.942,
+        "throughput_counted_vs_patched_nostats": 0.987,
+        "cpu_counted_vs_stock_stats": 0.125,
+        "throughput_counted_vs_stock_stats": 3.178
+      }
+    }
+  },
+  "success": true
+}

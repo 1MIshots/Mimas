@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A0-01/06: измерена цена counted readv. Стенд `readv_cost_probe.py` (55f6657) сравнивает патч с user stats, тот же binary без stats и stock той же сборки, порядок вращается. VPS 60/60 по 1 ГиБ: download CPU сервера 1145 против 555/545 мс/ГиБ (≈2,1×), скорость −10…−14%; upload патч не меняет. Найден двухрежимный Vision во всех вариантах (upload 13/30 медленных), механизм не установлен. 15 tests/10 мутаций в CI. READV-COST-REPORT.md; это не ёмкость ноды и не многопоточная нагрузка.
+
 - A0-01/06 итог c0efaf6, LF binary 53f9cdd8…: 95/95 VPS (20 HTTPS/TLS counters, 20 HTTP counters, 55 отзывов), 11/11 CI; source CI 46232537293 5/5, локальный/CI binary совпал. Отрицательный TLS опыт сохранён. Счётные JSON закреплены как LF для проверки SHA-256; ACCOUNTING-REPORT.md и metadata включают source/build identities. Это компонентные проверки, нагрузка readv и durable ledger/TTL/квота впереди.
 - A0-01/06: task.Run workers удерживаются до последнего обновления counters. HTTPS/TLS 1.3 выявил отложенный учёт Linux splice; для персональной статистики используется counted readv, без неё kernel path сохранён. TDD: 73 728 доставленных bytes против 0 до фикса и полный live counter после. 23 новых Go tests/22 мутации; измерения и границы — ACCOUNTING-REPORT.md. Цена counted-пути под нагрузкой ещё не измерена.
 - Решение владельца 2026-11-28: ADR-0008 accepted — сопровождаемая сборка Xray с выборочным отзывом для MVP. ТЗ v0.10.3; TTL, учёт и выход A0 остаются открыты, общий рестарт ADR-0006 не принят.

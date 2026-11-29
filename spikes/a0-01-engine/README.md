@@ -80,3 +80,20 @@ python3 -m unittest discover -v -s spikes/a0-01-engine -p 'test_*.py'
 ```sh
 rm -rf ~/mimas-a0-01
 ```
+
+## Цена counted readv (29 ноября)
+
+`readv_cost_probe.py` сравнивает на loopback патченный сервер с user stats
+(counted readv), тот же binary без stats (splice) и stock той же сборки
+с stats. Каждый опыт: новый процесс, 1 поток, download и upload заданного
+объёма через Vision/REALITY к одноразовому TLS 1.3 origin. Нужны оба binary
+с известным SHA-256, `curl`, `openssl`; root не нужен, сеть хоста не меняется.
+
+```sh
+python3 spikes/a0-01-engine/readv_cost_probe.py \
+  --patched /private/xray-selective --patched-sha256 <digest> \
+  --stock /private/xray-stock --stock-sha256 <digest> \
+  --source-commit <mimas-sha> --repeat 10 --mib 1024 --out /private/readv-cost.json
+```
+
+Результат и границы — [READV-COST-REPORT.md](READV-COST-REPORT.md).

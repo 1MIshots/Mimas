@@ -1,9 +1,14 @@
 package journal
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -65,5 +70,59 @@ func TestPanelFileRoundTripRebuildsTheSameLedger(t *testing.T) {
 	}
 	if got := loaded.Cum("n", 1, "a"); got.Up != 5 {
 		t.Fatalf("cumulative = %+v", got)
+	}
+}
+
+func writePanelFile(t *testing.T, path string, records []byte) {
+	t.Helper()
+	sum := sha256.Sum256(records)
+	data, err := json.Marshal(panelFile{SHA256: hex.EncodeToString(sum[:]), Records: records})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPanelFileChecksumCatchesConsistentLookingEdit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "panel.json")
+	p := NewPanel()
+	if _, err := p.Ingest([]Batch{{Node: "n", Instance: "i", Epoch: 1, Seq: 1, User: "a", Kind: KindUsage, Up: 5, CumUp: 5}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SavePanel(path, p); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Up and cumulative both edited: the chain still replays, only the checksum differs.
+	edited := strings.ReplaceAll(string(data), `"up":5,`, `"up":6,`)
+	edited = strings.ReplaceAll(edited, `"cum_up":5,`, `"cum_up":6,`)
+	if edited == string(data) {
+		t.Fatal("test edit did not apply")
+	}
+	if err := os.WriteFile(path, []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadPanel(path); !errors.Is(err, ErrCorrupt) {
+		t.Fatalf("edited panel accepted: %v", err)
+	}
+}
+
+func TestPanelFileWithGapDoesNotReplay(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "panel.json")
+	records, err := json.Marshal([]Batch{
+		{Node: "n", Instance: "i", Epoch: 1, Seq: 1, User: "a", Kind: KindUsage, Up: 5, CumUp: 5},
+		{Node: "n", Instance: "i", Epoch: 1, Seq: 3, User: "a", Kind: KindUsage, Up: 1, CumUp: 6},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writePanelFile(t, path, records)
+	if _, err := LoadPanel(path); !errors.Is(err, ErrCorrupt) {
+		t.Fatalf("panel with a sequence gap accepted: %v", err)
 	}
 }

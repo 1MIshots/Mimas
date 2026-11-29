@@ -75,11 +75,12 @@ func exactCounter(raw json.RawMessage) (uint64, error) {
 			return 0, err
 		}
 	}
-	if text == "" || strings.TrimLeft(text, "0123456789") != "" {
+	// ParseUint (base 10) accepts only ASCII digits: no sign, dot or exponent.
+	value, err := strconv.ParseUint(text, 10, 64)
+	if err != nil {
 		return 0, errors.New("counter must be a nonnegative integer")
 	}
-	value, err := strconv.ParseUint(text, 10, 64)
-	if err != nil || value > math.MaxInt64 {
+	if value > math.MaxInt64 {
 		return 0, errors.New("counter exceeds int64")
 	}
 	return value, nil

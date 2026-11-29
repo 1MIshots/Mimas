@@ -12,6 +12,7 @@
 | [0006](0006-access-state-and-forced-revocation.md) | Access State и общий рестарт для принудительного отзыва | proposed | 3, 4 |
 | [0007](0007-control-channel-transport-and-trust.md) | HTTP/2/polling, mTLS и доверие прокси | accepted | 2 |
 | [0008](0008-selective-xray-revocation-build.md) | Поддерживаемая сборка Xray для выборочного отзыва | accepted | 3, 4 (частично; TTL/модель ещё открыты) |
+| [0009](0009-counted-readv-accounting-path.md) | Counted readv как базовый путь учёта для MVP; условия production-выпуска | accepted | 3, 8 (бюджеты) |
 
 ## Ожидают A0
 

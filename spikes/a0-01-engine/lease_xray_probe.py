@@ -249,6 +249,10 @@ def series(args, rng):
             # F. Engine restart after expiry: only servable users are materialized.
             if self_check_e or "bob" not in authorized():
                 readd("bob")
+            # F checks materialization, not expiry: bob's lease must outlast the Xray
+            # restart (the first engine-lease run used the 3 s TTL here; the engine
+            # then correctly refused bob's expired lease, see LEASE-REPORT.md).
+            agent.install("bob", ttl_ms=args.restart_ttl_ms)
             agent.deliver()
             servable = agent.call("servable")["users"] or []
             fixture.server.kill()
@@ -260,8 +264,9 @@ def series(args, rng):
             fixture.server = fixture.child([fixture.xray, "run", "-c", config], "server-instance2")
             fixture.server_pid = fixture.server.pid
             bob_back = wait_for(lambda: fixture.probe("bob"), timeout=20)
-            result["checks"]["F_restart_materializes_only_servable"] = servable == ["bob"] and bob_back and \
-                not fixture.probe("alice")
+            alice_refused = not fixture.probe("alice")
+            result["scenarios"]["restart"] = dict(servable=servable, bob_back=bob_back, alice_refused=alice_refused)
+            result["checks"]["F_restart_materializes_only_servable"] = servable == ["bob"] and bob_back and alice_refused
 
             show = agent.show()
             expiries = args.cycles + (4 if args.engine_leases else 7)  # A: cycles; B: 2; C: 2; D: 1; E: 2
@@ -293,6 +298,7 @@ def main():
     parser.add_argument("--cycles", type=int, default=20)
     parser.add_argument("--ttl-ms", type=int, default=3000)
     parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--restart-ttl-ms", type=int, default=60000, help="bob's lease before the F restart")
     parser.add_argument("--engine-leases", action="store_true",
                         help="ADR-0010: the patched Xray enforces the Agent's lease file")
     parser.add_argument("--out", type=Path, required=True)
@@ -316,7 +322,8 @@ def main():
     result = dict(source_commit=args.source_commit, upstream_commit=UPSTREAM, server_sha256=args.server_sha256,
                   client_sha256=args.client_sha256, journal_sha256=hashlib.sha256(args.journal.read_bytes()).hexdigest(),
                   loopback_only=True, ttl_ms=args.ttl_ms, cycles=args.cycles, repeat=args.repeat, seed=args.seed,
-                  host_clock_modified=False, engine_leases=args.engine_leases, series=[])
+                  host_clock_modified=False, engine_leases=args.engine_leases,
+                  restart_ttl_ms=args.restart_ttl_ms, series=[])
     try:
         with http.server.ThreadingHTTPServer(("127.0.0.1", ORIGIN_PORT), Origin) as origin:
             threading.Thread(target=origin.serve_forever, daemon=True).start()

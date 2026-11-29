@@ -125,7 +125,7 @@ SSH-алиас `mimas-test` (пользователь `mimas-test`, Ubuntu 24.04
 
 ## Следующие шаги
 
-Сводка готовности A0 и критериев go/no-go: `docs/a0-summary.md`.
+Сводка готовности A0 и критериев go/no-go: `docs/a0-summary.md`. Сверка выхода из A0 (таблица критериев, пробелов и блокеров A1/выпуска, план измерений для TTL): `docs/a0-exit-review.md`.
 
 Точка передачи между Codex и Claude: `docs/runbooks/development-handoff.md`.
 

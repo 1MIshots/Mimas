@@ -14,6 +14,11 @@
 | [0008](0008-selective-xray-revocation-build.md) | Поддерживаемая сборка Xray для выборочного отзыва | accepted | 3, 4 (частично; TTL/модель ещё открыты) |
 | [0009](0009-counted-readv-accounting-path.md) | Counted readv как базовый путь учёта для MVP; условия production-выпуска | accepted | 3, 8 (бюджеты) |
 | [0010](0010-lease-enforcement-without-agent.md) | Соблюдение AuthorizationLease без живого Agent (срок внутри сборки Xray) | accepted (вариант A; строгий режим подтверждается испытаниями) | 3, 4 |
+| [0011](0011-data-model-rights-access-state.md) | Модель данных прав, Access State, изоляция учётных данных | proposed | 4 |
+| [0012](0012-accounting-ledger-and-quota-leases.md) | Учёт трафика, ledger и байтовые бюджеты; хранилище агента | proposed | 4 |
+| [0013](0013-authorization-lease-strict-mode.md) | AuthorizationLease: строгий режим, часы, TTL как параметр | proposed | 3, 4 |
+| [0014](0014-control-epoch-fencing-recovery-key.md) | Эпоха управления, fencing, офлайн-ключ восстановления | proposed | 4, 6 |
+| [0015](0015-mimas-spec-overrides-engine-adapter.md) | Mimas Spec, overrides, интерфейс Engine Adapter | proposed | 5 |
 
 ## Ожидают A0
 

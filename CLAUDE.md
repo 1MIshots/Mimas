@@ -15,6 +15,8 @@ Mimas — self-hosted система управления сетевыми но�
 
 Фаза **A0 — проверка реализуемости** (§16.1). Основная разработка (Foundation A1) по ТЗ начинается после выхода из A0.
 
+**Итог A0 (2026-11-29):** технически готов к выходу — `docs/a0-exit-review.md`. Пакет ADR-0011…0015 (proposed) оформлен по данным A0. Выход ждёт решений владельца: `docs/a0-owner-decisions.md` (time-box, пакет ADR, ADR-0005, офлайн-ключ, ADR-0006 → rejected, входные данные TTL, лицензия, хранилище агента). План первого среза и подготовки выпуска (R1–R14, включая медленный Vision и выбор TTL после M1–M7): `docs/plan/a1-first-slice.md`.
+
 Продолжение после принятия ADR-0008: A0-01/06, ACCOUNTING-REPORT.md.
 Backend/fixture c0efaf6: исправлены поздние task.Run workers и отложенный
 Vision splice counter. При user stats применяется counted readv; без counter

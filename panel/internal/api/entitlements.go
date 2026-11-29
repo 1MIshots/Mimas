@@ -50,19 +50,33 @@ func (h *handler) putEntitlement(w http.ResponseWriter, r *http.Request) {
 	result, err := h.rights.Apply(r.Context(), entitlements.Event{Integration: principal(r).Integration,
 		ExternalID: r.PathValue("external_id"), EventID: in.EventID, Version: in.Version, UserHandle: in.UserHandle,
 		State: in.State, ValidUntil: in.ValidUntil, QuotaBytes: in.QuotaBytes})
-	var stale *entitlements.StaleError
-	if errors.As(err, &stale) {
-		reply(w, http.StatusConflict, map[string]any{"error": "stale_version", "message": err.Error(), "current_version": stale.Current})
-		return
-	}
 	if err != nil {
 		h.fail(w, "put entitlement", err)
 		return
 	}
-	if result.Replay {
+	// Two separate parts (ADR-0018): "event" is the outcome stored for this
+	// event and never changes; "current" is the right now. The status
+	// follows the stored outcome, so a replay answers exactly as before.
+	body := map[string]any{
+		"event": map[string]any{"event_id": result.Event.EventID, "version": result.Event.Version,
+			"outcome": string(result.Event.Outcome), "replay": result.Event.Replay},
+		"current": entitlementJSON(result.Current),
+	}
+	if result.Event.Replay {
 		w.Header().Set("Idempotent-Replay", "true")
 	}
-	reply(w, http.StatusOK, map[string]any{"entitlement": entitlementJSON(result.Entitlement)})
+	switch result.Event.Outcome {
+	case entitlements.OutcomeApplied:
+		reply(w, http.StatusOK, body)
+	case entitlements.OutcomeStale:
+		body["error"], body["message"] = "stale_version", "the right already has this or a newer version; nothing changed"
+		reply(w, http.StatusConflict, body)
+	case entitlements.OutcomeUserMismatch:
+		body["error"], body["message"] = "user_mismatch", "the right belongs to another user; nothing changed"
+		reply(w, http.StatusConflict, body)
+	default:
+		h.fail(w, "put entitlement", errors.New("unknown outcome"))
+	}
 }
 
 func (h *handler) getEntitlement(w http.ResponseWriter, r *http.Request) {

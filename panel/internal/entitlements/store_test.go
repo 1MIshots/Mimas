@@ -53,10 +53,10 @@ func TestFirstEventCreatesTheUserAndTheRight(t *testing.T) {
 	ev := event("e1", 1, StateActive)
 	ev.ValidUntil, ev.QuotaBytes = &until, ptr(int64(10<<30))
 	r, err := s.Apply(testCtx(t), ev)
-	if err != nil || r.Replay {
+	if err != nil || r.Event.Replay || r.Event.Outcome != OutcomeApplied || r.Event.EventID != "e1" || r.Event.Version != 1 {
 		t.Fatalf("apply: %+v %v", r, err)
 	}
-	e := r.Entitlement
+	e := r.Current
 	if e.Version != 1 || e.State != StateActive || e.Effective != StateActive || e.UserHandle != "alice" ||
 		e.ValidUntil == nil || !e.ValidUntil.Equal(until) || e.QuotaBytes == nil || *e.QuotaBytes != 10<<30 {
 		t.Fatalf("entitlement: %+v", e)
@@ -68,7 +68,9 @@ func TestFirstEventCreatesTheUserAndTheRight(t *testing.T) {
 	}
 }
 
-func TestRepeatedEventChangesNothingAndReturnsTheSameResult(t *testing.T) {
+// A replay answers with two separate things: the outcome stored for the
+// event (fixed forever) and the right as it is now (changed by later events).
+func TestReplayReturnsTheStoredOutcomeAndTheCurrentRight(t *testing.T) {
 	s, _ := fixture(t)
 	first, err := s.Apply(testCtx(t), event("e1", 1, StateActive))
 	if err != nil {
@@ -78,11 +80,12 @@ func TestRepeatedEventChangesNothingAndReturnsTheSameResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	again, err := s.Apply(testCtx(t), event("e1", 1, StateActive))
-	if err != nil || !again.Replay || again.Entitlement.ID != first.Entitlement.ID {
+	if err != nil || !again.Event.Replay || again.Event.Outcome != OutcomeApplied || again.Event.Version != 1 ||
+		again.Current.ID != first.Current.ID {
 		t.Fatalf("replay: %+v %v", again, err)
 	}
-	if again.Entitlement.State != StateRevoked || again.Entitlement.Version != 2 {
-		t.Fatalf("a replayed old event re-opened the right: %+v", again.Entitlement)
+	if again.Current.State != StateRevoked || again.Current.Version != 2 {
+		t.Fatalf("a replayed old event re-opened the right: %+v", again.Current)
 	}
 }
 
@@ -107,20 +110,29 @@ func TestStaleEventNeverWidensAccess(t *testing.T) {
 	if _, err := s.Apply(testCtx(t), event("e5", 5, StateRevoked)); err != nil {
 		t.Fatal(err)
 	}
+	later := ptr(time.Now().Add(365 * 24 * time.Hour))
+	var staleEvents []Event
 	for _, ev := range []Event{event("e4", 4, StateActive), event("e5b", 5, StateActive)} {
-		ev.ValidUntil = ptr(time.Now().Add(365 * 24 * time.Hour))
-		_, err := s.Apply(testCtx(t), ev)
-		var stale *StaleError
-		if !errors.As(err, &stale) || stale.Current != 5 {
-			t.Fatalf("stale event v%d: %v", ev.Version, err)
+		ev.ValidUntil = later
+		staleEvents = append(staleEvents, ev)
+		r, err := s.Apply(testCtx(t), ev)
+		if err != nil || r.Event.Outcome != OutcomeStale || r.Event.Replay || r.Current.Version != 5 || r.Current.State != StateRevoked {
+			t.Fatalf("stale event v%d: %+v %v", ev.Version, r, err)
 		}
-		// Its replay gives the same answer.
-		if _, err := s.Apply(testCtx(t), ev); !errors.As(err, &stale) {
-			t.Fatalf("replayed stale event: %v", err)
+	}
+	// The right moves on; a replay still answers the stored outcome "stale",
+	// with the right as it is now.
+	if _, err := s.Apply(testCtx(t), event("e9", 9, StateSuspended)); err != nil {
+		t.Fatal(err)
+	}
+	for _, ev := range staleEvents {
+		r, err := s.Apply(testCtx(t), ev)
+		if err != nil || r.Event.Outcome != OutcomeStale || !r.Event.Replay || r.Current.Version != 9 || r.Current.State != StateSuspended {
+			t.Fatalf("replayed stale event v%d: %+v %v", ev.Version, r, err)
 		}
 	}
 	got, _ := s.Get(testCtx(t), "billing", "sub-1")
-	if got.State != StateRevoked || got.Version != 5 || got.ValidUntil != nil {
+	if got.Version != 9 || got.ValidUntil != nil {
 		t.Fatalf("stale event changed the right: %+v", got)
 	}
 }
@@ -139,7 +151,7 @@ func TestNewerVersionReplacesTheWholeRight(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := r.Entitlement
+	e := r.Current
 	if e.Version != 7 || e.QuotaBytes != nil || e.ValidUntil == nil || !e.ValidUntil.Equal(until) {
 		t.Fatalf("newer version: %+v", e)
 	}
@@ -162,8 +174,8 @@ func TestEffectiveStateFollowsTheValidityDate(t *testing.T) {
 	suspended := event("e2", 2, StateSuspended)
 	suspended.ValidUntil = ptr(time.Now().Add(time.Hour))
 	r, _ := s.Apply(testCtx(t), suspended)
-	if r.Entitlement.Effective != StateSuspended {
-		t.Fatalf("suspended right: %+v", r.Entitlement)
+	if r.Current.Effective != StateSuspended {
+		t.Fatalf("suspended right: %+v", r.Current)
 	}
 }
 
@@ -174,11 +186,11 @@ func TestTheUserOfARightCannotChange(t *testing.T) {
 	}
 	other := event("e2", 2, StateActive)
 	other.UserHandle = "mallory"
-	if _, err := s.Apply(testCtx(t), other); !errors.Is(err, ErrUserMismatch) {
-		t.Fatalf("user change: %v", err)
+	if r, err := s.Apply(testCtx(t), other); err != nil || r.Event.Outcome != OutcomeUserMismatch || r.Current.UserHandle != "alice" {
+		t.Fatalf("user change: %+v %v", r, err)
 	}
-	if _, err := s.Apply(testCtx(t), other); !errors.Is(err, ErrUserMismatch) {
-		t.Fatalf("replayed user change: %v", err)
+	if r, err := s.Apply(testCtx(t), other); err != nil || r.Event.Outcome != OutcomeUserMismatch || !r.Event.Replay {
+		t.Fatalf("replayed user change: %+v %v", r, err)
 	}
 	got, _ := s.Get(testCtx(t), "billing", "sub-1")
 	if got.UserHandle != "alice" || got.Version != 1 {
@@ -197,7 +209,7 @@ func TestIntegrationsAreIsolated(t *testing.T) {
 	// The same external id and event id in another integration is another right.
 	other := event("e1", 1, StateRevoked)
 	other.Integration = "crm"
-	if r, err := s.Apply(testCtx(t), other); err != nil || r.Replay {
+	if r, err := s.Apply(testCtx(t), other); err != nil || r.Event.Replay || r.Event.Outcome != OutcomeApplied {
 		t.Fatalf("other integration: %+v %v", r, err)
 	}
 	got, _ := s.Get(testCtx(t), "billing", "sub-1")
@@ -259,9 +271,7 @@ func TestParallelShuffledDuplicatedDeliveryEndsAtTheHighestVersion(t *testing.T)
 			go func() {
 				defer wg.Done()
 				<-start
-				_, err := s.Apply(context.Background(), ev)
-				var stale *StaleError
-				if err != nil && !errors.As(err, &stale) {
+				if _, err := s.Apply(context.Background(), ev); err != nil {
 					t.Errorf("v%d: %v", ev.Version, err)
 				}
 			}()
@@ -322,9 +332,7 @@ func TestParallelFirstEventsCreateOneRight(t *testing.T) {
 				if i%2 == 1 {
 					ev.UserHandle = "bob"
 				}
-				_, err := s.Apply(context.Background(), ev)
-				var stale *StaleError
-				if err != nil && !errors.As(err, &stale) && !errors.Is(err, ErrUserMismatch) {
+				if _, err := s.Apply(context.Background(), ev); err != nil {
 					t.Errorf("round %d event %d: %v", round, i, err)
 				}
 			}()
@@ -397,4 +405,78 @@ func TestNothingCanShareAChangeSequence(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "23505") {
 		t.Fatalf("two rights with one change number: %v", err)
 	}
+}
+
+// Owner review of ADR-0018: change numbers come from a sequence when a
+// transaction writes, but transactions commit in any order. If a later
+// number commits first and the panel reads it, its cursor moves past the
+// earlier number, which then commits and is never listed: a lost change.
+// The first writer is held at stage, a second writer (another right and
+// user) runs, and the external panel reconciles in between and after.
+func reconcileAcrossReorderedCommits(t *testing.T, stage string) {
+	t.Helper()
+	s, _ := fixture(t)
+	held := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	s.pause = func(ev Event, at string) {
+		if ev.ExternalID == "sub-1" && at == stage {
+			once.Do(func() { close(held) })
+			<-release
+		}
+	}
+	first := make(chan error, 1)
+	go func() {
+		_, err := s.Apply(context.Background(), event("e1", 1, StateActive))
+		first <- err
+	}()
+	<-held
+	second := make(chan error, 1)
+	go func() {
+		ev := event("e2", 1, StateActive)
+		ev.ExternalID, ev.UserHandle = "sub-2", "bob"
+		_, err := s.Apply(context.Background(), ev)
+		second <- err
+	}()
+	select { // give the second writer time to commit if nothing orders it
+	case err := <-second:
+		second <- err
+	case <-time.After(500 * time.Millisecond):
+	}
+	seen := map[string]bool{}
+	page, cursor, err := s.List(testCtx(t), "billing", 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range page {
+		seen[e.ExternalID] = true
+	}
+	close(release)
+	if err := <-first; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-second; err != nil {
+		t.Fatal(err)
+	}
+	page, _, err = s.List(testCtx(t), "billing", cursor, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range page {
+		seen[e.ExternalID] = true
+	}
+	if !seen["sub-1"] || !seen["sub-2"] {
+		t.Fatalf("reconciliation saw %v: a change committed behind the cursor was lost", seen)
+	}
+}
+
+// The first writer has its change number and waits before commit.
+func TestReconciliationLosesNoChangeWhenCommitsAreReordered(t *testing.T) {
+	reconcileAcrossReorderedCommits(t, "written")
+}
+
+// A new right gets a provisional number when its row is inserted, before
+// the change order lock; the number must be renewed under the lock.
+func TestReconciliationLosesNoNewRightInsertedBeforeTheOrderLock(t *testing.T) {
+	reconcileAcrossReorderedCommits(t, "before-order-lock")
 }

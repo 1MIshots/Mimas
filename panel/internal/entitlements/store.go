@@ -29,19 +29,23 @@ const (
 )
 
 var (
-	ErrInvalid      = errors.New("invalid entitlement event")
-	ErrEventReused  = errors.New("event_id was already used for a different request")
-	ErrUserMismatch = errors.New("the right belongs to another user")
-	ErrNotFound     = errors.New("entitlement not found")
+	ErrInvalid     = errors.New("invalid entitlement event")
+	ErrEventReused = errors.New("event_id was already used for a different request")
+	ErrNotFound    = errors.New("entitlement not found")
 )
 
-// StaleError is returned for an event whose version is not newer than the
-// stored one; nothing is changed.
-type StaleError struct{ Current int64 }
+// Outcome of one event. It is decided when the event is first processed,
+// stored with it and never changed; a replay returns it unchanged.
+type Outcome string
 
-func (e *StaleError) Error() string {
-	return fmt.Sprintf("stale version: the right is already at version %d", e.Current)
-}
+const (
+	// OutcomeApplied: the event's version was newer and the right took it.
+	OutcomeApplied Outcome = "applied"
+	// OutcomeStale: the right already had this or a newer version; nothing changed.
+	OutcomeStale Outcome = "stale"
+	// OutcomeUserMismatch: the event named another user; nothing changed.
+	OutcomeUserMismatch Outcome = "user_mismatch"
+)
 
 var (
 	namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
@@ -75,14 +79,31 @@ type Entitlement struct {
 	UpdatedAt   time.Time
 }
 
-// Result of an applied event; Replay is true for a repeated event_id.
+// EventResult is the stored outcome of one event.
+type EventResult struct {
+	EventID string
+	Version int64
+	Outcome Outcome
+	Replay  bool // the event_id was processed before; Outcome is the stored one
+}
+
+// Result answers one event with two separate things (ADR-0018): Event, the
+// outcome stored for this event when it was first processed, and Current,
+// the right as it is now. After later events Current may differ from what
+// this event wrote; Event never does.
 type Result struct {
-	Entitlement Entitlement
-	Replay      bool
+	Event   EventResult
+	Current Entitlement
 }
 
 // Store applies events in PostgreSQL.
-type Store struct{ pool *pgxpool.Pool }
+type Store struct {
+	pool *pgxpool.Pool
+	// pause, set only by tests, runs inside the transaction at a stage:
+	// "before-order-lock" (the row is written, the change order lock is not
+	// taken yet) and "written" (everything is written, commit follows).
+	pause func(ev Event, stage string)
+}
 
 // New returns a store on pool.
 func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
@@ -175,40 +196,29 @@ func (s *Store) List(ctx context.Context, integration string, after int64, limit
 	return list, after, nil
 }
 
-// outcome of one event, stored with it so that a replay answers the same.
-type outcome string
-
-const (
-	applied      outcome = "applied"
-	stale        outcome = "stale"
-	userMismatch outcome = "user_mismatch"
-)
-
-// Apply records and applies one event in a single transaction.
+// Apply records and applies one event in a single transaction. A stale
+// event or one for another user is not an error: it is an outcome, stored
+// and answered like any other.
 func (s *Store) Apply(ctx context.Context, ev Event) (Result, error) {
 	if err := ev.normalize(); err != nil {
 		return Result{}, err
 	}
 	var result Result
-	var verdict outcome
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var err error
-		result, verdict, err = s.apply(ctx, tx, ev)
+		result, err = s.apply(ctx, tx, ev)
 		return err
 	})
 	if err != nil {
 		return Result{}, err
 	}
-	switch verdict {
-	case stale:
-		return Result{}, &StaleError{Current: result.Entitlement.Version}
-	case userMismatch:
-		return Result{}, ErrUserMismatch
-	}
 	return result, nil
 }
 
-func (s *Store) apply(ctx context.Context, tx pgx.Tx, ev Event) (Result, outcome, error) {
+// Lock order, the same in every transaction, so none waits for another in
+// a cycle: the event row, the user row, the right row, and last the change
+// order lock of the integration, which is held until commit.
+func (s *Store) apply(ctx context.Context, tx pgx.Tx, ev Event) (Result, error) {
 	digest := ev.digest()
 	// 1. Record the event. A parallel insert of the same key waits for the
 	// other transaction and then sees its row.
@@ -216,25 +226,25 @@ func (s *Store) apply(ctx context.Context, tx pgx.Tx, ev Event) (Result, outcome
 		VALUES ($1, $2, $3, $4, $5) ON CONFLICT (integration, event_id) DO NOTHING`,
 		ev.Integration, ev.EventID, ev.ExternalID, ev.Version, digest)
 	if err != nil {
-		return Result{}, "", err
+		return Result{}, err
 	}
 	if tag.RowsAffected() == 0 {
 		return replay(ctx, tx, ev, digest)
 	}
 	// 2. The user of a new right; an existing user is reused.
 	if _, err := tx.Exec(ctx, `INSERT INTO mimas.users (handle) VALUES ($1) ON CONFLICT (handle) DO NOTHING`, ev.UserHandle); err != nil {
-		return Result{}, "", err
+		return Result{}, err
 	}
 	var userID string
 	if err := tx.QueryRow(ctx, `SELECT id FROM mimas.users WHERE handle = $1`, ev.UserHandle).Scan(&userID); err != nil {
-		return Result{}, "", err
+		return Result{}, err
 	}
 	// 3. Lock the right, creating it if this is its first event.
 	var id, currentUser string
 	var current int64
 	lock := `SELECT id, user_id, version FROM mimas.entitlements WHERE integration = $1 AND external_id = $2 FOR UPDATE`
 	err = tx.QueryRow(ctx, lock, ev.Integration, ev.ExternalID).Scan(&id, &currentUser, &current)
-	verdict := applied
+	verdict, created := OutcomeApplied, false
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		err = tx.QueryRow(ctx, `INSERT INTO mimas.entitlements (user_id, source, integration, external_id, version, state, valid_until, quota_bytes)
@@ -243,62 +253,84 @@ func (s *Store) apply(ctx context.Context, tx pgx.Tx, ev Event) (Result, outcome
 		if errors.Is(err, pgx.ErrNoRows) { // created by a parallel first event
 			err = tx.QueryRow(ctx, lock, ev.Integration, ev.ExternalID).Scan(&id, &currentUser, &current)
 			if err != nil {
-				return Result{}, "", err
+				return Result{}, err
 			}
-			verdict = s.decide(ev, userID, currentUser, current)
+			verdict = decide(ev, userID, currentUser, current)
 		} else if err != nil {
-			return Result{}, "", err
+			return Result{}, err
+		} else {
+			created = true
 		}
 	case err != nil:
-		return Result{}, "", err
+		return Result{}, err
 	default:
-		verdict = s.decide(ev, userID, currentUser, current)
+		verdict = decide(ev, userID, currentUser, current)
 	}
-	// 4. Apply only a newer version.
-	if verdict == applied && current != 0 {
-		if _, err := tx.Exec(ctx, `UPDATE mimas.entitlements SET version = $2, state = $3, valid_until = $4, quota_bytes = $5,
-			updated_at = now(), change_seq = nextval('mimas.entitlement_change_seq') WHERE id = $1`,
-			id, ev.Version, ev.State, ev.ValidUntil, ev.QuotaBytes); err != nil {
-			return Result{}, "", err
+	// 4. Apply only a newer version. The change number is taken under the
+	// integration's change order lock, held until commit, so numbers of one
+	// integration become visible in increasing order and a reconciliation
+	// cursor never passes a change that commits later.
+	if verdict == OutcomeApplied {
+		if s.pause != nil {
+			s.pause(ev, "before-order-lock")
+		}
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('mimas.entitlement_changes:' || $1, 0))`,
+			ev.Integration); err != nil {
+			return Result{}, err
+		}
+		var err error
+		if created { // the new row already holds the event; only its number is renewed under the lock
+			_, err = tx.Exec(ctx, `UPDATE mimas.entitlements SET change_seq = nextval('mimas.entitlement_change_seq') WHERE id = $1`, id)
+		} else {
+			_, err = tx.Exec(ctx, `UPDATE mimas.entitlements SET version = $2, state = $3, valid_until = $4, quota_bytes = $5,
+				updated_at = now(), change_seq = nextval('mimas.entitlement_change_seq') WHERE id = $1`,
+				id, ev.Version, ev.State, ev.ValidUntil, ev.QuotaBytes)
+		}
+		if err != nil {
+			return Result{}, err
 		}
 	}
 	if _, err := tx.Exec(ctx, `UPDATE mimas.entitlement_events SET outcome = $3, entitlement_id = $4,
 		applied_seq = CASE WHEN $3 = 'applied' THEN (SELECT change_seq FROM mimas.entitlements WHERE id = $4) END
 		WHERE integration = $1 AND event_id = $2`, ev.Integration, ev.EventID, string(verdict), id); err != nil {
-		return Result{}, "", err
+		return Result{}, err
+	}
+	if s.pause != nil {
+		s.pause(ev, "written")
 	}
 	e, err := get(ctx, tx, ev.Integration, ev.ExternalID)
-	return Result{Entitlement: e}, verdict, err
+	return Result{Event: EventResult{EventID: ev.EventID, Version: ev.Version, Outcome: verdict}, Current: e}, err
 }
 
 // decide compares an event with the locked right.
-func (s *Store) decide(ev Event, userID, currentUser string, current int64) outcome {
+func decide(ev Event, userID, currentUser string, current int64) Outcome {
 	if userID != currentUser {
-		return userMismatch
+		return OutcomeUserMismatch
 	}
 	if ev.Version <= current {
-		return stale
+		return OutcomeStale
 	}
-	return applied
+	return OutcomeApplied
 }
 
-// replay answers a repeated event_id with the outcome stored for it.
-func replay(ctx context.Context, tx pgx.Tx, ev Event, digest []byte) (Result, outcome, error) {
+// replay answers a repeated event_id: the outcome stored for it, unchanged,
+// and the right as it is now.
+func replay(ctx context.Context, tx pgx.Tx, ev Event, digest []byte) (Result, error) {
 	var stored []byte
 	var verdict *string
 	if err := tx.QueryRow(ctx, `SELECT request_sha256, outcome FROM mimas.entitlement_events
 		WHERE integration = $1 AND event_id = $2`, ev.Integration, ev.EventID).Scan(&stored, &verdict); err != nil {
-		return Result{}, "", err
+		return Result{}, err
 	}
 	if string(stored) != string(digest) {
-		return Result{}, "", ErrEventReused
+		return Result{}, ErrEventReused
 	}
 	if verdict == nil {
-		return Result{}, "", errors.New("event recorded without an outcome")
+		return Result{}, errors.New("event recorded without an outcome")
 	}
 	e, err := get(ctx, tx, ev.Integration, ev.ExternalID)
 	if err != nil {
-		return Result{}, "", err
+		return Result{}, err
 	}
-	return Result{Entitlement: e, Replay: true}, outcome(*verdict), nil
+	return Result{Event: EventResult{EventID: ev.EventID, Version: ev.Version, Outcome: Outcome(*verdict), Replay: true}, Current: e}, nil
 }

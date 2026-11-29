@@ -278,8 +278,6 @@ func (h *handler) fail(w http.ResponseWriter, operation string, err error) {
 		status, code, message = http.StatusBadRequest, "bad_request", err.Error()
 	case errors.Is(err, entitlements.ErrEventReused):
 		status, code, message = http.StatusConflict, "event_id_reused", err.Error()
-	case errors.Is(err, entitlements.ErrUserMismatch):
-		status, code, message = http.StatusConflict, "user_mismatch", err.Error()
 	case errors.Is(err, entitlements.ErrNotFound):
 		status, code, message = http.StatusNotFound, "not_found", err.Error()
 	case errors.Is(err, auth.ErrAlreadySetUp):

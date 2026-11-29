@@ -116,12 +116,23 @@ func TestMockPanelContractDuplicatesReorderingAndRetriesNeverWidenAccess(t *test
 					mu.Lock()
 					statuses[r.status]++
 					mu.Unlock()
+					sentVersion := float64(ev.body["version"].(int64))
+					event, _ := r.body["event"].(map[string]any)
+					current, _ := r.body["current"].(map[string]any)
+					if event == nil || current == nil || event["event_id"] != ev.body["event_id"] || event["version"] != sentVersion {
+						t.Errorf("seed %d: reply without the event and the current right: %s", seed, r.raw)
+						continue
+					}
 					switch r.status {
 					case 200:
+						// Applied, now or on first delivery; the right is at least this version.
+						if event["outcome"] != "applied" || current["version"].(float64) < sentVersion {
+							t.Errorf("seed %d: 200 for %s v%v: %s", seed, ev.externalID, sentVersion, r.raw)
+						}
 					case 409:
 						// Only an older version may be refused, and the right is already newer.
-						if r.body["error"] != "stale_version" || r.body["current_version"].(float64) < float64(ev.body["version"].(int64)) {
-							t.Errorf("seed %d: unexpected 409 for %s v%d: %s", seed, ev.externalID, ev.body["version"], r.raw)
+						if r.body["error"] != "stale_version" || event["outcome"] != "stale" || current["version"].(float64) <= sentVersion {
+							t.Errorf("seed %d: unexpected 409 for %s v%v: %s", seed, ev.externalID, sentVersion, r.raw)
 						}
 					default:
 						t.Errorf("seed %d: %s v%d: status %d: %s", seed, ev.externalID, ev.body["version"], r.status, r.raw)
@@ -173,15 +184,27 @@ func TestStaleReactivationOfARevokedRightIsRefused(t *testing.T) {
 	e.expect(put("e1", 1, "active", "2027-01-01T00:00:00Z"), 200, "create")
 	e.expect(put("e3", 3, "revoked", nil), 200, "revoke")
 	r := e.expect(put("e2", 2, "active", "2099-01-01T00:00:00Z"), 409, "late reactivation")
-	if r.body["error"] != "stale_version" || r.body["current_version"].(float64) != 3 {
+	event, current := r.body["event"].(map[string]any), r.body["current"].(map[string]any)
+	if r.body["error"] != "stale_version" || event["outcome"] != "stale" || event["replay"] != false || current["version"].(float64) != 3 {
 		t.Fatalf("stale reply: %s", r.raw)
 	}
+	// A replay answers the stored outcome of the event and, separately, the
+	// right as it is now: e1 was applied, the right has since been revoked.
 	r = e.expect(put("e1", 1, "active", "2027-01-01T00:00:00Z"), 200, "replayed creation")
 	if r.header.Get("Idempotent-Replay") != "true" {
 		t.Fatal("replay not marked")
 	}
-	if ent := r.body["entitlement"].(map[string]any); ent["state"] != "revoked" || ent["effective"] != "revoked" {
+	event, current = r.body["event"].(map[string]any), r.body["current"].(map[string]any)
+	if event["outcome"] != "applied" || event["replay"] != true || event["version"].(float64) != 1 {
+		t.Fatalf("replay lost the stored outcome: %s", r.raw)
+	}
+	if current["state"] != "revoked" || current["effective"] != "revoked" || current["version"].(float64) != 3 {
 		t.Fatalf("replay re-opened the right: %s", r.raw)
+	}
+	// The replay of a refused event is refused the same way.
+	r = e.expect(put("e2", 2, "active", "2099-01-01T00:00:00Z"), 409, "replayed late reactivation")
+	if event := r.body["event"].(map[string]any); event["outcome"] != "stale" || event["replay"] != true || r.header.Get("Idempotent-Replay") != "true" {
+		t.Fatalf("replayed stale reply: %s", r.raw)
 	}
 	r = e.expect(put("e1", 1, "active", "2099-01-01T00:00:00Z"), 409, "event id reused with a longer validity")
 	if r.body["error"] != "event_id_reused" {

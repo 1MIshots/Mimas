@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/1mishots/mimas/panel/internal/commands"
 	"github.com/1mishots/mimas/panel/internal/db"
 	"github.com/1mishots/mimas/panel/internal/dbtest"
 	"github.com/1mishots/mimas/panel/internal/nodes"
@@ -53,6 +54,7 @@ type env struct {
 	addr  string
 	ca    *pki.CA
 	store *nodes.Store
+	cmds  *commands.Store
 	logs  *logBuffer
 }
 
@@ -87,10 +89,11 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	logs := &logBuffer{}
-	srv := &http.Server{Handler: Handler(store, slog.New(slog.NewJSONHandler(logs, nil))), ReadHeaderTimeout: 5 * time.Second}
+	cmds := commands.New(pool)
+	srv := &http.Server{Handler: Handler(store, cmds, slog.New(slog.NewJSONHandler(logs, nil))), ReadHeaderTimeout: 5 * time.Second}
 	go func() { _ = srv.Serve(tls.NewListener(listener, cfg)) }()
 	t.Cleanup(func() { _ = srv.Close() })
-	return &env{t: t, addr: listener.Addr().String(), ca: ca, store: store, logs: logs}
+	return &env{t: t, addr: listener.Addr().String(), ca: ca, store: store, cmds: cmds, logs: logs}
 }
 
 // client trusts only the panel CA; cert, when set, is the node's identity.

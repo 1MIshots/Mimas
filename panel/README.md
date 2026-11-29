@@ -160,6 +160,19 @@ PUT /api/v1/entitlements/sub-42
    Удостоверение проверяется по БД на каждом запросе; после
    `DELETE /api/v1/nodes/{id}/certificate` нода сразу получает 401.
 
+### Команды нодам
+
+- Нода объявляет в `POST /v1/hello` поле `"command_kinds": ["ping"]`.
+- Администратор ставит команду: `POST /api/v1/nodes/{id}/commands
+  {"kind":"ping","payload":{...},"deadline_in":"10m"}`. Вид, который нода не
+  объявила, — 409 `unsupported_by_node`.
+- Нода забирает команды `POST /v1/commands/poll` (по порядку, не больше 8,
+  неподтверждённые — повторно и без изменений) и подтверждает
+  `POST /v1/commands/ack {"acks":[{"command_id","seq","state":"applied"}]}`;
+  `state` — `applied`, `failed` или `needs_check`.
+- Состояние видно в `GET /api/v1/nodes/{id}/commands`; `blocked_reason`
+  объясняет, почему доставка остановилась.
+
 Проверить настройки без запуска:
 
 ```sh

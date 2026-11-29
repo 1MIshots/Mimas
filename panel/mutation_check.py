@@ -18,12 +18,13 @@ SCHEMA, E2E = "panel/internal/schema", "panel/e2e"
 AUTH, API = "panel/internal/auth", "panel/internal/api"
 ENT = "panel/internal/entitlements"
 PKI, NODES, CONTROL = "panel/internal/pki", "panel/internal/nodes", "panel/internal/control"
+CMD = "panel/internal/commands"
 MIGRATION4 = "../../migrations/00004_nodes.sql"  # relative to a package under panel/internal
 MIGRATION3 = "../../migrations/00003_entitlement_api.sql"  # relative to a package under panel/internal
 MIGRATION = "../../migrations/00001_identity.sql"  # relative to the schema package
 MAIN = "../cmd/mimas-panel/main.go"  # relative to the e2e package
 # These packages need PostgreSQL; without MIMAS_TEST_DATABASE_URL their cases are skipped, not caught.
-NEEDS_DATABASE = {SCHEMA, E2E, AUTH, API, ENT, NODES, CONTROL}
+NEEDS_DATABASE = {SCHEMA, E2E, AUTH, API, ENT, NODES, CONTROL, CMD}
 CASES = [
     ("TTL is required without a default", CFG, "config.go", 'if s.AuthorizationLeaseTTL == "" {', "if false {",
      "TestAuthorizationLeaseTTLIsRequiredAndBounded"),
@@ -285,6 +286,40 @@ CASES = [
      "SELECT id FROM mimas.setup_tokens WHERE token_hash = $1`", "TestSetupRefusesATokenThatExpiredDuringALockWait"),
     ("control endpoint offers HTTP/2", CONTROL, "control.go", 'NextProtos:   []string{"h2", "http/1.1"},', 'NextProtos:   []string{"http/1.1"},',
      "TestControlEndpointNegotiatesHTTP2OnTheRealServePath"),
+    # Step 5b: persistent command queue (ADR-0007, MIM-NODE-002/004).
+    ("numbering locks the node", CMD, "store.go", "SELECT command_kinds FROM mimas.nodes WHERE id = $1 FOR UPDATE`",
+     "SELECT command_kinds FROM mimas.nodes WHERE id = $1`", "TestEnqueueNumbersCommandsPerNodeWithoutGaps"),
+    ("numbers have no gaps", CMD, "store.go", "coalesce(max(seq), 0) + 1", "coalesce(max(seq), 0) + 2",
+     "TestEnqueueNumbersCommandsPerNodeWithoutGaps"),
+    ("only declared kinds are queued", CMD, "store.go", "if !slices.Contains(kinds, kind) {", "if false {",
+     "TestEnqueueRefusesWhatTheNodeDidNotDeclareWithoutTakingANumber"),
+    ("payload must be an object", CMD, "store.go", "compact.Bytes()[0] != '{'", "compact.Bytes()[0] == 0",
+     "TestEnqueueRefusesWhatTheNodeDidNotDeclareWithoutTakingANumber"),
+    ("delivery window bounded", CMD, "store.go", "ORDER BY seq LIMIT $2`, nodeID, Window)", "ORDER BY seq LIMIT $2 + 5`, nodeID, Window)",
+     "TestPollDeliversInOrderWithinAWindowAndRedeliversTheSameBytes"),
+    ("delivery in sequence order", CMD, "store.go", "ORDER BY seq LIMIT $2`", "ORDER BY seq DESC LIMIT $2`",
+     "TestPollDeliversInOrderWithinAWindowAndRedeliversTheSameBytes"),
+    ("finished commands never redelivered", CMD, "store.go", "WHERE node_id = $1 AND finished_at IS NULL\n\t\t\tORDER BY seq",
+     "WHERE node_id = $1\n\t\t\tORDER BY seq", "TestOnlyAFinalAcknowledgementFinishesACommandAndOnlyOnce"),
+    ("undeclared pending command blocks delivery", CMD, "store.go", "if !slices.Contains(kinds, c.Kind) {", "if false {",
+     "TestAnUnsupportedPendingCommandBlocksTheQueueVisibly"),
+    ("nothing is sent past a blocked command", CMD, "store.go", "\t\t\t\tbreak\n\t\t\t}\n\t\t\tids = append(ids, c.ID)",
+     "\t\t\t\tcontinue\n\t\t\t}\n\t\t\tids = append(ids, c.ID)", "TestAnUnsupportedPendingCommandBlocksTheQueueVisibly"),
+    ("acknowledgement states closed", CMD, "store.go",
+     "if ack.State != StateApplied && ack.State != StateFailed && ack.State != StateNeedsCheck {", "if false {",
+     "TestOnlyAFinalAcknowledgementFinishesACommandAndOnlyOnce"),
+    ("only the owner acknowledges", CMD, "store.go", "case owner != nodeID:", "case owner == \"\":",
+     "TestANodeCannotAcknowledgeOrReceiveAnotherNodesCommands"),
+    ("acknowledgement names the right seq", CMD, "store.go", "case seq != ack.Seq:", "case seq < 0:",
+     "TestOnlyAFinalAcknowledgementFinishesACommandAndOnlyOnce"),
+    ("undelivered command cannot be acknowledged", CMD, "store.go", "case state == StateQueued:", "case false:",
+     "TestOnlyAFinalAcknowledgementFinishesACommandAndOnlyOnce"),
+    ("a finished command keeps its result", CMD, "store.go", "case state != StateDelivered:", "case false:",
+     "TestOnlyAFinalAcknowledgementFinishesACommandAndOnlyOnce"),
+    ("acknowledgements bounded in size", CMD, "store.go", "if len([]rune(ack.Reason)) > maxReasonChars {", "if false {",
+     "TestOnlyAFinalAcknowledgementFinishesACommandAndOnlyOnce"),
+    ("hello replaces the declared kinds", CONTROL, "control.go", "if err := h.cmds.SetKinds(r.Context(), nodeID, in.CommandKinds); err != nil {",
+     "if err := error(nil); err != nil {", "TestHelloWithoutAKindBlocksItsCommandsVisibly"),
 ]
 
 

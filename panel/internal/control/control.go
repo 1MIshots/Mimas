@@ -2,7 +2,8 @@
 // ADR-0019): enrollment with a one-time token, then mutual TLS where the
 // node identity comes only from its verified certificate and the database
 // confirms on every request that the certificate is the node's current one.
-// The command channel (ordered delivery, ACK, redelivery) is step 5b.
+// Commands are delivered by polling (step 5b); the HTTP/2 stream with the
+// same contract is step 5c.
 package control
 
 import (
@@ -21,6 +22,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/1mishots/mimas/panel/internal/commands"
 	"github.com/1mishots/mimas/panel/internal/nodes"
 	"github.com/1mishots/mimas/panel/internal/pki"
 )
@@ -51,16 +53,22 @@ func TLSConfig(ca *pki.CA, names []string) (*tls.Config, error) {
 
 type handler struct {
 	store  *nodes.Store
+	cmds   *commands.Store
 	logger *slog.Logger
 }
 
+// maxAcks bounds the acknowledgements in one request.
+const maxAcks = 4 * commands.Window
+
 // Handler returns the control endpoint routes.
-func Handler(store *nodes.Store, logger *slog.Logger) http.Handler {
-	h := &handler{store: store, logger: logger}
+func Handler(store *nodes.Store, cmds *commands.Store, logger *slog.Logger) http.Handler {
+	h := &handler{store: store, cmds: cmds, logger: logger}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/enroll", h.enroll)
 	mux.HandleFunc("POST /v1/hello", h.node(h.hello))
 	mux.HandleFunc("POST /v1/heartbeat", h.node(h.heartbeat))
+	mux.HandleFunc("POST /v1/commands/poll", h.node(h.poll))
+	mux.HandleFunc("POST /v1/commands/ack", h.node(h.ack))
 	return mux
 }
 
@@ -96,7 +104,7 @@ func (h *handler) fail(w http.ResponseWriter, operation string, err error) {
 	switch {
 	case errors.As(err, &tooLarge):
 		reply(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "too_large"})
-	case errors.Is(err, errBadJSON), errors.Is(err, nodes.ErrInvalidCSR), errors.Is(err, nodes.ErrInvalid):
+	case errors.Is(err, errBadJSON), errors.Is(err, nodes.ErrInvalidCSR), errors.Is(err, nodes.ErrInvalid), errors.Is(err, commands.ErrInvalid):
 		reply(w, http.StatusBadRequest, map[string]string{"error": "bad_request", "message": err.Error()})
 	case errors.Is(err, nodes.ErrInvalidToken):
 		reply(w, http.StatusUnauthorized, map[string]string{"error": "invalid_token"})
@@ -166,9 +174,10 @@ func claims(w http.ResponseWriter, claimed, nodeID string) bool {
 
 func (h *handler) hello(w http.ResponseWriter, r *http.Request, nodeID string) {
 	var in struct {
-		NodeID           string `json:"node_id"`
-		ProtocolVersions []int  `json:"protocol_versions"`
-		AgentVersion     string `json:"agent_version"`
+		NodeID           string   `json:"node_id"`
+		ProtocolVersions []int    `json:"protocol_versions"`
+		AgentVersion     string   `json:"agent_version"`
+		CommandKinds     []string `json:"command_kinds"`
 	}
 	if err := decode(w, r, &in); err != nil {
 		h.fail(w, "hello", err)
@@ -191,7 +200,13 @@ func (h *handler) hello(w http.ResponseWriter, r *http.Request, nodeID string) {
 		h.fail(w, "hello", err)
 		return
 	}
-	reply(w, http.StatusOK, map[string]any{"node_id": nodeID, "protocol_version": chosen})
+	// Each hello replaces the declared kinds: an older agent that comes back
+	// without a kind no longer receives it (N/N-1).
+	if err := h.cmds.SetKinds(r.Context(), nodeID, in.CommandKinds); err != nil {
+		h.fail(w, "hello", err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"node_id": nodeID, "protocol_version": chosen, "command_kinds": commands.Kinds()})
 }
 
 func (h *handler) heartbeat(w http.ResponseWriter, r *http.Request, nodeID string) {
@@ -216,4 +231,80 @@ func (h *handler) heartbeat(w http.ResponseWriter, r *http.Request, nodeID strin
 		return
 	}
 	reply(w, http.StatusOK, map[string]any{"server_time": time.Now().UTC()})
+}
+
+func (h *handler) poll(w http.ResponseWriter, r *http.Request, nodeID string) {
+	var in struct {
+		NodeID string `json:"node_id"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		h.fail(w, "poll", err)
+		return
+	}
+	if !claims(w, in.NodeID, nodeID) {
+		return
+	}
+	delivered, blocked, err := h.cmds.Poll(r.Context(), nodeID)
+	if err != nil {
+		h.fail(w, "poll", err)
+		return
+	}
+	out := make([]map[string]any, 0, len(delivered))
+	for _, c := range delivered {
+		out = append(out, map[string]any{"command_id": c.ID, "seq": c.Seq, "kind": c.Kind, "deadline": c.Deadline.UTC(),
+			"checksum": c.Checksum, "payload": c.Payload})
+	}
+	body := map[string]any{"commands": out, "blocked": nil}
+	if blocked != nil {
+		body["blocked"] = map[string]any{"seq": blocked.Seq, "reason": blocked.Reason}
+	}
+	reply(w, http.StatusOK, body)
+}
+
+// ack records each acknowledgement on its own and answers a status for
+// each, so one refused result does not lose the others.
+func (h *handler) ack(w http.ResponseWriter, r *http.Request, nodeID string) {
+	var in struct {
+		NodeID string `json:"node_id"`
+		Acks   []struct {
+			CommandID string `json:"command_id"`
+			Seq       int64  `json:"seq"`
+			State     string `json:"state"`
+			Reason    string `json:"reason"`
+		} `json:"acks"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		h.fail(w, "ack", err)
+		return
+	}
+	if !claims(w, in.NodeID, nodeID) {
+		return
+	}
+	if len(in.Acks) > maxAcks {
+		h.fail(w, "ack", fmt.Errorf("%w: at most %d acknowledgements per request", commands.ErrInvalid, maxAcks))
+		return
+	}
+	results := make([]map[string]any, 0, len(in.Acks))
+	for _, a := range in.Acks {
+		err := h.cmds.Ack(r.Context(), nodeID, commands.Ack{CommandID: a.CommandID, Seq: a.Seq, State: a.State, Reason: a.Reason})
+		status := "recorded"
+		switch {
+		case err == nil:
+		case errors.Is(err, commands.ErrInvalid):
+			status = "invalid"
+		case errors.Is(err, commands.ErrNotFound):
+			status = "not_found"
+		case errors.Is(err, commands.ErrForbidden):
+			status = "forbidden"
+		case errors.Is(err, commands.ErrNotDelivered):
+			status = "not_delivered"
+		case errors.Is(err, commands.ErrConflict):
+			status = "conflict"
+		default:
+			h.fail(w, "ack", err)
+			return
+		}
+		results = append(results, map[string]any{"command_id": a.CommandID, "status": status})
+	}
+	reply(w, http.StatusOK, map[string]any{"results": results})
 }

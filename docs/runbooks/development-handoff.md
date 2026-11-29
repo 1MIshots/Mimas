@@ -2,6 +2,7 @@
 
 ## Текущий срез
 
+- **A1 шаг 5b (ветка `feat/a1-commands`, поверх `feat/a1-nodes`):** очередь команд (`panel/COMMANDS-REPORT.md`). Пакет `panel/internal/commands`, маршруты `/v1/commands/poll|ack` в `panel/internal/control`, `/api/v1/nodes/{id}/commands` в `panel/internal/api/nodes.go`, миграция `00005_commands.sql`. Следующее — 5c.
 - **A1 шаг 5a (ветка `feat/a1-nodes`, поверх `feat/a1-entitlements`):** ноды и управляющий endpoint (ADR-0019 proposed, `panel/NODES-REPORT.md`). Пакеты `panel/internal/pki`, `panel/internal/nodes`, `panel/internal/control`, маршруты `panel/internal/api/nodes.go`, миграция `00004_nodes.sql`, команда `init-ca`, блок `control` в настройках. Следующее — 5b.
 - **A1 шаг 4 (ветка `feat/a1-entitlements`, PR #23 в `main`; #21 и #22 слиты):** Entitlement API (ADR-0018 proposed, `panel/ENTITLEMENTS-REPORT.md`). Пакет `panel/internal/entitlements`, маршруты в `panel/internal/api/entitlements.go`, mock внешней панели — `panel/internal/api/mockpanel_test.go`, миграция `00003_entitlement_api.sql`. Следующее — шаг 5.
 - **A1 шаг 3 (PR #22, слит в `main` 2026-11-29):** вход администратора, сессии, API-токены (ADR-0017 accepted с правками, `panel/AUTH-REPORT.md`). Новые пакеты `panel/internal/auth` (сервис, PBKDF2, токены) и `panel/internal/api` (`/api/v1`), миграция `00002_auth.sql`, команда `setup-token`. Тесты auth/api требуют PostgreSQL; мутации — `python3 panel/mutation_check.py` (64). Следующее — шаг 4 (Entitlement API).

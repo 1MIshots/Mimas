@@ -38,7 +38,10 @@ func TLSConfig(ca *pki.CA, names []string) (*tls.Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	// NextProtos enables HTTP/2 (ADR-0007): http.Server.Serve speaks h2 on a
+	// TLS listener only when the connection negotiated it by ALPN.
 	return &tls.Config{
+		NextProtos:   []string{"h2", "http/1.1"},
 		MinVersion:   tls.VersionTLS13,
 		Certificates: []tls.Certificate{cert},
 		ClientAuth:   tls.VerifyClientCertIfGiven,

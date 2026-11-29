@@ -100,7 +100,7 @@ func TestNodeEnrollmentWithTheRealBinary(t *testing.T) {
 		if cert != nil {
 			tc.Certificates = []tls.Certificate{*cert}
 		}
-		return &http.Client{Transport: &http.Transport{TLSClientConfig: tc}, Timeout: 10 * time.Second}
+		return &http.Client{Transport: &http.Transport{TLSClientConfig: tc, ForceAttemptHTTP2: true}, Timeout: 10 * time.Second}
 	}
 	post := func(hc *http.Client, path string, body any) (int, map[string]any) {
 		data, _ := json.Marshal(body)
@@ -109,6 +109,10 @@ func TestNodeEnrollmentWithTheRealBinary(t *testing.T) {
 			t.Fatalf("%s: %v", path, err)
 		}
 		defer resp.Body.Close()
+		// ADR-0007: the real binary speaks HTTP/2 on the control endpoint.
+		if resp.ProtoMajor != 2 || resp.TLS == nil || resp.TLS.NegotiatedProtocol != "h2" {
+			t.Fatalf("%s over %s, ALPN %q; want HTTP/2", path, resp.Proto, resp.TLS.NegotiatedProtocol)
+		}
 		var out map[string]any
 		_ = json.NewDecoder(resp.Body).Decode(&out)
 		return resp.StatusCode, out

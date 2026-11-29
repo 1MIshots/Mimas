@@ -181,10 +181,21 @@ func (s *Store) Enroll(ctx context.Context, token string, csrDER []byte) (*x509.
 	}
 	certDigest := sha256.Sum256(cert.Raw)
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// Lock the token row first, then check and spend it in a second
+		// statement with the real clock: now() is the transaction start, and
+		// a condition checked before a lock wait is not re-checked when the
+		// other transaction leaves the row unchanged (Codex review, PR #24).
 		var tokenID string
-		err := tx.QueryRow(ctx, `UPDATE mimas.node_enrollment_tokens SET used_at = now()
-			WHERE token_hash = $1 AND node_id = $2 AND used_at IS NULL AND expires_at > now() RETURNING id`,
+		err := tx.QueryRow(ctx, `SELECT id FROM mimas.node_enrollment_tokens WHERE token_hash = $1 AND node_id = $2 FOR UPDATE`,
 			digest(token), nodeID).Scan(&tokenID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrInvalidToken
+		}
+		if err != nil {
+			return err
+		}
+		err = tx.QueryRow(ctx, `UPDATE mimas.node_enrollment_tokens SET used_at = clock_timestamp()
+			WHERE id = $1 AND used_at IS NULL AND expires_at > clock_timestamp() RETURNING id`, tokenID).Scan(&tokenID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrInvalidToken
 		}

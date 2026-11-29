@@ -685,3 +685,63 @@ func TestRightsTokenCarriesItsIntegration(t *testing.T) {
 		t.Fatalf("rights token without integration accepted by the database: %v", err)
 	}
 }
+
+// The same class as the Codex finding on node enrollment (PR #24): a setup
+// token that expires while the setup transaction waits for its row lock
+// must be refused; now() would still be the transaction start time.
+func TestSetupRefusesATokenThatExpiredDuringALockWait(t *testing.T) {
+	s, pool := fixture(t)
+	ctx := testCtx(t)
+	token, err := s.CreateSetupToken(ctx, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(t, pool, `UPDATE mimas.setup_tokens SET expires_at = clock_timestamp() + interval '3 seconds'`)
+	blocker, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer blocker.Rollback(context.Background())
+	if _, err := blocker.Exec(ctx, `SELECT id FROM mimas.setup_tokens FOR UPDATE`); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.CompleteSetup(ctx, token, "admin", password)
+		done <- err
+	}()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		var waiting bool
+		if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
+			AND wait_event_type = 'Lock' AND query LIKE '%mimas.setup_tokens%')`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("setup did not reach the expected lock wait")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	for {
+		var expired bool
+		if err := pool.QueryRow(ctx, `SELECT clock_timestamp() > expires_at FROM mimas.setup_tokens`).Scan(&expired); err != nil {
+			t.Fatal(err)
+		}
+		if expired {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := blocker.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; !errors.Is(err, ErrInvalidSetupToken) {
+		t.Fatalf("setup token expired during the lock wait: %v", err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM mimas.admins`); n != 0 {
+		t.Fatalf("%d administrators created with an expired token", n)
+	}
+}

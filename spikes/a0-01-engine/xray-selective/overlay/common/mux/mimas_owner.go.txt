@@ -1,0 +1,15 @@
+package mux
+
+import (
+	"context"
+	"github.com/xtls/xray-core/common/session"
+)
+
+type xudpOwnerKey struct {
+	ID    [8]byte
+	Owner *session.RevocationScope
+}
+
+func makeXUDPOwnerKey(ctx context.Context, id [8]byte) xudpOwnerKey {
+	return xudpOwnerKey{ID: id, Owner: session.RevocationScopeFromContext(ctx)}
+}

@@ -1,0 +1,58 @@
+{
+  "xray": "Xray 26.10.31 (Xray, Penetrates Everything.) a4a3dff (go1.27.3 linux/amd64)",
+  "binary_sha256": "cc4b84d3069569f297a61f04b914f2bb37e9d202fd7b84cb50def1fc30fd40e1",
+  "loopback_only": true,
+  "cases": [
+    {
+      "mode": "vision",
+      "action": "socket-kill-block",
+      "alice_download_exited": true,
+      "observed_exit_ms": 1138,
+      "alice_payload_still_grows": false,
+      "bob_payload_grows": true,
+      "bob_download_running": true,
+      "alice_server_transports_before": 1,
+      "alice_server_transport_states_after": [],
+      "alice_new_allowed": false,
+      "bob_new_allowed": true,
+      "same_server_pid": true,
+      "alice_marked_sockets_after_probe": 0,
+      "bob_marked_sockets_after_probe": 2
+    },
+    {
+      "mode": "vision",
+      "action": "socket-kill-block",
+      "alice_download_exited": false,
+      "observed_exit_ms": null,
+      "alice_payload_still_grows": false,
+      "bob_payload_grows": true,
+      "bob_download_running": true,
+      "alice_server_transports_before": 1,
+      "alice_server_transport_states_after": [
+        "ESTAB"
+      ],
+      "alice_new_allowed": false,
+      "bob_new_allowed": true,
+      "same_server_pid": true,
+      "alice_marked_sockets_after_probe": 0,
+      "bob_marked_sockets_after_probe": 2
+    },
+    {
+      "mode": "vision",
+      "action": "socket-kill-block",
+      "alice_download_exited": true,
+      "observed_exit_ms": 1091,
+      "alice_payload_still_grows": false,
+      "bob_payload_grows": true,
+      "bob_download_running": true,
+      "alice_server_transports_before": 1,
+      "alice_server_transport_states_after": [],
+      "alice_new_allowed": false,
+      "bob_new_allowed": true,
+      "same_server_pid": true,
+      "alice_marked_sockets_after_probe": 0,
+      "bob_marked_sockets_after_probe": 2
+    }
+  ],
+  "vision_socket_kill_passed": false
+}

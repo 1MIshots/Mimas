@@ -1,0 +1,18 @@
+{
+  "applied": 20,
+  "direct_upstream_without_proxy_rejected": true,
+  "executions": 20,
+  "frontend_http2": true,
+  "go_version": "go1.24.13",
+  "identity_header_injection_rejected": true,
+  "missing_front_certificate_rejected": true,
+  "nginx_binary_sha256": "6fa7bcff852a5498e63940784fb42f1419e7a54ac4272ea470bec9c46f2fb254",
+  "nginx_version": "nginx version: nginx/1.24.0 (Ubuntu)",
+  "nodes": 2,
+  "revoked_node_rejected": true,
+  "source_commit": "dbe16c5555d77005999bfb8aba4865ffce96fa23",
+  "transport": "HTTPS polling; stream explicitly 505 on nginx 1.24 HTTP/1.1 upstream",
+  "upstream_connections": 3,
+  "upstream_mtls": true,
+  "wrong_upstream_name_rejected": true
+}

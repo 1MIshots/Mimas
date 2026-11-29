@@ -1,0 +1,172 @@
+package inbound
+
+import (
+	"context"
+	"errors"
+	"github.com/xtls/xray-core/common/protocol"
+	"github.com/xtls/xray-core/common/session"
+	"github.com/xtls/xray-core/common/uuid"
+	"github.com/xtls/xray-core/proxy/vless"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func mimasUser(email string) *protocol.MemoryUser {
+	return &protocol.MemoryUser{Email: email, Account: &vless.MemoryAccount{ID: protocol.NewID(uuid.New())}}
+}
+func mimasUsers(t *testing.T) (*revocationUsers, *protocol.MemoryUser, *protocol.MemoryUser) {
+	t.Helper()
+	r := newRevocationUsers(new(vless.MemoryValidator))
+	a, b := mimasUser("alice"), mimasUser("bob")
+	if err := r.Add(a); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Add(b); err != nil {
+		t.Fatal(err)
+	}
+	return r, r.validator.GetByEmail("alice"), r.validator.GetByEmail("bob")
+}
+
+func TestMimasUsersRevokeIsSelectiveAndWaits(t *testing.T) {
+	r, a, b := mimasUsers(t)
+	stopped := make(chan struct{})
+	scope, release, err := r.Attach(a, func() { close(stopped) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	var bobStopped atomic.Bool
+	bob, bobRelease, err := r.Attach(b, func() { bobStopped.Store(true) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bobRelease()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() { result <- r.Remove(ctx, "ALICE") }()
+	select {
+	case <-stopped:
+	case <-ctx.Done():
+		t.Fatal("Alice's resource was not stopped")
+	}
+	select {
+	case <-result:
+		t.Fatal("remove confirmed before resource release")
+	case <-time.After(10 * time.Millisecond):
+	}
+	if scope.Context().Err() != context.Canceled || bob.Context().Err() != nil || bobStopped.Load() {
+		t.Fatal("wrong authorization scope canceled")
+	}
+	release()
+	if err := <-result; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMimasUsersStaleAuthenticationCannotEnterReaddedGeneration(t *testing.T) {
+	r, a, _ := mimasUsers(t)
+	if err := r.Remove(context.Background(), a.Email); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Add(a); err != nil {
+		t.Fatal(err)
+	} // even reusing the caller's pointer must be a fresh generation
+	current := r.validator.GetByEmail(a.Email)
+	if current == a {
+		t.Fatal("re-add reused an old authentication identity")
+	}
+	if _, release, err := r.Attach(a, func() {}); err == nil {
+		release()
+		t.Fatal("stale authentication entered the new generation")
+	}
+	if _, release, err := r.Attach(current, func() {}); err != nil {
+		t.Fatal(err)
+	} else {
+		release()
+	}
+}
+
+func TestMimasUsersTimedOutRemoveRetainsBarrierForRetry(t *testing.T) {
+	r, a, _ := mimasUsers(t)
+	_, release, err := r.Attach(a, func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if err := r.Remove(ctx, a.Email); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal("unreleased work was confirmed", err)
+	}
+	if err := r.Add(a); err == nil {
+		t.Fatal("re-add bypassed a still-draining generation")
+	}
+	release()
+	if err := r.Remove(context.Background(), a.Email); err != nil {
+		t.Fatal("retry forgot retired resources", err)
+	}
+	if err := r.Add(a); err != nil {
+		t.Fatal("fully drained user cannot be re-added", err)
+	}
+	if _, release, err := r.Attach(a, func() {}); err == nil {
+		release()
+		t.Fatal("old generation revived")
+	}
+}
+
+func TestMimasUsersRegistrationRevokeRace(t *testing.T) {
+	for trial := 0; trial < 50; trial++ {
+		r, a, _ := mimasUsers(t)
+		scopes := make(chan *session.RevocationScope, 20)
+		gate := make(chan struct{})
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		var wg sync.WaitGroup
+		for i := 0; i < 20; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-gate
+				scope, release, err := r.Attach(a, func() {})
+				if err != nil {
+					return
+				}
+				defer release()
+				scopes <- scope
+				select {
+				case <-scope.Context().Done():
+				case <-ctx.Done():
+				}
+			}()
+		}
+		close(gate)
+		err := r.Remove(ctx, a.Email)
+		cancel()
+		wg.Wait()
+		if err != nil {
+			t.Fatal(err)
+		}
+		close(scopes)
+		for scope := range scopes {
+			if scope.Context().Err() != context.Canceled {
+				t.Fatal("late registration escaped the revoke barrier")
+			}
+		}
+	}
+}
+
+func TestMimasUsersCloseRejectsFutureUserAndSession(t *testing.T) {
+	r, a, _ := mimasUsers(t)
+	if err := r.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Add(mimasUser("charlie")); err == nil {
+		t.Fatal("closed inbound admitted a new user")
+	}
+	if _, release, err := r.Attach(a, func() {}); err == nil {
+		release()
+		t.Fatal("closed inbound admitted a session")
+	}
+}

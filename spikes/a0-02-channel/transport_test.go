@@ -49,6 +49,9 @@ func newHarness(t *testing.T, cfg PanelConfig) *harness {
 		t.Fatal(err)
 	}
 	srv := httptest.NewUnstartedServer(panel.Handler())
+	srv.Listener = BoundControlListener(srv.Listener, 256)
+	srv.Config.ReadHeaderTimeout = 5 * time.Second
+	srv.Config.MaxHeaderBytes = 16 << 10
 	srv.EnableHTTP2 = true
 	srv.TLS = ServerTLS(ca, cert)
 	srv.StartTLS()
@@ -100,6 +103,7 @@ func (h *harness) enroll(id string) *node {
 		h.t.Fatal(err)
 	}
 	n.client = &NodeClient{BaseURL: h.url, HTTP: ControlHTTPClient(cert, pool, "panel.test"), Agent: agent, NodeID: id}
+	h.t.Cleanup(n.client.Close)
 	return n
 }
 
@@ -175,7 +179,7 @@ func TestControlRequiresClientCert(t *testing.T) {
 	h.enroll("node-a")
 	plain := &http.Client{Transport: &http.Transport{ForceAttemptHTTP2: true,
 		TLSClientConfig: &tls.Config{RootCAs: h.ca.Pool(), ServerName: "panel.test", MinVersion: tls.VersionTLS13}}}
-	for _, path := range []string{"/v1/poll", "/v1/stream"} {
+	for _, path := range []string{"/v1/hello", "/v1/poll", "/v1/stream"} {
 		resp, err := plain.Post(h.url+path, "application/json", strings.NewReader(`{}`))
 		if err != nil {
 			t.Fatal(err)

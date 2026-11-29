@@ -1,0 +1,237 @@
+package session
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestMimasRevokeCancelsScopeAndFencesNewJoin(t *testing.T) {
+	scope := NewRevocationScope()
+	if err := scope.Revoke(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if scope.Context().Err() != context.Canceled {
+		t.Fatal("scope still authorizes detached work")
+	}
+	if release, ok := scope.Join(nil); ok {
+		release()
+		t.Fatal("revoked generation admitted new work")
+	}
+}
+
+func TestMimasRevokeWaitsForResourceRelease(t *testing.T) {
+	scope := NewRevocationScope()
+	stopped := make(chan struct{})
+	var calls atomic.Int32
+	release, ok := scope.Join(func() { calls.Add(1); close(stopped) })
+	if !ok {
+		t.Fatal("fresh generation refused work")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() { result <- scope.Revoke(ctx) }()
+	select {
+	case <-stopped:
+	case <-ctx.Done():
+		t.Fatal("stop callback was not invoked")
+	}
+	select {
+	case <-result:
+		t.Fatal("revoke confirmed before resource release")
+	case <-time.After(10 * time.Millisecond):
+	}
+	release()
+	release()
+	if err := <-result; err != nil {
+		t.Fatal(err)
+	}
+	if err := scope.Revoke(ctx); err != nil || calls.Load() != 1 {
+		t.Fatal("repeated revoke invoked stop twice")
+	}
+}
+
+func TestMimasRevokeTimeoutNeverReopensGeneration(t *testing.T) {
+	scope := NewRevocationScope()
+	release, _ := scope.Join(func() {})
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if err := scope.Revoke(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal("unreleased work was confirmed")
+	}
+	if next, ok := scope.Join(nil); ok {
+		next()
+		t.Fatal("timeout reopened the authorization barrier")
+	}
+	release()
+	if err := scope.Revoke(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMimasStopCallbacksRunOutsideScopeLock(t *testing.T) {
+	scope := NewRevocationScope()
+	var release func()
+	var called atomic.Bool
+	release, _ = scope.Join(func() {
+		called.Store(true)
+		if extra, ok := scope.Join(nil); ok {
+			extra()
+		}
+		release()
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := scope.Revoke(ctx); err != nil {
+		t.Fatal("stop callback deadlocked with scope lock", err)
+	}
+	if !called.Load() {
+		t.Fatal("stop callback was skipped")
+	}
+}
+
+func TestMimasScopeJoinRevokeRaceAndIsolation(t *testing.T) {
+	for trial := 0; trial < 50; trial++ {
+		alice, bob := NewRevocationScope(), NewRevocationScope()
+		bobRelease, _ := bob.Join(func() { t.Error("Alice revoked Bob") })
+		var workers sync.WaitGroup
+		start := make(chan struct{})
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		for i := 0; i < 20; i++ {
+			workers.Add(1)
+			go func() {
+				defer workers.Done()
+				<-start
+				release, ok := alice.Join(func() {})
+				if !ok {
+					return
+				}
+				defer release()
+				select {
+				case <-alice.Context().Done():
+				case <-ctx.Done():
+				}
+			}()
+		}
+		close(start)
+		err := alice.Revoke(ctx)
+		cancel()
+		if err != nil {
+			t.Fatal(err)
+		}
+		workers.Wait()
+		if alice.Context().Err() != context.Canceled {
+			t.Fatal("racing workers kept their authorization")
+		}
+		if bob.Context().Err() != nil {
+			t.Fatal("another user's context was canceled")
+		}
+		bobRelease()
+	}
+}
+
+func TestMimasScopeSurvivesMuxContextCopies(t *testing.T) {
+	scope := NewRevocationScope()
+	ctx := ContextWithRevocationScope(context.Background(), scope)
+	ctx = SubContextFromMuxInbound(ctx)
+	ctx = ContextWithTimeoutOnly(ctx, true)
+	if RevocationScopeFromContext(ctx) != scope {
+		t.Fatal("detached Mux/XUDP context lost its owner")
+	}
+}
+
+func TestMimasBlockedStopCannotIgnoreRevokeDeadline(t *testing.T) {
+	scope := NewRevocationScope()
+	blocker := make(chan struct{})
+	entered := make(chan struct{})
+	release, _ := scope.Join(func() { <-blocker })
+	release() // An ended resource cannot leave a stop callback in the snapshot.
+	liveRelease, _ := scope.Join(func() { close(entered); <-blocker })
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() { result <- scope.Revoke(ctx) }()
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		close(blocker)
+		t.Fatal("stop callback did not start")
+	}
+	liveRelease()
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			close(blocker)
+			t.Fatal("blocked stop was falsely confirmed", err)
+		}
+	case <-time.After(time.Second):
+		close(blocker)
+		t.Fatal("blocking stop defeated the caller deadline")
+	}
+	close(blocker)
+	if err := scope.Revoke(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMimasConcurrentRevokeCannotConfirmBeforeContextCancellation(t *testing.T) {
+	scope := NewRevocationScope()
+	entered, allow := make(chan struct{}), make(chan struct{})
+	cancel := scope.cancel
+	scope.cancel = func() { close(entered); <-allow; cancel() }
+	first := make(chan error, 1)
+	go func() { first <- scope.Revoke(context.Background()) }()
+	<-entered
+	ctx, finish := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer finish()
+	err := scope.Revoke(ctx)
+	close(allow)
+	if firstErr := <-first; firstErr != nil {
+		t.Fatal(firstErr)
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal("concurrent caller confirmed before cancellation", err)
+	}
+}
+
+func TestMimasDetachedContextSurvivesTransportButNotUserRevoke(t *testing.T) {
+	scope := NewRevocationScope()
+	transport, closeTransport := context.WithCancel(ContextWithRevocationScope(context.Background(), scope))
+	detached, closeDetached := IndependentRevocationContext(transport)
+	defer closeDetached()
+	closeTransport()
+	if detached.Err() != nil {
+		t.Fatal("ordinary transport detach destroyed XUDP")
+	}
+	if err := scope.Revoke(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-detached.Done():
+	case <-time.After(time.Second):
+		t.Fatal("detached XUDP escaped user revocation")
+	}
+}
+
+func TestMimasAlreadyRevokedDetachedContextCannotBeginWork(t *testing.T) {
+	scope := NewRevocationScope()
+	scope.Revoke(context.Background())
+	ctx, cancel := IndependentRevocationContext(ContextWithRevocationScope(context.Background(), scope))
+	defer cancel()
+	if ctx.Err() != context.Canceled {
+		t.Fatal("late detached work ignored the authorization barrier")
+	}
+}
+
+func TestMimasDetachedContextRetainsAccountingOwner(t *testing.T) {
+	scope := NewRevocationScope()
+	ctx, cancel := IndependentRevocationContext(ContextWithRevocationScope(context.Background(), scope))
+	defer cancel()
+	if RevocationScopeFromContext(ctx) != scope {
+		t.Fatal("detached work lost its accounting owner")
+	}
+}

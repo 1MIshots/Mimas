@@ -1,0 +1,29 @@
+{
+  "client": "Windows amd64",
+  "server": "Ubuntu 24.04 amd64 test VPS",
+  "destination_port": 443,
+  "observed_client_source_port": 52862,
+  "local_443_listener_count_at_observation": 0,
+  "default_route_interface": "Happ TUN",
+  "bound_route_interface": "Ethernet",
+  "bound_source_is_private_ipv4": true,
+  "direct_ethernet_full_probe": "results-two-host-ethernet.json",
+  "paired_recheck": {
+    "same_binary_and_running_panel": true,
+    "token": "already consumed by successful full probe",
+    "default_route": "enrollment network timeout",
+    "ethernet_source_binding": "authenticated TLS then HTTP 403: expected one-time token refusal"
+  },
+  "packet_observation": {
+    "default_route_initial_attempt_observed_flows": 0,
+    "loopback_control_observed_lines": 275,
+    "loopback_control_full_probe_succeeded": true,
+    "raw_packets_addresses_and_payloads_saved": false
+  },
+  "happ_tunnel_still_up_after_test": true,
+  "default_route_still_happ_after_test": true,
+  "global_routes_vpn_ssh_firewall_changed": false,
+  "temporary_panel_stopped": true,
+  "remaining_server_listener_ports": [22],
+  "limits": "Single functional direct-path run; precise failure inside the Happ route, long idle, NAT changes and 50-node load remain untested."
+}

@@ -1,0 +1,97 @@
+package task_test
+
+import (
+	"context"
+	"errors"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/xtls/xray-core/common/session"
+	"github.com/xtls/xray-core/common/task"
+)
+
+func TestMimasTaskCancellationWaitsForFinalAccounting(t *testing.T) {
+	mimasLateAccounting(t, false)
+}
+
+func TestMimasTaskErrorRetainsSiblingAccounting(t *testing.T) {
+	mimasLateAccounting(t, true)
+}
+
+func mimasLateAccounting(t *testing.T, earlyError bool) {
+	t.Helper()
+	scope := session.NewRevocationScope()
+	ctx := session.ContextWithRevocationScope(scope.Context(), scope)
+	entered, allow, finished := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var counter atomic.Int64
+	worker := func() error {
+		defer close(finished)
+		close(entered)
+		<-allow // Model the last counted I/O completing after task.Run returns.
+		counter.Add(7)
+		return nil
+	}
+	var released atomic.Bool
+	release := func() {
+		if released.CompareAndSwap(false, true) {
+			close(allow)
+		}
+	}
+	t.Cleanup(func() { release(); <-finished })
+	returned := make(chan error, 1)
+	go func() {
+		if earlyError {
+			returned <- task.Run(ctx, worker, func() error { <-entered; return errors.New("sibling failed") })
+		} else {
+			returned <- task.Run(ctx, worker)
+		}
+	}()
+	<-entered
+	if earlyError {
+		if err := <-returned; err == nil {
+			t.Fatal("first task error was lost")
+		}
+	}
+	deadline, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+	defer cancel()
+	if err := scope.Revoke(deadline); !errors.Is(err, context.DeadlineExceeded) {
+		t.Error("revoke confirmed while a worker can still change its counter", err)
+	}
+	if !earlyError {
+		select {
+		case err := <-returned:
+			if !errors.Is(err, context.Canceled) {
+				t.Error("Run did not return cancellation", err)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("Run must return so its caller can close blocked I/O")
+		}
+	}
+	if counter.Load() != 0 {
+		t.Fatal("accounting gate was bypassed")
+	}
+	release()
+	deadline2, cancel2 := context.WithTimeout(context.Background(), time.Second)
+	defer cancel2()
+	if err := scope.Revoke(deadline2); err != nil {
+		t.Fatal(err)
+	}
+	<-finished
+	if counter.Load() != 7 {
+		t.Fatal("final accounting was not visible before confirmation")
+	}
+}
+
+func TestMimasRevokedTaskCannotStartWork(t *testing.T) {
+	scope := session.NewRevocationScope()
+	if err := scope.Revoke(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ctx := session.ContextWithRevocationScope(context.Background(), scope)
+	var calls atomic.Int64
+	err := task.Run(ctx, func() error { calls.Add(1); return nil })
+	if !errors.Is(err, context.Canceled) || calls.Load() != 0 {
+		t.Fatal("task started after revocation", err, calls.Load())
+	}
+}

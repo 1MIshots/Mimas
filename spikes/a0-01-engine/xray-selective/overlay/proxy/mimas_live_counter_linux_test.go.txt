@@ -1,0 +1,105 @@
+package proxy_test
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"net"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/xtls/xray-core/app/dispatcher"
+	"github.com/xtls/xray-core/app/stats"
+	"github.com/xtls/xray-core/common/buf"
+	"github.com/xtls/xray-core/common/session"
+	"github.com/xtls/xray-core/common/signal"
+	"github.com/xtls/xray-core/proxy"
+)
+
+func mimasTCPPair(t *testing.T) (*net.TCPConn, *net.TCPConn) {
+	t.Helper()
+	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	client, err := net.DialTCP("tcp4", nil, listener.Addr().(*net.TCPAddr))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := listener.AcceptTCP()
+	if err != nil {
+		client.Close()
+		t.Fatal(err)
+	}
+	return client, server
+}
+
+type mimasCopyWriter struct {
+	buf.Writer
+	calls atomic.Int64
+}
+
+func (w *mimasCopyWriter) WriteMultiBuffer(b buf.MultiBuffer) error {
+	w.calls.Add(1)
+	return w.Writer.WriteMultiBuffer(b)
+}
+
+func TestMimasLiveCounterVisibleBeforeCopyEnds(t *testing.T) { mimasLiveCopy(t, true) }
+func TestMimasUncountedCopyRetainsKernelPath(t *testing.T)   { mimasLiveCopy(t, false) }
+
+func mimasLiveCopy(t *testing.T, userAccounting bool) {
+	t.Helper()
+	origin, reader := mimasTCPPair(t)
+	destination, writer := mimasTCPPair(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ctx = session.ContextWithInbound(ctx, &session.Inbound{CanSpliceCopy: 1})
+	ctx = session.ContextWithOutbounds(ctx, []*session.Outbound{{CanSpliceCopy: 1}})
+	timer := signal.CancelAfterInactivity(ctx, cancel, time.Minute)
+	count := new(stats.Counter)
+	observed := &mimasCopyWriter{Writer: buf.NewWriter(writer)}
+	var output buf.Writer = observed
+	if userAccounting {
+		output = &dispatcher.SizeStatWriter{Counter: count, Writer: observed}
+	}
+	finished := make(chan error, 1)
+	go func() { finished <- proxy.CopyRawConnIfExist(ctx, reader, writer, output, timer, nil) }()
+	defer func() {
+		origin.Close()
+		reader.Close()
+		destination.Close()
+		writer.Close()
+		timer.SetTimeout(0)
+		select {
+		case <-finished:
+		case <-time.After(time.Second):
+			t.Error("copy worker leaked")
+		}
+	}()
+	payload := bytes.Repeat([]byte("accounted"), 8192)
+	origin.SetWriteDeadline(time.Now().Add(time.Second))
+	if _, err := origin.Write(payload); err != nil {
+		t.Fatal(err)
+	}
+	destination.SetReadDeadline(time.Now().Add(time.Second))
+	received := make([]byte, len(payload))
+	if _, err := io.ReadFull(destination, received); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(received, payload) {
+		t.Fatal("payload changed")
+	}
+	select {
+	case <-finished:
+		t.Fatal("test must observe a still-active copy")
+	default:
+	}
+	if got := count.Value(); userAccounting && got != int64(len(payload)) {
+		t.Fatalf("live flow delivered %d bytes but reported %d until close", len(payload), got)
+	}
+	if !userAccounting && observed.calls.Load() != 0 {
+		t.Fatal("uncounted flow lost its direct kernel path")
+	}
+}

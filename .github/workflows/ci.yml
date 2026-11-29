@@ -9,6 +9,94 @@ permissions:
   contents: read
 
 jobs:
+  xray-selective:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Isolated pinned Xray source
+        run: git clone --depth 1 --branch v26.10.31 https://github.com/XTLS/Xray-core.git "$GITHUB_WORKSPACE/.xray-selective-source"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+          cache-dependency-path: .xray-selective-source/go.sum
+      - name: Revocation barrier, races, mutations and stock-client loopback proof
+        run: |
+          export MIMAS_XRAY_SOURCE="$GITHUB_WORKSPACE/.xray-selective-source"
+          export MIMAS_XRAY_ARTIFACTS="$RUNNER_TEMP/xray-selective-results"
+          bash spikes/a0-01-engine/xray-selective/build_and_check.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: experimental-xray-selective
+          path: ${{ runner.temp }}/xray-selective-results/
+          if-no-files-found: warn
+
+  nginx:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Extract nginx without installing a system service
+        run: |
+          sudo apt-get update -qq
+          mkdir -p "$RUNNER_TEMP/nginx-tools"
+          cd "$RUNNER_TEMP/nginx-tools"
+          apt-get download nginx
+          dpkg-deb -x nginx_*.deb root
+          root/usr/sbin/nginx -v
+      - name: Private mTLS upstream, identity isolation and mutations
+        env:
+          MIMAS_NGINX_REQUIRED: '1'
+        run: |
+          export MIMAS_NGINX_BIN="$RUNNER_TEMP/nginx-tools/root/usr/sbin/nginx"
+          export MIMAS_NGINX_REPORT="$RUNNER_TEMP/nginx-result.json"
+          go test -race -count=1 -v ./spikes/a0-02-channel -run 'TestTrustedProxy|TestProxyBoundary|TestIdentityHeader|TestNginx'
+          unset MIMAS_NGINX_REPORT
+          python3 spikes/a0-02-channel/proxy_mutation_check.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nginx-result
+          path: ${{ runner.temp }}/nginx-result.json
+          if-no-files-found: warn
+
+  restore:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build pinned age CLI (isolated from application go.mod)
+        run: |
+          GOBIN="$RUNNER_TEMP/age-tools" go install filippo.io/age/cmd/...@v1.3.2
+          "$RUNNER_TEMP/age-tools/age" --version
+      - name: Authenticated archive and PostgreSQL 18 recovery
+        env:
+          MIMAS_AGE_REQUIRED: '1'
+          MIMAS_PG_REQUIRED: '1'
+          MIMAS_PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          export MIMAS_AGE_BIN="$RUNNER_TEMP/age-tools/age"
+          export MIMAS_AGE_KEYGEN="$RUNNER_TEMP/age-tools/age-keygen"
+          go test -race -count=1 -v ./spikes/a0-06-restore
+          python3 spikes/a0-06-restore/mutation_check.py
+
   go:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -25,8 +113,12 @@ jobs:
         run: go vet ./...
       - name: tests (race detector)
         run: go test -race -count=1 ./...
+      - name: Bounded envelope framing fuzz
+        run: go test -run '^$' -fuzz '^FuzzEnvelopeFraming$' -fuzztime 20s -parallel 2 ./spikes/a0-02-channel
       - name: build linux/arm64
         run: GOOS=linux GOARCH=arm64 go build ./...
+      - name: Channel safety, bounded messages and legacy compatibility mutations
+        run: python3 spikes/a0-02-channel/mutation_check.py
 
   shell:
     runs-on: ubuntu-24.04
@@ -38,3 +130,8 @@ jobs:
           files=$(git ls-files '*.sh')
           for f in $files; do bash -n "$f"; done
           shellcheck -S error $files
+      - name: A0-01 measurement regression tests (Python stdlib)
+        run: |
+          python3 -m unittest discover -v -s spikes/a0-01-engine -p 'test_*.py'
+          python3 spikes/a0-01-engine/selective_mutation_check.py
+          python3 spikes/a0-01-engine/counter_mutation_check.py

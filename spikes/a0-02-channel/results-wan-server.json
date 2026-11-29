@@ -1,0 +1,22 @@
+{
+  "success": true,
+  "result": {
+    "Final": true,
+    "Success": true,
+    "Nodes": 50,
+    "Grants": 5000,
+    "Enqueued": 3000,
+    "Applied": 3000,
+    "PeakOffline": 50,
+    "HealthyP95MS": 180.299,
+    "DisruptedP95MS": 62420.088,
+    "RecoveryAllOnlineMS": 3589.981,
+    "ElapsedSeconds": 600.00007459,
+    "HealthyCommands": 2650,
+    "DisruptedCommands": 350,
+    "Heartbeats": 5435,
+    "GoVersion": "go1.24.13",
+    "Arch": "amd64",
+    "Scope": "two hosts; independent mTLS nodes; synthetic grant digests; test-listener blackhole; no host route/firewall changes or actual NAT migration"
+  }
+}

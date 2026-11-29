@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 )
 
@@ -15,6 +16,8 @@ type NodeState struct {
 	Journal            map[string]*Ack `json:"journal"` // command_id → latest ack
 	ConfigRevision     string          `json:"config_revision"`
 	AccessStateVersion uint64          `json:"access_state_version"`
+	AccessHash         string          `json:"access_hash"`
+	ApplyStatus        string          `json:"apply_status"`
 }
 
 // Store persists NodeState atomically.
@@ -34,12 +37,15 @@ type AgentConfig struct {
 	RecoveryPub ed25519.PublicKey // pinned at enrollment
 	MaxSkew     time.Duration     // reject messages whose issued_at is further from local time
 	Now         func() time.Time
+	Engine      EngineCapabilities
 }
 
 // Agent is the transport-independent command processor of Mimas Node.
 type Agent struct {
-	cfg   AgentConfig
-	state NodeState
+	operationMu sync.Mutex // serialize commands; a slow handler does not block State
+	stateMu     sync.RWMutex
+	cfg         AgentConfig
+	state       NodeState
 }
 
 // NewAgent loads persisted state.
@@ -57,11 +63,31 @@ func NewAgent(cfg AgentConfig) (*Agent, error) {
 	if st.Journal == nil {
 		st.Journal = map[string]*Ack{}
 	}
+	for _, ack := range st.Journal {
+		if ack.State == StateAccepted {
+			st.ApplyStatus = StateNeedsCheck
+			break
+		}
+	}
 	return &Agent{cfg: cfg, state: st}, nil
 }
 
 // State returns a copy of the current state.
-func (a *Agent) State() NodeState { return a.state.clone() }
+func (a *Agent) State() NodeState {
+	a.stateMu.RLock()
+	defer a.stateMu.RUnlock()
+	return a.state.clone()
+}
+
+// statusSnapshot avoids copying the potentially long command journal on every
+// heartbeat. Only committed metadata leaves the state lock.
+func (a *Agent) statusSnapshot() NodeState {
+	a.stateMu.RLock()
+	defer a.stateMu.RUnlock()
+	return NodeState{Epoch: a.state.Epoch, LastSeq: a.state.LastSeq,
+		ConfigRevision: a.state.ConfigRevision, AccessStateVersion: a.state.AccessStateVersion,
+		AccessHash: a.state.AccessHash, ApplyStatus: a.state.ApplyStatus}
+}
 
 func (s NodeState) clone() NodeState {
 	c := s
@@ -76,6 +102,8 @@ func (s NodeState) clone() NodeState {
 // Handle processes one inbound envelope and returns the reply (an ack) if any.
 // An error means nothing may be acknowledged (e.g. state could not be persisted).
 func (a *Agent) Handle(env Envelope) (*Envelope, error) {
+	a.operationMu.Lock()
+	defer a.operationMu.Unlock()
 	switch env.Type {
 	case TypeCommand:
 		if env.Command == nil {
@@ -95,7 +123,7 @@ func (a *Agent) Handle(env Envelope) (*Envelope, error) {
 
 func (a *Agent) reply(in Envelope, ack *Ack) *Envelope {
 	return &Envelope{
-		ProtocolVersion: ProtocolVersion,
+		ProtocolVersion: in.ProtocolVersion,
 		ControlEpoch:    a.state.Epoch,
 		NodeID:          a.cfg.NodeID,
 		MessageID:       "ack-" + in.MessageID,
@@ -123,7 +151,7 @@ func (a *Agent) handleCommand(env Envelope) (*Ack, error) {
 
 	// Message-level checks: nothing is journaled, nothing is consumed.
 	switch {
-	case env.ProtocolVersion != ProtocolVersion:
+	case !supportedVersion(env.ProtocolVersion):
 		return reject(false, "protocol version %d not supported", env.ProtocolVersion)
 	case env.NodeID != a.cfg.NodeID:
 		return reject(false, "addressed to %q", env.NodeID)
@@ -140,6 +168,7 @@ func (a *Agent) handleCommand(env Envelope) (*Ack, error) {
 		if prev.State == StateAccepted {
 			// Crashed between intent and result: outcome unknown.
 			next := a.state.clone()
+			next.ApplyStatus = StateNeedsCheck
 			next.Journal[c.CommandID] = &Ack{CommandID: c.CommandID, Seq: c.Seq, State: StateNeedsCheck,
 				Reason: "node restarted while applying; reconcile state before retrying"}
 			if err := a.commit(next); err != nil {
@@ -164,6 +193,7 @@ func (a *Agent) handleCommand(env Envelope) (*Ack, error) {
 	final := func(state, reason string) (*Ack, error) {
 		next := a.state.clone()
 		next.LastSeq = c.Seq
+		next.ApplyStatus = state
 		ack := &Ack{CommandID: c.CommandID, Seq: c.Seq, State: state, Reason: reason}
 		next.Journal[c.CommandID] = ack
 		if err := a.commit(next); err != nil {
@@ -184,6 +214,7 @@ func (a *Agent) handleCommand(env Envelope) (*Ack, error) {
 	// Persist the intent before executing, so a crash is detectable.
 	intent := a.state.clone()
 	intent.LastSeq = c.Seq
+	intent.ApplyStatus = "applying"
 	intent.Journal[c.CommandID] = &Ack{CommandID: c.CommandID, Seq: c.Seq, State: StateAccepted}
 	if err := a.commit(intent); err != nil {
 		return nil, err
@@ -196,6 +227,7 @@ func (a *Agent) handleCommand(env Envelope) (*Ack, error) {
 		next = a.state.clone() // a failed handler must not leave partial state
 	}
 	ack := &Ack{CommandID: c.CommandID, Seq: c.Seq, State: state, Reason: reason}
+	next.ApplyStatus = state
 	next.Journal[c.CommandID] = ack
 	if err := a.commit(next); err != nil {
 		return nil, err
@@ -209,7 +241,7 @@ func (a *Agent) handleAdvance(env Envelope) error {
 	switch {
 	case ea == nil:
 		return errors.New("agent: epoch advance missing")
-	case env.ProtocolVersion != ProtocolVersion:
+	case !supportedVersion(env.ProtocolVersion):
 		return fmt.Errorf("agent: protocol version %d not supported", env.ProtocolVersion)
 	case env.NodeID != a.cfg.NodeID || ea.NodeID != a.cfg.NodeID:
 		return fmt.Errorf("%w: epoch advance for another node", ErrIdentity)
@@ -231,7 +263,9 @@ func (a *Agent) commit(next NodeState) error {
 	if err := a.cfg.Store.Save(next); err != nil {
 		return fmt.Errorf("agent: persist state: %w", err)
 	}
+	a.stateMu.Lock()
 	a.state = next
+	a.stateMu.Unlock()
 	return nil
 }
 

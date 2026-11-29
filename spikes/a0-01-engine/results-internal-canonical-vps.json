@@ -1,0 +1,113 @@
+{
+  "source_commit": "f4dc6d6b07717a6709d924e5a04aacc9a588289e",
+  "upstream_commit": "a4a3dff5b20c2faae567b742c172c7b95e75c083",
+  "server_sha256": "8c6f51191e5d92993ec53afb15540352025b97fd93de7167862428eb9cc06a6c",
+  "client_sha256": "cc4b84d3069569f297a61f04b914f2bb37e9d202fd7b84cb50def1fc30fd40e1",
+  "loopback_only": true,
+  "shared_freedom_outbound": true,
+  "revocation_uses_os_socket_kill": false,
+  "detachment_injection_uses_os_socket_kill": true,
+  "cases": [
+    {
+      "mode": "vision",
+      "flows_per_user": 3,
+      "api_ms": 19.905,
+      "observed_exit_ms": 1021.4,
+      "alice_all_exited": true,
+      "alice_payload_stopped": true,
+      "alice_server_states_at_ack": [],
+      "alice_original_transports": 3,
+      "alice_new_allowed": false,
+      "bob_new_allowed": true,
+      "bob_all_payloads_grow": true,
+      "bob_all_running": true,
+      "same_server_pid": true,
+      "readded_alice_allowed": true,
+      "old_downloads_stayed_closed": true,
+      "passed": true
+    },
+    {
+      "mode": "mux",
+      "flows_per_user": 3,
+      "api_ms": 23.591,
+      "observed_exit_ms": 29.891,
+      "alice_all_exited": true,
+      "alice_payload_stopped": true,
+      "alice_server_states_at_ack": [],
+      "alice_original_transports": 1,
+      "alice_new_allowed": false,
+      "bob_new_allowed": true,
+      "bob_all_payloads_grow": true,
+      "bob_all_running": true,
+      "same_server_pid": true,
+      "readded_alice_allowed": true,
+      "old_downloads_stayed_closed": true,
+      "passed": true
+    },
+    {
+      "mode": "udp",
+      "api_ms": 20.75,
+      "detached_transports": 3,
+      "detached_udp_worker_preserved": true,
+      "alice_udp_socket_states_at_ack": [],
+      "bob_udp_socket_states_at_ack": [
+        "UNCONN"
+      ],
+      "alice_echo_after": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "bob_echo_after": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "same_server_pid": true,
+      "passed": true
+    }
+  ],
+  "success": true,
+  "latency_ms_rounded_up_nearest_rank": {
+    "vision": {
+      "api": {
+        "n": 1,
+        "min": 20,
+        "p50": 20,
+        "p95": 20,
+        "p99": 20,
+        "max": 20
+      },
+      "client_exit": {
+        "n": 1,
+        "min": 1022,
+        "p50": 1022,
+        "p95": 1022,
+        "p99": 1022,
+        "max": 1022
+      }
+    },
+    "mux": {
+      "api": {
+        "n": 1,
+        "min": 24,
+        "p50": 24,
+        "p95": 24,
+        "p99": 24,
+        "max": 24
+      },
+      "client_exit": {
+        "n": 1,
+        "min": 30,
+        "p50": 30,
+        "p95": 30,
+        "p99": 30,
+        "max": 30
+      }
+    }
+  }
+}

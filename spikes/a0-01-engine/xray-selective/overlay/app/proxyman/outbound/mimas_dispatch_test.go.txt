@@ -1,0 +1,55 @@
+package outbound
+
+import (
+	"context"
+	"github.com/xtls/xray-core/common/buf"
+	"github.com/xtls/xray-core/common/session"
+	"github.com/xtls/xray-core/transport"
+	"github.com/xtls/xray-core/transport/internet"
+	"io"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+type mimasReader struct{ interrupted atomic.Bool }
+
+func (r *mimasReader) ReadMultiBuffer() (buf.MultiBuffer, error) { return nil, io.EOF }
+func (r *mimasReader) Interrupt()                                { r.interrupted.Store(true) }
+
+type mimasWriter struct{ interrupted atomic.Bool }
+
+func (w *mimasWriter) WriteMultiBuffer(buf.MultiBuffer) error { return nil }
+func (w *mimasWriter) Interrupt()                             { w.interrupted.Store(true) }
+
+type mimasReplacingProxy struct{ entered chan struct{} }
+
+func (p *mimasReplacingProxy) Process(ctx context.Context, link *transport.Link, _ internet.Dialer) error {
+	// Dispatch itself can decorate these fields (endpoint/stat wrappers).
+	// Revoke must retain the original resource instead of reading a mutable link.
+	link.Reader = &mimasReader{}
+	link.Writer = &mimasWriter{}
+	close(p.entered)
+	<-ctx.Done()
+	return ctx.Err()
+}
+func TestMimasDispatchRetainsOriginalResourcesAcrossLinkDecoration(t *testing.T) {
+	scope := session.NewRevocationScope()
+	reader, writer := &mimasReader{}, &mimasWriter{}
+	entered := make(chan struct{})
+	handler := &Handler{proxy: &mimasReplacingProxy{entered: entered}}
+	ctx := session.ContextWithOutbounds(context.Background(), []*session.Outbound{{}})
+	ctx = session.ContextWithRevocationScope(ctx, scope)
+	finished := make(chan struct{})
+	go func() { defer close(finished); handler.Dispatch(ctx, &transport.Link{Reader: reader, Writer: writer}) }()
+	<-entered
+	deadline, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := scope.Revoke(deadline); err != nil {
+		t.Fatal(err)
+	}
+	<-finished
+	if !reader.interrupted.Load() || !writer.interrupted.Load() {
+		t.Fatal("revocation lost the original resource after link fields changed")
+	}
+}

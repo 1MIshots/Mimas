@@ -45,7 +45,24 @@ PUB=$(openssl pkey -in "$W/keys/release.pem" -pubout -outform DER 2>/dev/null | 
 
 publish() { # version
   local v=$1 art="mimas-node-$1-$ARCH"
-  printf '#!/bin/sh\n# dummy agent %s for A0-04: does nothing\nwhile true; do sleep 3600; done\n' "$v" >"$W/dist/$art"
+  # dummy agent: records which writes the hardened unit allows, whether it may
+  # bind port 443, then sleeps
+  cat >"$W/dist/$art" <<EOF
+#!/bin/sh
+# dummy agent $v for A0-04
+r=/var/lib/mimas-node/agent/selftest
+{
+  echo "uid \$(id -u) caps \$(grep CapEff /proc/self/status | cut -f2)"
+  for p in /var/lib/mimas-node/agent/w /etc/mimas-node/identity/w /var/lib/mimas-node/w /var/lib/mimas-node/net/w /etc/mimas-node/w /etc/w /opt/mimas-node/w /usr/local/w; do
+    # touch, not ": >": a failed redirection of a special builtin ends sh
+    if touch "\$p" 2>/dev/null; then echo "write \$p allowed"; rm -f "\$p"; else echo "write \$p denied"; fi
+  done
+  if command -v python3 >/dev/null; then
+    python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 443)); print("bind 443 allowed")' 2>/dev/null || echo "bind 443 denied"
+  fi
+} >"\$r" 2>&1
+while true; do sleep 3600; done
+EOF
   local sum; sum=$(sha256sum "$W/dist/$art" | awk '{print $1}')
   printf 'mimas-manifest v1\nproduct mimas-node\nversion %s\nchannel stable\nartifact %s %s %s\n' "$v" "$ARCH" "$sum" "$art" >"$W/dist/manifest-$v"
   openssl pkeyutl -sign -inkey "$W/keys/release.pem" -rawin -in "$W/dist/manifest-$v" -out "$W/dist/manifest-$v.sig"
@@ -69,6 +86,17 @@ else
   row "1 fresh install 0.1.0" "FAILED — see installer.log"; fi
 row "1b token file permissions" "$(stat -c '%a %U' /etc/mimas-node/enroll.token 2>/dev/null || echo missing)"
 row "1c token printed to log?" "$(grep -q test-token-not-real "$W/installer.log" && echo YES-BAD || echo no)"
+st=/var/lib/mimas-node/agent/selftest
+expect_allowed="/var/lib/mimas-node/agent/w /etc/mimas-node/identity/w"
+bad=""
+for p in $expect_allowed; do grep -qx "write $p allowed" "$st" 2>/dev/null || bad+=" $p:not-writable"; done
+for p in /var/lib/mimas-node/w /var/lib/mimas-node/net/w /etc/mimas-node/w /etc/w /opt/mimas-node/w /usr/local/w; do
+  grep -qx "write $p denied" "$st" 2>/dev/null || bad+=" $p:WRITABLE"
+done
+row "1d agent writes: own dirs only" "${bad:-ok (own state and identity writable; installer state, net/, /etc, /opt, /usr denied)}"
+row "1e agent: uid, bind 443" "$(head -n1 "$st" 2>/dev/null); $(grep -o 'bind 443 [a-z]*' "$st" 2>/dev/null || echo 'python3 missing')"
+row "1f ownership" "$(stat -c '%U %n' /var/lib/mimas-node /var/lib/mimas-node/agent /etc/mimas-node /etc/mimas-node/identity 2>/dev/null | tr '\n' ' ')"
+row "1g systemd-analyze verify" "$(systemd-analyze verify /etc/systemd/system/mimas-node.service 2>&1 | grep -c . | sed 's/^0$/no warnings/')"
 PID1=$(pid)
 
 # 2. re-run without changes: must not restart

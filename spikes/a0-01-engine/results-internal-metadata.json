@@ -1,0 +1,70 @@
+{
+  "date": "2026-11-28",
+  "engine_overlay_source_commit": "f4dc6d6b07717a6709d924e5a04aacc9a588289e",
+  "upstream_commit": "a4a3dff5b20c2faae567b742c172c7b95e75c083",
+  "compiler": "Go 1.27.4 linux/amd64; CGO_ENABLED=0, -trimpath",
+  "patch_git_blob_sha1": "a90467714e0f4b561984b4fed839f8f39c805c43",
+  "overlay_git_blobs": {
+    "spikes/a0-01-engine/xray-selective/overlay/app/proxyman/outbound/mimas_dispatch_test.go.txt": "20d5da7717390991d1352f22e73de78c1b624ca3",
+    "spikes/a0-01-engine/xray-selective/overlay/common/mux/mimas_owner.go.txt": "798ea739bee9204f7a8924db93c41446d703c52a",
+    "spikes/a0-01-engine/xray-selective/overlay/common/mux/mimas_owner_test.go.txt": "cf3fe443ee41ab6c0dbda45d6b246f130cd21a42",
+    "spikes/a0-01-engine/xray-selective/overlay/common/session/mimas_revocation.go.txt": "f2d49364cbcba7f0695e56f2240ab17db4ece515",
+    "spikes/a0-01-engine/xray-selective/overlay/common/session/mimas_revocation_test.go.txt": "1a2360d2ec6dc28fbf92c6f83fc7f344c4eb379d",
+    "spikes/a0-01-engine/xray-selective/overlay/proxy/vless/inbound/mimas_users.go.txt": "0d7e0e196e2fdf2643f089c48867630ce6fef7f8",
+    "spikes/a0-01-engine/xray-selective/overlay/proxy/vless/inbound/mimas_users_test.go.txt": "8d8dc5f19a7a4ad842eab35d0c3988f834f2f8fb"
+  },
+  "vps_matrix": {
+    "file": "results-internal-vps.json",
+    "source_commit": "f4dc6d6b07717a6709d924e5a04aacc9a588289e",
+    "server_sha256": "fd9c97b1218a2e96dc932cf11564ba8c75899ca3576444d4a525cd6322083fb6",
+    "stock_client_sha256": "cc4b84d3069569f297a61f04b914f2bb37e9d202fd7b84cb50def1fc30fd40e1",
+    "vision_trials": 25,
+    "mux_trials": 25,
+    "flows_per_user": 3,
+    "udp_trials": 5,
+    "udp_probes_per_user_per_trial": 5,
+    "success": true,
+    "build_tree": "Windows checkout; untouched upstream text had CRLF; differs in binary hash from canonical LF build"
+  },
+  "canonical_build": {
+    "ci_run_id": 46184060672,
+    "ci_workflow_head_sha": "f4dc6d6b07717a6709d924e5a04aacc9a588289e",
+    "ci_checked_out_merge_sha": "b0f4e6557dd0b394c522846a77f85c291b7281b8",
+    "artifact_id": 15278299794,
+    "artifact_zip_sha256_reported_by_github": "495866fe9efa19c2938a080a916429dfcade1d55353d7c06e119cf97b7b575f2",
+    "stock_sha256": "bd8cc428d3374df8725832f0a1a91cbbbe723d68d221ac3457f8cdb4c9df4dec",
+    "patched_sha256": "8c6f51191e5d92993ec53afb15540352025b97fd93de7167862428eb9cc06a6c",
+    "local_fresh_lf_rebuild_matches_both_ci_binaries": true,
+    "ci_runtime_cases": 3,
+    "same_canonical_binary_vps_cases": 3,
+    "vps_stock_client_sha256": "cc4b84d3069569f297a61f04b914f2bb37e9d202fd7b84cb50def1fc30fd40e1"
+  },
+  "recipe_file_sha256": {
+    "prepare.py": "d42f3c178de7f4815b901d06977e5e2d6fb2f6f893232e9a69a23c16d8cb065d",
+    "build_and_check.sh": "99c062d59140a13697131729148ae11072fd079d0b9d91052c00fea3be23b1b3",
+    "overlay_mutation_check.py": "1e85601d45981157b41e489dd4df00768204dc09214463b3241d6f291696d7d6"
+  },
+  "server_os": "Ubuntu 24.04 linux/amd64",
+  "kernel": "6.8.0-31-generic",
+  "logical_cpus": 2,
+  "payload_network": "IPv4 loopback, same source IP, one inbound/shared freedom outbound; REALITY public handshake target",
+  "revocation": "only API rmu; no per-user routing, SO_MARK, OS socket kill or process restart",
+  "fault_injection": "separate exact PID/tuple checked ss -K interruption of Alice transport before UDP revoke; same UDP origin socket must survive reattachment",
+  "not_verified": [
+    "production Agent/ledger",
+    "WAN Panel-to-Node revocation",
+    "Happ on the patched server",
+    "IPv6/other protocols",
+    "1000 active sessions",
+    "TTL/clock/quota integration",
+    "faulty-engine emergency shutdown policy"
+  ],
+  "provenance_checks": {
+    "engine_go_mutations": 17,
+    "python_guard_mutations": 7,
+    "engine_python_tests_linux": 24,
+    "overlay_python_tests_windows": 10,
+    "source_bytes_require_canonical_git_blobs": true,
+    "untracked_including_ignored_refused_before_build": true
+  }
+}

@@ -237,9 +237,35 @@ func TestParseUptimeIsExactToHundredths(t *testing.T) {
 	if err != nil || got != 330855*time.Second+280*time.Millisecond {
 		t.Fatalf("uptime = %v, %v", got, err)
 	}
-	for _, bad := range []string{"", "abc 1", "-1.00 2", "1e3 2", "12.345 1", "12 1"} {
+	for _, bad := range []string{"", "abc 1", "-1.00 2", "1e3 2", "12.345 1", "12.3 1", "12 1"} {
 		if _, err := ParseUptime(bad); err == nil {
 			t.Fatalf("%q accepted", bad)
 		}
+	}
+}
+
+func TestServableUsersExcludeARevokingUserWithAValidLease(t *testing.T) {
+	_, j := started(t, "alice", "bob")
+	for _, u := range []string{"alice", "bob"} {
+		if err := j.InstallLease(lease(t, u, 1)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := j.BeginRevoke("bob"); err != nil {
+		t.Fatal(err)
+	}
+	if got := j.ServableUsers(clock(time.Minute, time.Minute)); !reflect.DeepEqual(got, []string{"alice"}) {
+		t.Fatalf("servable = %v", got)
+	}
+}
+
+func TestFailedLeaseInstallStaysInvisible(t *testing.T) {
+	store, j := started(t, "alice")
+	store.failSave = func() bool { return true }
+	if err := j.InstallLease(lease(t, "alice", 1)); !errors.Is(err, errCrash) {
+		t.Fatal(err)
+	}
+	if got := j.LeaseStatus("alice", clock(time.Minute, time.Minute)); got.State != LeaseNone {
+		t.Fatalf("lease visible without a durable write: %+v", got)
 	}
 }

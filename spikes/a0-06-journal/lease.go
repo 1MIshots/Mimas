@@ -165,12 +165,12 @@ func (j *Journal) leaseUsable(user string, now Clock) bool {
 	return state == LeaseValid || state == LeaseWarning
 }
 
-// ExpiredUsers lists authorized users without a usable lease whose revoke has
-// not started yet.
+// ExpiredUsers lists authorized users without a usable lease. A user already
+// revoking may appear; BeginRevokeExpired is idempotent for it.
 func (j *Journal) ExpiredUsers(now Clock) []string {
 	var out []string
 	for _, u := range sortedKeys(j.state.Authorized) {
-		if !j.state.Revoking[u] && !j.leaseUsable(u, now) {
+		if !j.leaseUsable(u, now) {
 			out = append(out, u)
 		}
 	}

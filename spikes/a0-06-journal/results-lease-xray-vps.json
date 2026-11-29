@@ -1,0 +1,391 @@
+{
+  "source_commit": "e9b7e3d0b995d22c629297278c26510b44e05db2",
+  "upstream_commit": "a4a3dff5b20c2faae567b742c172c7b95e75c083",
+  "server_sha256": "53f9cdd8835c8f36cdfad7223b3ba8128f72f4f41ea1856aefbd8a2d1d5fc8ec",
+  "client_sha256": "bd8cc428d3374df8725832f0a1a91cbbbe723d68d221ac3457f8cdb4c9df4dec",
+  "journal_sha256": "e2ee0bc4a877bf7b803331fa7e520dc41c21ca56841919f5fc7215de1bd188dd",
+  "loopback_only": true,
+  "ttl_ms": 3000,
+  "cycles": 20,
+  "repeat": 5,
+  "seed": 31,
+  "host_clock_modified": false,
+  "series": [
+    {
+      "checks": {
+        "A_no_early_revoke": true,
+        "A_new_connection_refused": true,
+        "A_bob_unaffected": true,
+        "A_flows_closed": true,
+        "B_backward_wall_renewal_refused": true,
+        "B_backward_wall_no_extension": true,
+        "C_forward_wall_narrows_now": true,
+        "C_forward_wall_renewal_refused": true,
+        "D_reboot_synced_wall_only": true,
+        "E_reboot_unsynced_expires_all": true,
+        "E_unsynced_renewal_refused": true,
+        "F_restart_materializes_only_servable": true,
+        "one_durable_event_per_expiry": true
+      },
+      "scenarios": {
+        "offline_expiry": {
+          "cycles": 20,
+          "revoke_after_deadline_ms": {
+            "n": 20,
+            "min": 110,
+            "p50": 229,
+            "p95": 367,
+            "p99": 437,
+            "max": 437
+          },
+          "flows_closed_after_deadline_ms": {
+            "n": 20,
+            "min": 1088,
+            "p50": 1185,
+            "p95": 1326,
+            "p99": 1396,
+            "max": 1396
+          },
+          "agent_kills": 8,
+          "no_early_revoke": true,
+          "new_connection_refused": true,
+          "bob_unaffected": true,
+          "flows_closed": true
+        },
+        "wall_backward": {
+          "renewal": {
+            "error": "mimas-journal: panel deadline is beyond TTL plus allowed clock skew"
+          },
+          "revoke_after_deadline_ms": [
+            432,
+            449
+          ]
+        },
+        "wall_forward": {
+          "renewal": {
+            "error": "mimas-journal: authorization lease is missing or expired"
+          },
+          "seconds_to_revoke": 0.28
+        },
+        "reboot_synced": {
+          "revoke_after_deadline_ms": 165
+        },
+        "reboot_unsynced": {
+          "renewal": {
+            "error": "mimas-journal: clock not trusted: authorization is not accepted or extended"
+          }
+        }
+      },
+      "lease_expired_events": 27,
+      "event_reasons": [
+        "after reboot without a usable synchronized clock",
+        "after reboot: synchronized wall clock only",
+        "lease lifetime ended",
+        "wall clock not usable; boot clock governs"
+      ],
+      "agent_kills": 8,
+      "passed": true
+    },
+    {
+      "checks": {
+        "A_no_early_revoke": true,
+        "A_new_connection_refused": true,
+        "A_bob_unaffected": true,
+        "A_flows_closed": true,
+        "B_backward_wall_renewal_refused": true,
+        "B_backward_wall_no_extension": true,
+        "C_forward_wall_narrows_now": true,
+        "C_forward_wall_renewal_refused": true,
+        "D_reboot_synced_wall_only": true,
+        "E_reboot_unsynced_expires_all": true,
+        "E_unsynced_renewal_refused": true,
+        "F_restart_materializes_only_servable": true,
+        "one_durable_event_per_expiry": true
+      },
+      "scenarios": {
+        "offline_expiry": {
+          "cycles": 20,
+          "revoke_after_deadline_ms": {
+            "n": 20,
+            "min": 129,
+            "p50": 291,
+            "p95": 532,
+            "p99": 574,
+            "max": 574
+          },
+          "flows_closed_after_deadline_ms": {
+            "n": 20,
+            "min": 1089,
+            "p50": 1233,
+            "p95": 1379,
+            "p99": 1491,
+            "max": 1491
+          },
+          "agent_kills": 6,
+          "no_early_revoke": true,
+          "new_connection_refused": true,
+          "bob_unaffected": true,
+          "flows_closed": true
+        },
+        "wall_backward": {
+          "renewal": {
+            "error": "mimas-journal: panel deadline is beyond TTL plus allowed clock skew"
+          },
+          "revoke_after_deadline_ms": [
+            395,
+            414
+          ]
+        },
+        "wall_forward": {
+          "renewal": {
+            "error": "mimas-journal: authorization lease is missing or expired"
+          },
+          "seconds_to_revoke": 0.265
+        },
+        "reboot_synced": {
+          "revoke_after_deadline_ms": 259
+        },
+        "reboot_unsynced": {
+          "renewal": {
+            "error": "mimas-journal: clock not trusted: authorization is not accepted or extended"
+          }
+        }
+      },
+      "lease_expired_events": 27,
+      "event_reasons": [
+        "after reboot without a usable synchronized clock",
+        "after reboot: synchronized wall clock only",
+        "lease lifetime ended",
+        "wall clock not usable; boot clock governs"
+      ],
+      "agent_kills": 6,
+      "passed": true
+    },
+    {
+      "checks": {
+        "A_no_early_revoke": true,
+        "A_new_connection_refused": true,
+        "A_bob_unaffected": true,
+        "A_flows_closed": true,
+        "B_backward_wall_renewal_refused": true,
+        "B_backward_wall_no_extension": true,
+        "C_forward_wall_narrows_now": true,
+        "C_forward_wall_renewal_refused": true,
+        "D_reboot_synced_wall_only": true,
+        "E_reboot_unsynced_expires_all": true,
+        "E_unsynced_renewal_refused": true,
+        "F_restart_materializes_only_servable": true,
+        "one_durable_event_per_expiry": true
+      },
+      "scenarios": {
+        "offline_expiry": {
+          "cycles": 20,
+          "revoke_after_deadline_ms": {
+            "n": 20,
+            "min": 130,
+            "p50": 247,
+            "p95": 651,
+            "p99": 828,
+            "max": 828
+          },
+          "flows_closed_after_deadline_ms": {
+            "n": 20,
+            "min": 1101,
+            "p50": 1190,
+            "p95": 1465,
+            "p99": 1587,
+            "max": 1587
+          },
+          "agent_kills": 11,
+          "no_early_revoke": true,
+          "new_connection_refused": true,
+          "bob_unaffected": true,
+          "flows_closed": true
+        },
+        "wall_backward": {
+          "renewal": {
+            "error": "mimas-journal: panel deadline is beyond TTL plus allowed clock skew"
+          },
+          "revoke_after_deadline_ms": [
+            414,
+            427
+          ]
+        },
+        "wall_forward": {
+          "renewal": {
+            "error": "mimas-journal: authorization lease is missing or expired"
+          },
+          "seconds_to_revoke": 0.267
+        },
+        "reboot_synced": {
+          "revoke_after_deadline_ms": 184
+        },
+        "reboot_unsynced": {
+          "renewal": {
+            "error": "mimas-journal: clock not trusted: authorization is not accepted or extended"
+          }
+        }
+      },
+      "lease_expired_events": 27,
+      "event_reasons": [
+        "after reboot without a usable synchronized clock",
+        "after reboot: synchronized wall clock only",
+        "lease lifetime ended",
+        "wall clock not usable; boot clock governs"
+      ],
+      "agent_kills": 11,
+      "passed": true
+    },
+    {
+      "checks": {
+        "A_no_early_revoke": true,
+        "A_new_connection_refused": true,
+        "A_bob_unaffected": true,
+        "A_flows_closed": true,
+        "B_backward_wall_renewal_refused": true,
+        "B_backward_wall_no_extension": true,
+        "C_forward_wall_narrows_now": true,
+        "C_forward_wall_renewal_refused": true,
+        "D_reboot_synced_wall_only": true,
+        "E_reboot_unsynced_expires_all": true,
+        "E_unsynced_renewal_refused": true,
+        "F_restart_materializes_only_servable": true,
+        "one_durable_event_per_expiry": true
+      },
+      "scenarios": {
+        "offline_expiry": {
+          "cycles": 20,
+          "revoke_after_deadline_ms": {
+            "n": 20,
+            "min": 140,
+            "p50": 293,
+            "p95": 551,
+            "p99": 595,
+            "max": 595
+          },
+          "flows_closed_after_deadline_ms": {
+            "n": 20,
+            "min": 1123,
+            "p50": 1238,
+            "p95": 1530,
+            "p99": 1535,
+            "max": 1535
+          },
+          "agent_kills": 11,
+          "no_early_revoke": true,
+          "new_connection_refused": true,
+          "bob_unaffected": true,
+          "flows_closed": true
+        },
+        "wall_backward": {
+          "renewal": {
+            "error": "mimas-journal: panel deadline is beyond TTL plus allowed clock skew"
+          },
+          "revoke_after_deadline_ms": [
+            399,
+            418
+          ]
+        },
+        "wall_forward": {
+          "renewal": {
+            "error": "mimas-journal: authorization lease is missing or expired"
+          },
+          "seconds_to_revoke": 0.269
+        },
+        "reboot_synced": {
+          "revoke_after_deadline_ms": 167
+        },
+        "reboot_unsynced": {
+          "renewal": {
+            "error": "mimas-journal: clock not trusted: authorization is not accepted or extended"
+          }
+        }
+      },
+      "lease_expired_events": 27,
+      "event_reasons": [
+        "after reboot without a usable synchronized clock",
+        "after reboot: synchronized wall clock only",
+        "lease lifetime ended",
+        "wall clock not usable; boot clock governs"
+      ],
+      "agent_kills": 11,
+      "passed": true
+    },
+    {
+      "checks": {
+        "A_no_early_revoke": true,
+        "A_new_connection_refused": true,
+        "A_bob_unaffected": true,
+        "A_flows_closed": true,
+        "B_backward_wall_renewal_refused": true,
+        "B_backward_wall_no_extension": true,
+        "C_forward_wall_narrows_now": true,
+        "C_forward_wall_renewal_refused": true,
+        "D_reboot_synced_wall_only": true,
+        "E_reboot_unsynced_expires_all": true,
+        "E_unsynced_renewal_refused": true,
+        "F_restart_materializes_only_servable": true,
+        "one_durable_event_per_expiry": true
+      },
+      "scenarios": {
+        "offline_expiry": {
+          "cycles": 20,
+          "revoke_after_deadline_ms": {
+            "n": 20,
+            "min": 169,
+            "p50": 276,
+            "p95": 547,
+            "p99": 557,
+            "max": 557
+          },
+          "flows_closed_after_deadline_ms": {
+            "n": 20,
+            "min": 1128,
+            "p50": 1209,
+            "p95": 1381,
+            "p99": 1498,
+            "max": 1498
+          },
+          "agent_kills": 10,
+          "no_early_revoke": true,
+          "new_connection_refused": true,
+          "bob_unaffected": true,
+          "flows_closed": true
+        },
+        "wall_backward": {
+          "renewal": {
+            "error": "mimas-journal: panel deadline is beyond TTL plus allowed clock skew"
+          },
+          "revoke_after_deadline_ms": [
+            410,
+            429
+          ]
+        },
+        "wall_forward": {
+          "renewal": {
+            "error": "mimas-journal: authorization lease is missing or expired"
+          },
+          "seconds_to_revoke": 0.272
+        },
+        "reboot_synced": {
+          "revoke_after_deadline_ms": 142
+        },
+        "reboot_unsynced": {
+          "renewal": {
+            "error": "mimas-journal: clock not trusted: authorization is not accepted or extended"
+          }
+        }
+      },
+      "lease_expired_events": 27,
+      "event_reasons": [
+        "after reboot without a usable synchronized clock",
+        "after reboot: synchronized wall clock only",
+        "lease lifetime ended",
+        "wall clock not usable; boot clock governs"
+      ],
+      "agent_kills": 10,
+      "passed": true
+    }
+  ],
+  "success": true
+}

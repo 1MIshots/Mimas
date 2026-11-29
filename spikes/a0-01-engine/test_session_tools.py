@@ -76,8 +76,11 @@ class ScriptPreflightTests(unittest.TestCase):
                 work = root / "work"
                 environment = dict(os.environ, WORKDIR=str(work), **{name: value})
                 environment["PATH"] = str(root) + os.pathsep + os.environ["PATH"]
+                # The timeout only guards against a hang. Git Bash on Windows was
+                # observed to need more than 5 s to start under load (TimeoutExpired,
+                # 2026-11-29); the assertions below are unchanged.
                 process = subprocess.run(["bash", str(script)], env=environment,
-                                         capture_output=True, text=True, timeout=5)
+                                         capture_output=True, text=True, timeout=30)
                 self.assertNotEqual(process.returncode, 0)
                 self.assertFalse(work.exists(), "invalid input must fail before creating state")
 

@@ -1,0 +1,90 @@
+{
+  "source_commit": "39abfa30c86937c9a3d6a20e915e558e63014ecc",
+  "upstream_commit": "a4a3dff5b20c2faae567b742c172c7b95e75c083",
+  "server_sha256": "c4fcd1d50e35de26b6fdc59798185fb30ae5d275d3708a8032a153505ff250db",
+  "client_sha256": "bd8cc428d3374df8725832f0a1a91cbbbe723d68d221ac3457f8cdb4c9df4dec",
+  "journal_sha256": "3bfa2d0bde6fc2ab668f9e6c6465f30daa3b276b5c42478eb31c51149e3bbadf",
+  "loopback_only": true,
+  "ttl_ms": 3000,
+  "cycles": 2,
+  "repeat": 1,
+  "seed": 43,
+  "host_clock_modified": false,
+  "engine_leases": true,
+  "restart_ttl_ms": 3000,
+  "series": [
+    {
+      "checks": {
+        "A_no_early_revoke": true,
+        "A_new_connection_refused": true,
+        "A_bob_unaffected": true,
+        "A_flows_closed": true,
+        "B_backward_wall_renewal_refused": true,
+        "B_backward_wall_no_extension": true,
+        "C_forward_wall_narrows_now": true,
+        "C_forward_wall_renewal_refused": true,
+        "F_restart_materializes_only_servable": false,
+        "one_durable_event_per_expiry": true
+      },
+      "scenarios": {
+        "offline_expiry": {
+          "cycles": 2,
+          "revoke_after_deadline_ms": {
+            "n": 2,
+            "min": 164,
+            "p50": 164,
+            "p95": 387,
+            "p99": 387,
+            "max": 387
+          },
+          "flows_closed_after_deadline_ms": {
+            "n": 2,
+            "min": 1070,
+            "p50": 1070,
+            "p95": 1077,
+            "p99": 1077,
+            "max": 1077
+          },
+          "agent_kills": 1,
+          "no_early_revoke": true,
+          "new_connection_refused": true,
+          "bob_unaffected": true,
+          "flows_closed": true
+        },
+        "wall_backward": {
+          "renewal": {
+            "error": "mimas-journal: panel deadline is beyond TTL plus allowed clock skew"
+          },
+          "revoke_after_deadline_ms": [
+            433,
+            464
+          ]
+        },
+        "wall_forward": {
+          "renewal": {
+            "error": "mimas-journal: authorization lease is missing or expired"
+          },
+          "seconds_to_revoke": 0.301
+        },
+        "reboot_synced": "unit tests only",
+        "reboot_unsynced": "unit tests only",
+        "restart": {
+          "servable": [
+            "bob"
+          ],
+          "bob_back": false,
+          "alice_refused": true
+        }
+      },
+      "engine_leases": true,
+      "lease_expired_events": 6,
+      "event_reasons": [
+        "lease lifetime ended",
+        "wall clock not usable; boot clock governs"
+      ],
+      "agent_kills": 1,
+      "passed": false
+    }
+  ],
+  "success": false
+}

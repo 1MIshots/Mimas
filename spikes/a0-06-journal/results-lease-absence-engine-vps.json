@@ -1,0 +1,559 @@
+{
+  "source_commit": "64d8484775a6d9839698b2d1a3932fbd4d73cb43",
+  "upstream_commit": "a4a3dff5b20c2faae567b742c172c7b95e75c083",
+  "server_sha256": "c4fcd1d50e35de26b6fdc59798185fb30ae5d275d3708a8032a153505ff250db",
+  "client_sha256": "bd8cc428d3374df8725832f0a1a91cbbbe723d68d221ac3457f8cdb4c9df4dec",
+  "journal_sha256": "3bfa2d0bde6fc2ab668f9e6c6465f30daa3b276b5c42478eb31c51149e3bbadf",
+  "loopback_only": true,
+  "host_clock_modified": false,
+  "engine_leases": true,
+  "repeat": 5,
+  "trials": [
+    {
+      "engine_leases": true,
+      "ttl_ms": 4000,
+      "grace_ms": 1000,
+      "agent_absent_ms": 21042,
+      "agent_absent_after_deadline_ms": 17072,
+      "alice_flows_closed_after_deadline_ms": 2049,
+      "alice_counter_last_change_after_deadline_ms": 10,
+      "alice_bytes_after_deadline_plus_grace": 0,
+      "alice_new_connections_accepted_after_deadline": 0,
+      "samples": [
+        {
+          "after_deadline_s": 2.05,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368527
+        },
+        {
+          "after_deadline_s": 3.12,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368527
+        },
+        {
+          "after_deadline_s": 4.18,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368527
+        },
+        {
+          "after_deadline_s": 5.25,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368527
+        },
+        {
+          "after_deadline_s": 6.31,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368527
+        },
+        {
+          "after_deadline_s": 7.38,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368527
+        },
+        {
+          "after_deadline_s": 8.45,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368527
+        },
+        {
+          "after_deadline_s": 9.52,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368527
+        },
+        {
+          "after_deadline_s": 10.59,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368527
+        },
+        {
+          "after_deadline_s": 11.66,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368527
+        },
+        {
+          "after_deadline_s": 12.72,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368527
+        },
+        {
+          "after_deadline_s": 13.79,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368527
+        },
+        {
+          "after_deadline_s": 14.86,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368527
+        },
+        {
+          "after_deadline_s": 15.93,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368527
+        },
+        {
+          "after_deadline_s": 16.99,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368527
+        }
+      ],
+      "revoked_when_agent_returned": true,
+      "flows_closed_after_return": true,
+      "refused_after_return": true,
+      "event_and_final_after_return": true,
+      "bob_unaffected": true,
+      "guarantee_held": true,
+      "restart_stale_config_refuses_alice": true,
+      "restart_without_lease_file_serves_nobody": true
+    },
+    {
+      "engine_leases": true,
+      "ttl_ms": 4000,
+      "grace_ms": 1000,
+      "agent_absent_ms": 21079,
+      "agent_absent_after_deadline_ms": 17109,
+      "alice_flows_closed_after_deadline_ms": 987,
+      "alice_counter_last_change_after_deadline_ms": -34,
+      "alice_bytes_after_deadline_plus_grace": 0,
+      "alice_new_connections_accepted_after_deadline": 0,
+      "samples": [
+        {
+          "after_deadline_s": 2.06,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1352028
+        },
+        {
+          "after_deadline_s": 3.13,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1352028
+        },
+        {
+          "after_deadline_s": 4.2,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1352028
+        },
+        {
+          "after_deadline_s": 5.27,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1352028
+        },
+        {
+          "after_deadline_s": 6.34,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1352028
+        },
+        {
+          "after_deadline_s": 7.42,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1352028
+        },
+        {
+          "after_deadline_s": 8.49,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1352028
+        },
+        {
+          "after_deadline_s": 9.55,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1352028
+        },
+        {
+          "after_deadline_s": 10.61,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1352028
+        },
+        {
+          "after_deadline_s": 11.68,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1352028
+        },
+        {
+          "after_deadline_s": 12.75,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1352028
+        },
+        {
+          "after_deadline_s": 13.82,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1352028
+        },
+        {
+          "after_deadline_s": 14.89,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1352028
+        },
+        {
+          "after_deadline_s": 15.96,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1352028
+        },
+        {
+          "after_deadline_s": 17.02,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1352028
+        }
+      ],
+      "revoked_when_agent_returned": true,
+      "flows_closed_after_return": true,
+      "refused_after_return": true,
+      "event_and_final_after_return": true,
+      "bob_unaffected": true,
+      "guarantee_held": true,
+      "restart_stale_config_refuses_alice": true,
+      "restart_without_lease_file_serves_nobody": true
+    },
+    {
+      "engine_leases": true,
+      "ttl_ms": 4000,
+      "grace_ms": 1000,
+      "agent_absent_ms": 21032,
+      "agent_absent_after_deadline_ms": 17064,
+      "alice_flows_closed_after_deadline_ms": 950,
+      "alice_counter_last_change_after_deadline_ms": -25,
+      "alice_bytes_after_deadline_plus_grace": 0,
+      "alice_new_connections_accepted_after_deadline": 0,
+      "samples": [
+        {
+          "after_deadline_s": 2.02,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1360220
+        },
+        {
+          "after_deadline_s": 3.09,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1360220
+        },
+        {
+          "after_deadline_s": 4.16,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1360220
+        },
+        {
+          "after_deadline_s": 5.22,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1360220
+        },
+        {
+          "after_deadline_s": 6.28,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1360220
+        },
+        {
+          "after_deadline_s": 7.35,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1360220
+        },
+        {
+          "after_deadline_s": 8.41,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1360220
+        },
+        {
+          "after_deadline_s": 9.48,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1360220
+        },
+        {
+          "after_deadline_s": 10.56,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1360220
+        },
+        {
+          "after_deadline_s": 11.62,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1360220
+        },
+        {
+          "after_deadline_s": 12.7,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1360220
+        },
+        {
+          "after_deadline_s": 13.77,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1360220
+        },
+        {
+          "after_deadline_s": 14.84,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1360220
+        },
+        {
+          "after_deadline_s": 15.91,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1360220
+        },
+        {
+          "after_deadline_s": 16.97,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1360220
+        }
+      ],
+      "revoked_when_agent_returned": true,
+      "flows_closed_after_return": true,
+      "refused_after_return": true,
+      "event_and_final_after_return": true,
+      "bob_unaffected": true,
+      "guarantee_held": true,
+      "restart_stale_config_refuses_alice": true,
+      "restart_without_lease_file_serves_nobody": true
+    },
+    {
+      "engine_leases": true,
+      "ttl_ms": 4000,
+      "grace_ms": 1000,
+      "agent_absent_ms": 20039,
+      "agent_absent_after_deadline_ms": 16074,
+      "alice_flows_closed_after_deadline_ms": 2038,
+      "alice_counter_last_change_after_deadline_ms": -5,
+      "alice_bytes_after_deadline_plus_grace": 0,
+      "alice_new_connections_accepted_after_deadline": 0,
+      "samples": [
+        {
+          "after_deadline_s": 2.04,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368412
+        },
+        {
+          "after_deadline_s": 3.1,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368412
+        },
+        {
+          "after_deadline_s": 4.18,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368412
+        },
+        {
+          "after_deadline_s": 5.25,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368412
+        },
+        {
+          "after_deadline_s": 6.34,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368412
+        },
+        {
+          "after_deadline_s": 7.4,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368412
+        },
+        {
+          "after_deadline_s": 8.48,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368412
+        },
+        {
+          "after_deadline_s": 9.54,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368412
+        },
+        {
+          "after_deadline_s": 10.62,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368412
+        },
+        {
+          "after_deadline_s": 11.69,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368412
+        },
+        {
+          "after_deadline_s": 12.76,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368412
+        },
+        {
+          "after_deadline_s": 13.85,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368412
+        },
+        {
+          "after_deadline_s": 14.92,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368412
+        },
+        {
+          "after_deadline_s": 15.99,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368412
+        }
+      ],
+      "revoked_when_agent_returned": true,
+      "flows_closed_after_return": true,
+      "refused_after_return": true,
+      "event_and_final_after_return": true,
+      "bob_unaffected": true,
+      "guarantee_held": true,
+      "restart_stale_config_refuses_alice": true,
+      "restart_without_lease_file_serves_nobody": true
+    },
+    {
+      "engine_leases": true,
+      "ttl_ms": 4000,
+      "grace_ms": 1000,
+      "agent_absent_ms": 20048,
+      "agent_absent_after_deadline_ms": 16082,
+      "alice_flows_closed_after_deadline_ms": 996,
+      "alice_counter_last_change_after_deadline_ms": -7,
+      "alice_bytes_after_deadline_plus_grace": 0,
+      "alice_new_connections_accepted_after_deadline": 0,
+      "samples": [
+        {
+          "after_deadline_s": 2.07,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368527
+        },
+        {
+          "after_deadline_s": 3.16,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368527
+        },
+        {
+          "after_deadline_s": 4.23,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368527
+        },
+        {
+          "after_deadline_s": 5.31,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368527
+        },
+        {
+          "after_deadline_s": 6.37,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368527
+        },
+        {
+          "after_deadline_s": 7.44,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368527
+        },
+        {
+          "after_deadline_s": 8.51,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368527
+        },
+        {
+          "after_deadline_s": 9.58,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368527
+        },
+        {
+          "after_deadline_s": 10.64,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368527
+        },
+        {
+          "after_deadline_s": 11.71,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368527
+        },
+        {
+          "after_deadline_s": 12.78,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368527
+        },
+        {
+          "after_deadline_s": 13.86,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368527
+        },
+        {
+          "after_deadline_s": 14.93,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368527
+        },
+        {
+          "after_deadline_s": 15.99,
+          "alice_new_connection": false,
+          "alice_downloads_running": 0,
+          "alice_downlink": 1368527
+        }
+      ],
+      "revoked_when_agent_returned": true,
+      "flows_closed_after_return": true,
+      "refused_after_return": true,
+      "event_and_final_after_return": true,
+      "bob_unaffected": true,
+      "guarantee_held": true,
+      "restart_stale_config_refuses_alice": true,
+      "restart_without_lease_file_serves_nobody": true
+    }
+  ],
+  "measurement_complete": true,
+  "guarantee_held_in_all_trials": true,
+  "engine_checks_in_all_trials": true
+}

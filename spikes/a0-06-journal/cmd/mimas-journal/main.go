@@ -19,7 +19,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fail(errors.New("usage: mimas-journal init|start|authorize|begin-revoke|collect|finalize|deliver|show [flags]"))
+		fail(errors.New("usage: mimas-journal init|start|authorize|begin-revoke|collect|finalize|deliver|show|lease-install|authorize-leased|enforce|servable [flags]"))
 	}
 	command := os.Args[1]
 	flags := flag.NewFlagSet(command, flag.ExitOnError)
@@ -32,6 +32,10 @@ func main() {
 	xray := flags.String("xray", "", "xray binary used for the API call")
 	api := flags.String("api", "", "loopback Xray API address")
 	dropAck := flags.Bool("drop-ack", false, "store at the panel but lose the ACK")
+	version := flags.Uint64("version", 0, "entitlement version of the lease")
+	ttlMS := flags.Int64("ttl-ms", 0, "lease TTL in milliseconds")
+	expiresMS := flags.Int64("expires-unix-ms", 0, "panel wall-clock deadline (Unix ms)")
+	tag := flags.String("tag", "", "inbound tag for rmu (enforce)")
 	_ = flags.Parse(os.Args[2:])
 	store := journal.FileStore{Path: *statePath}
 	if command == "init" {
@@ -86,7 +90,8 @@ func main() {
 		emit(map[string]any{"ack": ack, "ack_dropped": *dropAck})
 	case "show":
 		out := map[string]any{"instance": j.Instance(), "epoch": j.Epoch(), "next_seq": j.NextSeq(),
-			"last_seen": j.LastSeen(), "pending": j.Pending(), "revoking": j.Revoking(), "authorized": j.Authorized()}
+			"last_seen": j.LastSeen(), "pending": j.Pending(), "revoking": j.Revoking(), "authorized": j.Authorized(),
+			"events": j.Events(), "events_truncated": j.EventsTruncated()}
 		if *panelPath != "" {
 			panel, err := journal.LoadPanel(*panelPath)
 			if err == nil {
@@ -96,6 +101,21 @@ func main() {
 			}
 		}
 		emit(out)
+	case "lease-install":
+		now := nodeClock()
+		lease, err := journal.NewLease(*user, *version, time.Duration(*ttlMS)*time.Millisecond,
+			time.UnixMilli(*expiresMS), now)
+		check(err)
+		check(j.InstallLease(lease))
+		pauseAfterDurableWrite()
+		emit(map[string]any{"lease": lease, "status": lease.Status(now)})
+	case "authorize-leased":
+		check(j.AuthorizeLeased(*user, nodeClock()))
+		emit(map[string]any{"ok": true})
+	case "servable":
+		emit(map[string]any{"users": j.ServableUsers(nodeClock())})
+	case "enforce":
+		emit(enforce(j, *xray, *api, *tag, *instance))
 	default:
 		fail(fmt.Errorf("unknown command %q", command))
 	}
@@ -107,6 +127,67 @@ func pauseAfterDurableWrite() {
 	if ms, err := strconv.Atoi(os.Getenv("MIMAS_JOURNAL_TEST_PAUSE_MS")); err == nil && ms > 0 && ms <= 1000 {
 		time.Sleep(time.Duration(ms) * time.Millisecond)
 	}
+}
+
+// enforce resumes unfinished revokes, then revokes every user whose lease is
+// expired: durable event + intent, rmu, final reading. Strict mode: nothing
+// is extended here, only the panel installs leases.
+func enforce(j *journal.Journal, xray, api, tag, instance string) map[string]any {
+	if tag == "" {
+		fail(errors.New("enforce requires -tag"))
+	}
+	now := nodeClock()
+	started := []string{}
+	for _, u := range j.ExpiredUsers(now) {
+		check(j.BeginRevokeExpired(u, now))
+		pauseAfterDurableWrite() // crash here: intent durable, rmu not sent
+		started = append(started, u)
+	}
+	finalized := []string{}
+	for _, u := range j.Revoking() {
+		removeUser(xray, api, tag, u)
+		_, err := j.Finalize(u, read(xray, api, instance))
+		check(err)
+		pauseAfterDurableWrite()
+		finalized = append(finalized, u)
+	}
+	return map[string]any{"expired": started, "finalized": finalized, "boot": now.Boot, "boot_id_changed": os.Getenv("MIMAS_JOURNAL_TEST_BOOT_ID") != ""}
+}
+
+// removeUser runs rmu; a user already removed by an interrupted earlier
+// attempt is not an error (the patched build closed its flows then).
+func removeUser(xray, api, tag, user string) {
+	command := exec.Command(xray, "api", "rmu", "--server="+api, "-timeout=5", "-tag="+tag, user)
+	command.WaitDelay = 2 * time.Second
+	output, err := command.CombinedOutput()
+	if err != nil && !strings.Contains(strings.ToLower(string(output)), "not found") {
+		fail(fmt.Errorf("rmu %s: %v: %s", user, err, strings.TrimSpace(string(output))))
+	}
+}
+
+// nodeClock reads the wall clock, the boot clock (/proc/uptime), the boot id
+// and NTP synchronization. Test-only environment overrides change only this
+// process's view; the host clock is never modified.
+func nodeClock() journal.Clock {
+	uptime, err := os.ReadFile("/proc/uptime")
+	check(err)
+	boot, err := journal.ParseUptime(string(uptime))
+	check(err)
+	id, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	check(err)
+	synced, err := exec.Command("timedatectl", "show", "-p", "NTPSynchronized", "--value").Output()
+	now := journal.Clock{Wall: time.Now(), Boot: boot, BootID: strings.TrimSpace(string(id)),
+		WallSynced: err == nil && strings.TrimSpace(string(synced)) == "yes"}
+	if offset, err := strconv.ParseInt(os.Getenv("MIMAS_JOURNAL_TEST_WALL_OFFSET_MS"), 10, 64); err == nil {
+		now.Wall = now.Wall.Add(time.Duration(offset) * time.Millisecond)
+	}
+	if fake := os.Getenv("MIMAS_JOURNAL_TEST_BOOT_ID"); fake != "" {
+		now.BootID = fake
+	}
+	if os.Getenv("MIMAS_JOURNAL_TEST_WALL_UNSYNCED") == "1" {
+		now.WallSynced = false
+	}
+	return now
 }
 
 // read queries cumulative counters read-only: never with -reset.

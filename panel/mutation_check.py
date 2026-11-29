@@ -16,10 +16,12 @@ GO = os.environ.get("GO_BIN", "go")
 CFG, HTTP, DB, SRV = ("panel/internal/config", "panel/internal/httpapi", "panel/internal/db", "panel/internal/server")
 SCHEMA, E2E = "panel/internal/schema", "panel/e2e"
 AUTH, API = "panel/internal/auth", "panel/internal/api"
+ENT = "panel/internal/entitlements"
+MIGRATION3 = "../../migrations/00003_entitlement_api.sql"  # relative to a package under panel/internal
 MIGRATION = "../../migrations/00001_identity.sql"  # relative to the schema package
 MAIN = "../cmd/mimas-panel/main.go"  # relative to the e2e package
 # These packages need PostgreSQL; without MIMAS_TEST_DATABASE_URL their cases are skipped, not caught.
-NEEDS_DATABASE = {SCHEMA, E2E, AUTH, API}
+NEEDS_DATABASE = {SCHEMA, E2E, AUTH, API, ENT}
 CASES = [
     ("TTL is required without a default", CFG, "config.go", 'if s.AuthorizationLeaseTTL == "" {', "if false {",
      "TestAuthorizationLeaseTTLIsRequiredAndBounded"),
@@ -157,6 +159,55 @@ CASES = [
      "TestAdministratorScenarioWithTheRealBinary"),
     ("setup token never printed", E2E, MAIN, 'works once\\n", out, ttl)', 'works once\\n", out+" "+token, ttl)',
      "TestAdministratorScenarioWithTheRealBinary"),
+    # Step 4: Entitlement API (ADR-0018, MIM-API-001).
+    ("equal version is stale", ENT, "store.go", "if ev.Version <= current {", "if ev.Version < current {",
+     "TestStaleEventNeverWidensAccess"),
+    ("older version is stale", ENT, "store.go", "if ev.Version <= current {", "if false {",
+     "TestStaleEventNeverWidensAccess"),
+    ("repeated event is a replay", ENT, "store.go", "if tag.RowsAffected() == 0 {", "if tag.RowsAffected() < 0 {",
+     "TestRepeatedEventChangesNothingAndReturnsTheSameResult"),
+    ("reused event id with another request refused", ENT, "store.go", "if string(stored) != string(digest) {", "if false {",
+     "TestSameEventIDWithADifferentRequestIsRefused"),
+    ("replay keeps the stored outcome", ENT, "store.go", "return Result{Entitlement: e, Replay: true}, outcome(*verdict), nil",
+     "return Result{Entitlement: e, Replay: true}, applied, nil", "TestStaleEventNeverWidensAccess"),
+    ("user of a right is fixed", ENT, "store.go", "if userID != currentUser {", "if false {",
+     "TestTheUserOfARightCannotChange"),
+    ("right row locked before comparing", ENT, "store.go", "AND external_id = $2 FOR UPDATE`", "AND external_id = $2`",
+     "TestParallelShuffledDuplicatedDeliveryEndsAtTheHighestVersion"),
+    ("parallel first events share one right", ENT, "store.go",
+     "ON CONFLICT (integration, external_id) DO NOTHING RETURNING id", "RETURNING id",
+     "TestParallelFirstEventsCreateOneRight"),
+    ("read only own integration", ENT, "store.go", "WHERE e.integration = $1 AND e.external_id = $2",
+     "WHERE e.external_id = $2 AND $1 <> ''", "TestIntegrationsAreIsolated"),
+    ("cursor excludes the last seen change", ENT, "store.go", "AND e.change_seq > $2", "AND e.change_seq >= $2",
+     "TestListReturnsChangesInOrderWithACursor"),
+    ("a change moves the right after the cursor", ENT, "store.go",
+     "updated_at = now(), change_seq = nextval('mimas.entitlement_change_seq')", "updated_at = now()",
+     "TestListReturnsChangesInOrderWithACursor"),
+    ("expired right is not effective", ENT, "store.go", "e.valid_until <= now() THEN 'expired'",
+     "e.valid_until <= now() - interval '100 years' THEN 'expired'", "TestEffectiveStateFollowsTheValidityDate"),
+    ("event state validated", ENT, "store.go", "case e.State != StateActive && e.State != StateSuspended && e.State != StateRevoked:",
+     "case false:", "TestEventsAreValidated"),
+    ("validity is part of the event identity", API, "../entitlements/store.go", 'e.State + "\\x00" + until + "\\x00" + quota',
+     'e.State + "\\x00" + "\\x00" + quota + until[:0]', "TestStaleReactivationOfARevokedRightIsRefused"),
+    ("replay marked in the reply", API, "entitlements.go", '\t\tw.Header().Set("Idempotent-Replay", "true")\n', "",
+     "TestStaleReactivationOfARevokedRightIsRefused"),
+    ("only an integration token writes rights", API, "entitlements.go",
+     "if p := principal(r); p.Kind != auth.KindAPI || p.Integration == \"\" {", "if p := principal(r); false && p.Kind == \"\" {",
+     "TestOnlyTheIntegrationTokenReachesItsRights"),
+    ("rights token needs an integration", AUTH, "service.go", "if rights && req.Integration == \"\" {", "if false && rights {",
+     "TestAPITokenRequestIsValidated"),
+    ("token carries its integration", AUTH, "service.go", "coalesce(t.integration, '')", "coalesce(NULL::text, '')",
+     "TestRightsTokenCarriesItsIntegration"),
+    ("database requires an integration for rights tokens", AUTH, MIGRATION3,
+     "CHECK (integration IS NOT NULL OR revoked_at IS NOT NULL", "CHECK (true OR integration IS NOT NULL OR revoked_at IS NOT NULL",
+     "TestRightsTokenCarriesItsIntegration"),
+    ("upgrade revokes rights tokens without integration", SCHEMA, MIGRATION3,
+     "    WHERE integration IS NULL AND scopes &&", "    WHERE false AND integration IS NULL AND scopes &&",
+     "TestUpgradeRevokesRightsTokensWithoutAnIntegration"),
+    ("applied versions recorded in order", ENT, "../../migrations/00003_entitlement_api.sql",
+     "CONSTRAINT entitlements_change_seq_unique UNIQUE (change_seq);", "CONSTRAINT entitlements_change_seq_unique CHECK (true);",
+     "TestNothingCanShareAChangeSequence"),
 ]
 
 

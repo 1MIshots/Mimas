@@ -1,9 +1,10 @@
 # Mimas Panel (Foundation A1)
 
-Шаги 1–3 плана [a1-first-slice.md](../docs/plan/a1-first-slice.md): настройки,
+Шаги 1–4 плана [a1-first-slice.md](../docs/plan/a1-first-slice.md): настройки,
 проверка PostgreSQL 18, схема и миграции, HTTP-сервер с `/healthz` и `/readyz`,
-вход администратора, сессии и API-токены (ADR-0017). Это ещё не рабочая
-панель: прав через API, нод и интерфейса пока нет.
+вход администратора, сессии и API-токены (ADR-0017), права от внешней
+панели (ADR-0018). Это ещё не рабочая панель: нод, доставки доступов и
+интерфейса пока нет.
 
 ## Настройки
 
@@ -81,6 +82,9 @@ mimas-panel -config /etc/mimas/panel.json           # serve
 | `GET /api/v1/api-tokens` | только сессия | 200, без секретов |
 | `DELETE /api/v1/api-tokens/{id}` | только сессия | 204 — отзыв сразу |
 | `GET /api/v1/users` | scope `users:read` | 200 |
+| `PUT /api/v1/entitlements/{external_id}` | токен интеграции, `entitlements:write` | 200; 409 `stale_version` / `event_id_reused` / `user_mismatch` |
+| `GET /api/v1/entitlements/{external_id}` | токен интеграции, `entitlements:read` | 200; 404 |
+| `GET /api/v1/entitlements?after=&limit=` | токен интеграции, `entitlements:read` | 200, `next_after` |
 
 Токены передаются заголовком `Authorization: Bearer <токен>`. Сессия живёт
 12 часов и закрывается после 30 минут бездействия. Scopes: `users:read`,
@@ -90,6 +94,34 @@ mimas-panel -config /etc/mimas/panel.json           # serve
 переживает перезапуск. В БД — только `SHA-256` токенов и PBKDF2-хеш пароля
 (600 000 итераций). Журнал запросов пишет метод, путь, статус и длительность;
 заголовки, строку запроса и тело — никогда.
+
+## Права от внешней панели (ADR-0018)
+
+Токен для прав создаётся с полем `integration` и видит только права своей
+интеграции:
+
+```json
+{"name":"billing","integration":"billing","scopes":["entitlements:read","entitlements:write"],"expires_in":"720h"}
+```
+
+Каждое изменение права — событие с уникальным `event_id` и версией:
+
+```json
+PUT /api/v1/entitlements/sub-42
+{"event_id":"evt-1001","version":7,"user_handle":"alice","state":"active",
+ "valid_until":"2027-01-01T00:00:00Z","quota_bytes":107374182400}
+```
+
+- Версия больше текущей — изменение применяется целиком.
+- Тот же `event_id` и тот же запрос — 200 с прежним результатом и заголовком
+  `Idempotent-Replay: true`, ничего не меняется. Тот же `event_id` с другим
+  запросом — 409 `event_id_reused`.
+- Версия не больше текущей — 409 `stale_version` и `current_version`; ничего
+  не меняется. Так опоздавшее или повторное событие не расширяет доступ.
+- Отзыв — то же событие со `state: "revoked"` и большей версией.
+- `effective` в ответе: `active`, `expired` (срок прошёл), `suspended`, `revoked`.
+- Сверка: `GET /api/v1/entitlements?after=<next_after>` возвращает права в
+  порядке изменения; повторяйте, пока список не пуст.
 
 Проверить настройки без запуска:
 

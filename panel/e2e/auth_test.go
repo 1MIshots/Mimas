@@ -105,6 +105,12 @@ func TestAdministratorScenarioWithTheRealBinary(t *testing.T) {
 	c.must(403, "GET", "/api/v1/api-tokens", apiToken, nil)
 	c.must(204, "DELETE", "/api/v1/api-tokens/"+tokenID, session, nil)
 	c.must(401, "GET", "/api/v1/users", apiToken, nil)
+	// Step 4: the external panel writes a right with its integration token.
+	rights := c.must(201, "POST", "/api/v1/api-tokens", session, map[string]any{"name": "billing", "integration": "billing",
+		"scopes": []string{"entitlements:read", "entitlements:write"}, "expires_in": "720h"})["token"].(string)
+	right := map[string]any{"event_id": "evt-1", "version": 2, "user_handle": "alice", "state": "active", "quota_bytes": 1 << 30}
+	c.must(200, "PUT", "/api/v1/entitlements/sub-1", rights, right)
+	c.must(200, "PUT", "/api/v1/entitlements/sub-1", rights, right)
 	c.must(204, "DELETE", "/api/v1/sessions/current", session, nil)
 	c.must(401, "GET", "/api/v1/whoami", session, nil)
 	first.stop(t)
@@ -116,13 +122,18 @@ func TestAdministratorScenarioWithTheRealBinary(t *testing.T) {
 	c.must(401, "GET", "/api/v1/whoami", session, nil)
 	again := c.must(201, "POST", "/api/v1/sessions", "", map[string]string{"username": "admin", "password": password})["token"].(string)
 	c.must(200, "GET", "/api/v1/whoami", again, nil)
+	stored := c.must(200, "GET", "/api/v1/entitlements/sub-1", rights, nil)["entitlement"].(map[string]any)
+	if stored["version"].(float64) != 2 || stored["state"] != "active" {
+		t.Fatalf("right after restart: %v", stored)
+	}
+	c.must(409, "PUT", "/api/v1/entitlements/sub-1", rights, map[string]any{"event_id": "evt-0", "version": 1, "user_handle": "alice", "state": "active"})
 	second.stop(t)
 
 	logs := first.output.String() + second.output.String() + string(out)
 	if !strings.Contains(logs, "path=/api/v1/users") || !strings.Contains(logs, "status=401") {
 		t.Fatalf("access log missing:\n%s", logs)
 	}
-	for _, secret := range []string{password, setupToken, session, apiToken, again,
+	for _, secret := range []string{password, setupToken, session, apiToken, again, rights, rights[len("mimas_api_"):],
 		setupToken[len("mimas_setup_"):], session[len("mimas_ses_"):], apiToken[len("mimas_api_"):]} {
 		if strings.Contains(logs, secret) {
 			t.Fatalf("panel output holds a secret:\n%s", logs)

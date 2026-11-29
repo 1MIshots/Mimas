@@ -82,6 +82,7 @@ type Principal struct {
 	CredentialID string // session or API token id
 	Name         string // API token name
 	Scopes       []string
+	Integration  string // the integration an API token acts for (ADR-0018); empty for a session
 }
 
 // Allows reports whether the principal may use scope.
@@ -104,13 +105,23 @@ type Session struct {
 	ExpiresAt time.Time
 }
 
+// APITokenRequest describes a token to issue. A token with a rights scope
+// must name the integration whose rights it reads or writes (ADR-0018).
+type APITokenRequest struct {
+	Name        string
+	Scopes      []string
+	TTL         time.Duration
+	Integration string
+}
+
 // APIToken is a newly issued API token; Token is shown only once.
 type APIToken struct {
-	ID        string
-	Token     string
-	Name      string
-	Scopes    []string
-	ExpiresAt time.Time
+	ID          string
+	Token       string
+	Name        string
+	Scopes      []string
+	Integration string
+	ExpiresAt   time.Time
 }
 
 // APITokenInfo describes a token without its secret.
@@ -374,7 +385,8 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Principal, er
 			FROM mimas.admins AS a
 			WHERE t.token_hash = $1 AND a.id = t.created_by
 				AND t.revoked_at IS NULL AND t.expires_at > now()
-			RETURNING t.id, a.id, a.username, t.name, t.scopes`, digest(token)).Scan(&p.CredentialID, &p.AdminID, &p.Username, &p.Name, &p.Scopes)
+			RETURNING t.id, a.id, a.username, t.name, t.scopes, coalesce(t.integration, '')`, digest(token)).Scan(
+			&p.CredentialID, &p.AdminID, &p.Username, &p.Name, &p.Scopes, &p.Integration)
 	default: // a setup token is never a bearer credential
 		return Principal{}, ErrUnauthenticated
 	}
@@ -397,7 +409,8 @@ func (s *Service) Logout(ctx context.Context, p Principal) error {
 }
 
 // CreateAPIToken issues a scoped token; only an administrator session may.
-func (s *Service) CreateAPIToken(ctx context.Context, p Principal, name string, scopes []string, ttl time.Duration) (APIToken, error) {
+func (s *Service) CreateAPIToken(ctx context.Context, p Principal, req APITokenRequest) (APIToken, error) {
+	name, scopes, ttl := req.Name, req.Scopes, req.TTL
 	if p.Kind != KindSession {
 		return APIToken{}, ErrForbidden
 	}
@@ -415,14 +428,21 @@ func (s *Service) CreateAPIToken(ctx context.Context, p Principal, name string, 
 	if ttl <= 0 || ttl > s.policy.APITokenMaxTTL {
 		return APIToken{}, fmt.Errorf("%w: lifetime must be positive and at most %s", ErrInvalidRequest, s.policy.APITokenMaxTTL)
 	}
+	if req.Integration != "" && !usernamePattern.MatchString(req.Integration) {
+		return APIToken{}, fmt.Errorf("%w: integration must be 1-64 characters: a-z, 0-9, '.', '_', '-'", ErrInvalidRequest)
+	}
+	rights := slices.Contains(scopes, ScopeEntitlementsRead) || slices.Contains(scopes, ScopeEntitlementsWrite)
+	if rights && req.Integration == "" {
+		return APIToken{}, fmt.Errorf("%w: a token with entitlements scopes needs an integration", ErrInvalidRequest)
+	}
 	token, err := newToken(KindAPI)
 	if err != nil {
 		return APIToken{}, err
 	}
-	created := APIToken{Token: token, Name: name, Scopes: slices.Clone(scopes)}
-	err = s.pool.QueryRow(ctx, `INSERT INTO mimas.api_tokens (name, token_hash, scopes, created_by, expires_at)
-		VALUES ($1, $2, $3, $4, now() + $5::interval) RETURNING id, expires_at`,
-		name, digest(token), scopes, p.AdminID, interval(ttl)).Scan(&created.ID, &created.ExpiresAt)
+	created := APIToken{Token: token, Name: name, Scopes: slices.Clone(scopes), Integration: req.Integration}
+	err = s.pool.QueryRow(ctx, `INSERT INTO mimas.api_tokens (name, token_hash, scopes, created_by, expires_at, integration)
+		VALUES ($1, $2, $3, $4, now() + $5::interval, nullif($6, '')) RETURNING id, expires_at`,
+		name, digest(token), scopes, p.AdminID, interval(ttl), req.Integration).Scan(&created.ID, &created.ExpiresAt)
 	if err != nil {
 		return APIToken{}, err
 	}

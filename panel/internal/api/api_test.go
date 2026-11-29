@@ -141,7 +141,7 @@ func (e *env) login() string {
 
 func (e *env) apiToken(session string, scopes ...string) (id, token string) {
 	e.t.Helper()
-	r := e.expect(e.do("POST", "/api/v1/api-tokens", session, map[string]any{"name": "billing", "scopes": scopes, "expires_in": "24h"}), 201, "create API token")
+	r := e.expect(e.do("POST", "/api/v1/api-tokens", session, map[string]any{"name": "billing", "scopes": scopes, "expires_in": "24h", "integration": "billing"}), 201, "create API token")
 	return r.body["id"].(string), r.body["token"].(string)
 }
 

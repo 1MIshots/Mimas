@@ -43,4 +43,9 @@ python3 "$REPO_ROOT/spikes/a0-01-engine/accounting_probe.py" \
   --client "$MIMAS_XRAY_ARTIFACTS/xray-stock" --client-sha256 "$stock_digest" \
   --source-commit "$source_commit" --repeat 1 --flows 3 \
   --out "$MIMAS_XRAY_ARTIFACTS/accounting-result.json"
+python3 "$REPO_ROOT/spikes/a0-01-engine/accounting_probe.py" \
+  --server "$MIMAS_XRAY_ARTIFACTS/xray-selective" --server-sha256 "$patched_digest" \
+  --client "$MIMAS_XRAY_ARTIFACTS/xray-stock" --client-sha256 "$stock_digest" \
+  --source-commit "$source_commit" --repeat 1 --flows 3 --origin-tls \
+  --out "$MIMAS_XRAY_ARTIFACTS/accounting-tls-result.json"
 printf '%s  xray-stock\n%s  xray-selective\n' "$stock_digest" "$patched_digest" >"$MIMAS_XRAY_ARTIFACTS/SHA256SUMS"

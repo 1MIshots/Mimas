@@ -1,11 +1,24 @@
 # A0-01/06: последние счётчики при выборочном отзыве
 
-- Дата: 2026-11-28; MIM-NODE-006, MIM-QUOTA-001/004, MIM-SUB-003.
+- Дата: 2026-11-28–29; MIM-NODE-006, MIM-QUOTA-001/004, MIM-SUB-003.
 - ADR-0008 принят владельцем. Общий рестарт ADR-0006 не принят.
 - Предыдущие 55 опытов относятся к overlay f4dc6d6 и сохраняются в
   [INTERNAL-REPORT.md](INTERNAL-REPORT.md). На новый патч их числа не переносятся.
-- Статус: детерминированные тесты и локальная сборка завершены; реальная серия
-  новой сборки/счётчиков и окончательный CI выполняются отдельно.
+- Источник backend: 8ea7b032aa775d5139f156d87fb75802042d035e. Новая серия
+  обычного HTTP прошла 20/20 (Vision/Mux × cumulative/reset × 5 повторов);
+  регрессия отзыва на том же бинарнике — 55/55 (25 Vision/25 Mux/5 XUDP).
+  Это IPv4 loopback с официальным stock-клиентом cc4b84d3…fd40e1.
+  [Counters VPS](results-accounting-http-vps.json),
+  [отзыв VPS](results-accounting-revocation-vps.json).
+- CI backend 8ea7b03: все 5 jobs прошли, [run 46188817248](https://github.com/1MIshots/Mimas/actions/runs/46188817248).
+  Канонический binary совпал с локальным SHA 677f09d7…; counters 4/4,
+  регрессия 3/3 с отдельно собранным stock-клиентом bd8cc428…f4dec.
+  [Counters CI](results-accounting-http-ci.json), [отзыв CI](results-accounting-revocation-ci.json).
+- Обычный HTTP под флагом Vision не доказывает TLS splice. Поэтому добавлен
+  отдельный HTTPS/TLS 1.3 origin: Vision обязан записать `CopyRawConn splice`
+  после warmup и до rmu. В текущем upstream user Counter.Add(w) этого пути
+  выполняется после возврата TCP ReadFrom — именно это важно для последнего
+  счётчика. Серия с TLS и её отдельный CI ещё выполняются.
 
 ## Воспроизведённая граница
 

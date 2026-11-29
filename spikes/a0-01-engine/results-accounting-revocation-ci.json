@@ -1,0 +1,113 @@
+{
+  "source_commit": "6c939d64357fa39ddb1c4e99dca95c1463f2edfc",
+  "upstream_commit": "a4a3dff5b20c2faae567b742c172c7b95e75c083",
+  "server_sha256": "677f09d7ae3d93dc48fb2a651469356248b7221e83cb6709e81c3225544ec7c2",
+  "client_sha256": "bd8cc428d3374df8725832f0a1a91cbbbe723d68d221ac3457f8cdb4c9df4dec",
+  "loopback_only": true,
+  "shared_freedom_outbound": true,
+  "revocation_uses_os_socket_kill": false,
+  "detachment_injection_uses_os_socket_kill": true,
+  "cases": [
+    {
+      "mode": "vision",
+      "flows_per_user": 3,
+      "api_ms": 9.484,
+      "observed_exit_ms": 1027.066,
+      "alice_all_exited": true,
+      "alice_payload_stopped": true,
+      "alice_server_states_at_ack": [],
+      "alice_original_transports": 3,
+      "alice_new_allowed": false,
+      "bob_new_allowed": true,
+      "bob_all_payloads_grow": true,
+      "bob_all_running": true,
+      "same_server_pid": true,
+      "readded_alice_allowed": true,
+      "old_downloads_stayed_closed": true,
+      "passed": true
+    },
+    {
+      "mode": "mux",
+      "flows_per_user": 3,
+      "api_ms": 12.372,
+      "observed_exit_ms": 17.842,
+      "alice_all_exited": true,
+      "alice_payload_stopped": true,
+      "alice_server_states_at_ack": [],
+      "alice_original_transports": 1,
+      "alice_new_allowed": false,
+      "bob_new_allowed": true,
+      "bob_all_payloads_grow": true,
+      "bob_all_running": true,
+      "same_server_pid": true,
+      "readded_alice_allowed": true,
+      "old_downloads_stayed_closed": true,
+      "passed": true
+    },
+    {
+      "mode": "udp",
+      "api_ms": 9.755,
+      "detached_transports": 3,
+      "detached_udp_worker_preserved": true,
+      "alice_udp_socket_states_at_ack": [],
+      "bob_udp_socket_states_at_ack": [
+        "UNCONN"
+      ],
+      "alice_echo_after": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "bob_echo_after": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "same_server_pid": true,
+      "passed": true
+    }
+  ],
+  "success": true,
+  "latency_ms_rounded_up_nearest_rank": {
+    "vision": {
+      "api": {
+        "n": 1,
+        "min": 10,
+        "p50": 10,
+        "p95": 10,
+        "p99": 10,
+        "max": 10
+      },
+      "client_exit": {
+        "n": 1,
+        "min": 1028,
+        "p50": 1028,
+        "p95": 1028,
+        "p99": 1028,
+        "max": 1028
+      }
+    },
+    "mux": {
+      "api": {
+        "n": 1,
+        "min": 13,
+        "p50": 13,
+        "p95": 13,
+        "p99": 13,
+        "max": 13
+      },
+      "client_exit": {
+        "n": 1,
+        "min": 18,
+        "p50": 18,
+        "p95": 18,
+        "p99": 18,
+        "max": 18
+      }
+    }
+  }
+}

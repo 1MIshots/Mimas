@@ -74,10 +74,14 @@ def trial(args, rng):
             # Agent absent from here: no mimas-journal process at all.
             closed_at = None
             grace = args.grace_ms / 1000
+            last_value, last_change = fixture.oracle()["alice_downlink"], time.monotonic()
             while time.monotonic() < deadline + grace:
                 if closed_at is None and alice_closed():
                     closed_at = time.monotonic()
-                time.sleep(0.01)
+                value = fixture.oracle()["alice_downlink"]  # server-side counter, about every 50 ms
+                if value != last_value:
+                    last_value, last_change = value, time.monotonic()
+                time.sleep(0.03)
             at_grace = fixture.oracle()
             samples = []
             absence_end = last_agent_run + args.absence_ms / 1000
@@ -106,6 +110,7 @@ def trial(args, rng):
                 agent_absent_ms=round((returned - last_agent_run) * 1000),
                 agent_absent_after_deadline_ms=round((returned - deadline) * 1000),
                 alice_flows_closed_after_deadline_ms=None if closed_at is None else round((closed_at - deadline) * 1000),
+                alice_counter_last_change_after_deadline_ms=round((last_change - deadline) * 1000),
                 alice_bytes_after_deadline_plus_grace=bytes_after,
                 alice_new_connections_accepted_after_deadline=new_connections, samples=samples,
                 revoked_when_agent_returned=revoked, flows_closed_after_return=closed,

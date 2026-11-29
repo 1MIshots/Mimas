@@ -97,6 +97,34 @@ jobs:
           go test -race -count=1 -v ./spikes/a0-06-restore
           python3 spikes/a0-06-restore/mutation_check.py
 
+  panel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Panel tests against PostgreSQL 18 (database required, never skipped)
+        env:
+          MIMAS_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
+          MIMAS_TEST_DATABASE_REQUIRED: '1'
+        run: |
+          go test -race -count=1 -v ./panel/...
+          python3 panel/mutation_check.py
+
   go:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

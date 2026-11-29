@@ -1,0 +1,44 @@
+# Mimas Panel (Foundation A1)
+
+Шаг 1 плана [a1-first-slice.md](../docs/plan/a1-first-slice.md): настройки,
+проверка PostgreSQL 18 и HTTP-сервер с `/healthz` и `/readyz`. Это ещё не
+рабочая панель: прав, нод и интерфейса пока нет.
+
+## Настройки
+
+`/etc/mimas/panel.json` (принимается только этот набор полей):
+
+```json
+{
+  "listen": "127.0.0.1:8080",
+  "database_url_file": "/etc/mimas/database-url",
+  "authorization_lease_ttl": "<значение после измерений восстановления>",
+  "shutdown_timeout": "10s"
+}
+```
+
+- `authorization_lease_ttl` обязателен и не имеет значения по умолчанию:
+  значение для выпуска выбирается после измерений M1–M7 (ADR-0013).
+  Допустимо от `1m` до `168h`.
+- Строка подключения к БД лежит в отдельном файле `database_url_file`,
+  одной строкой, с правами `600`. В JSON, переменных окружения и логах
+  её нет.
+- `listen` — явный адрес и порт. Наружу панель выходит через Nginx.
+
+Проверить настройки без запуска:
+
+```sh
+mimas-panel -config /etc/mimas/panel.json -check-config
+```
+
+## Проверки
+
+```sh
+go test -race ./panel/...
+# с настоящим PostgreSQL 18:
+MIMAS_TEST_DATABASE_URL='postgres://…' MIMAS_TEST_DATABASE_REQUIRED=1 go test -race ./panel/...
+python3 panel/mutation_check.py
+```
+
+`/healthz` — процесс жив. `/readyz` — PostgreSQL отвечает в течение 2 с.
+Подробности ошибок БД наружу не выдаются.

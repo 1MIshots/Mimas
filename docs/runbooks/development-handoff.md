@@ -2,6 +2,7 @@
 
 ## Текущий срез
 
+- **A1 шаг 1 (ветка `feat/a1-panel-skeleton`):** каркас панели, PR поверх #19. Сборка и тесты Go — в WSL (`~/mimas-app`, Go `~/.local/mimas-xray-go`, кэши `~/.cache/mimas-app-{mod,go}`); локально в Windows Go нет.
 - **A0 завершена 2026-11-29** (решения владельца — `docs/a0-owner-decisions.md`). Работа идёт по `docs/plan/a1-first-slice.md`, начиная с шага 1.
 - **Claude 29.11, ветка `docs/a0-adr-package` (поверх PR #18):** пакет ADR-0011…0015 (proposed), итоговая сверка A0, решения владельца (`docs/a0-owner-decisions.md`), план A1 и подготовки выпуска (`docs/plan/a1-first-slice.md`). Новых исследований не проводилось. Следующее — ответы владельца, затем статусы ADR и шаг 1 плана A1.
 - **Claude 29.11, ветка `spike/a0-01-readv-cost` (от 5fffe81):** измерена цена

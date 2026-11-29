@@ -94,10 +94,11 @@ docs/adr/        решения
 docs/runbooks/   инструкции (vps-testing-guide.md — для владельца, пошагово)
 spikes/a0-0X-*/  эксперименты A0; у каждого REPORT.md; рабочий код их не импортирует
 installer/       установщик ноды (bash) + cmd/mimas-release (подпись выпусков)
+panel/           Mimas Panel (A1): cmd/mimas-panel, internal/{config,db,httpapi,server}; panel/README.md
 .github/         CI
 ```
 
-Один Go-модуль `github.com/1mishots/mimas` в корне, Go 1.24. Пока **только стандартная библиотека**: внешние зависимости — отдельное решение с обоснованием.
+Один Go-модуль `github.com/1mishots/mimas` в корне, **Go 1.27** (`toolchain go1.27.4`, ADR-0016 proposed). Внешние зависимости — только принятые в ADR (pgx v5, goose v3 — ADR-0002; age — ADR-0003; SQLite modernc для агента — ADR-0012, до фазы B); новая зависимость — отдельный ADR.
 
 ## Команды
 
@@ -105,6 +106,8 @@ installer/       установщик ноды (bash) + cmd/mimas-release (по�
 gofmt -l .                      # должно быть пусто
 go vet ./...
 go test -race -count=1 ./...    # все тесты (симуляция A0-06 под -race ~3 мин)
+MIMAS_TEST_DATABASE_URL=postgres://… MIMAS_TEST_DATABASE_REQUIRED=1 go test -race ./panel/...  # с PostgreSQL 18
+python3 panel/mutation_check.py # мутации защит панели
 go test -run '^$' -fuzz FuzzOverrides -fuzztime 30s ./spikes/a0-05-compiler/
 python3 -m unittest discover -v -s spikes/a0-01-engine -p 'test_*.py'
 bash -n <script.sh>             # синтаксис shell; в CI ещё shellcheck -S error

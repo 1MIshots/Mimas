@@ -1,0 +1,679 @@
+{
+  "source_commit": "28141eda1d9cb96fb999a03316c7e04c66312ff4",
+  "upstream_commit": "a4a3dff5b20c2faae567b742c172c7b95e75c083",
+  "server_sha256": "53f9cdd8835c8f36cdfad7223b3ba8128f72f4f41ea1856aefbd8a2d1d5fc8ec",
+  "client_sha256": "bd8cc428d3374df8725832f0a1a91cbbbe723d68d221ac3457f8cdb4c9df4dec",
+  "journal_sha256": "8bef10676bb08e701428feea031d976b87c5551debd25825efc570bac70ae5d1",
+  "loopback_only": true,
+  "seed": 29,
+  "rounds_per_phase": 12,
+  "repeat": 10,
+  "series": [
+    {
+      "checks": {
+        "alice_flows_closed": true,
+        "final_equals_engine_after_rmu": true,
+        "bob_still_counting": true,
+        "two_epochs": true,
+        "current_instance_exact": true,
+        "new_instance_counts_from_zero": true,
+        "killed_instance_users_lost_and_uncertain": true,
+        "readd_kept_epoch": true,
+        "server_survived_agent_kills": true
+      },
+      "unknown_tail_lower_bound_bytes": {
+        "alice": 425984,
+        "bob": 425984
+      },
+      "settle_seconds": 1.5,
+      "current_instance_panel_vs_engine": {
+        "alice": {
+          "panel": [
+            666,
+            3080888
+          ],
+          "engine": [
+            666,
+            3080888
+          ]
+        },
+        "bob": {
+          "panel": [
+            251,
+            3015007
+          ],
+          "engine": [
+            251,
+            3015007
+          ]
+        }
+      },
+      "median_op_seconds": {
+        "init": 0.0043,
+        "start": 0.058,
+        "deliver": 0.0888,
+        "collect": 0.0638,
+        "begin-revoke": 0.0072,
+        "authorize": 0.0082
+      },
+      "agent_ops": 84,
+      "agent_kills": {
+        "collect": 16,
+        "deliver": 11,
+        "start": 0,
+        "finalize": 1,
+        "other": 0
+      },
+      "kills_after_durable_save": 17,
+      "acks_dropped": 7,
+      "panel_records": 66,
+      "final_truth_bytes": {
+        "alice_downlink": 3080888,
+        "alice_uplink": 666,
+        "bob_downlink": 3015007,
+        "bob_uplink": 251
+      },
+      "passed": true
+    },
+    {
+      "checks": {
+        "alice_flows_closed": true,
+        "final_equals_engine_after_rmu": true,
+        "bob_still_counting": true,
+        "two_epochs": true,
+        "current_instance_exact": true,
+        "new_instance_counts_from_zero": true,
+        "killed_instance_users_lost_and_uncertain": true,
+        "readd_kept_epoch": true,
+        "server_survived_agent_kills": true
+      },
+      "unknown_tail_lower_bound_bytes": {
+        "alice": 425984,
+        "bob": 425984
+      },
+      "settle_seconds": 1.5,
+      "current_instance_panel_vs_engine": {
+        "alice": {
+          "panel": [
+            666,
+            3097042
+          ],
+          "engine": [
+            666,
+            3097042
+          ]
+        },
+        "bob": {
+          "panel": [
+            251,
+            3031391
+          ],
+          "engine": [
+            251,
+            3031391
+          ]
+        }
+      },
+      "median_op_seconds": {
+        "init": 0.0046,
+        "collect": 0.0707,
+        "deliver": 0.0891,
+        "begin-revoke": 0.0335,
+        "finalize": 0.0895,
+        "authorize": 0.009
+      },
+      "agent_ops": 84,
+      "agent_kills": {
+        "collect": 14,
+        "deliver": 12,
+        "start": 2,
+        "finalize": 0,
+        "other": 0
+      },
+      "kills_after_durable_save": 15,
+      "acks_dropped": 5,
+      "panel_records": 60,
+      "final_truth_bytes": {
+        "alice_downlink": 3097042,
+        "alice_uplink": 666,
+        "bob_downlink": 3031391,
+        "bob_uplink": 251
+      },
+      "passed": true
+    },
+    {
+      "checks": {
+        "alice_flows_closed": true,
+        "final_equals_engine_after_rmu": true,
+        "bob_still_counting": true,
+        "two_epochs": true,
+        "current_instance_exact": true,
+        "new_instance_counts_from_zero": true,
+        "killed_instance_users_lost_and_uncertain": true,
+        "readd_kept_epoch": true,
+        "server_survived_agent_kills": true
+      },
+      "unknown_tail_lower_bound_bytes": {
+        "alice": 458752,
+        "bob": 442368
+      },
+      "settle_seconds": 1.5,
+      "current_instance_panel_vs_engine": {
+        "alice": {
+          "panel": [
+            666,
+            3146424
+          ],
+          "engine": [
+            666,
+            3146424
+          ]
+        },
+        "bob": {
+          "panel": [
+            251,
+            3064159
+          ],
+          "engine": [
+            251,
+            3064159
+          ]
+        }
+      },
+      "median_op_seconds": {
+        "init": 0.0044,
+        "collect": 0.0693,
+        "deliver": 0.0895,
+        "begin-revoke": 0.0062,
+        "finalize": 0.0635,
+        "authorize": 0.005,
+        "start": 0.0461
+      },
+      "agent_ops": 84,
+      "agent_kills": {
+        "collect": 13,
+        "deliver": 14,
+        "start": 1,
+        "finalize": 0,
+        "other": 0
+      },
+      "kills_after_durable_save": 22,
+      "acks_dropped": 7,
+      "panel_records": 70,
+      "final_truth_bytes": {
+        "alice_downlink": 3146424,
+        "alice_uplink": 666,
+        "bob_downlink": 3064159,
+        "bob_uplink": 251
+      },
+      "passed": true
+    },
+    {
+      "checks": {
+        "alice_flows_closed": true,
+        "final_equals_engine_after_rmu": true,
+        "bob_still_counting": true,
+        "two_epochs": true,
+        "current_instance_exact": true,
+        "new_instance_counts_from_zero": true,
+        "killed_instance_users_lost_and_uncertain": true,
+        "readd_kept_epoch": true,
+        "server_survived_agent_kills": true
+      },
+      "unknown_tail_lower_bound_bytes": {
+        "alice": 425984,
+        "bob": 425984
+      },
+      "settle_seconds": 1.5,
+      "current_instance_panel_vs_engine": {
+        "alice": {
+          "panel": [
+            666,
+            3056197
+          ],
+          "engine": [
+            666,
+            3056197
+          ]
+        },
+        "bob": {
+          "panel": [
+            251,
+            2982239
+          ],
+          "engine": [
+            251,
+            2982239
+          ]
+        }
+      },
+      "median_op_seconds": {
+        "init": 0.0047,
+        "collect": 0.07,
+        "deliver": 0.0907,
+        "begin-revoke": 0.0062,
+        "finalize": 0.0677,
+        "authorize": 0.0089,
+        "start": 0.0461
+      },
+      "agent_ops": 85,
+      "agent_kills": {
+        "collect": 15,
+        "deliver": 13,
+        "start": 1,
+        "finalize": 0,
+        "other": 1
+      },
+      "kills_after_durable_save": 22,
+      "acks_dropped": 7,
+      "panel_records": 70,
+      "final_truth_bytes": {
+        "alice_downlink": 3056197,
+        "alice_uplink": 666,
+        "bob_downlink": 2982239,
+        "bob_uplink": 251
+      },
+      "passed": true
+    },
+    {
+      "checks": {
+        "alice_flows_closed": true,
+        "final_equals_engine_after_rmu": true,
+        "bob_still_counting": true,
+        "two_epochs": true,
+        "current_instance_exact": true,
+        "new_instance_counts_from_zero": true,
+        "killed_instance_users_lost_and_uncertain": true,
+        "readd_kept_epoch": true,
+        "server_survived_agent_kills": true
+      },
+      "unknown_tail_lower_bound_bytes": {
+        "alice": 442368,
+        "bob": 458752
+      },
+      "settle_seconds": 1.5,
+      "current_instance_panel_vs_engine": {
+        "alice": {
+          "panel": [
+            666,
+            3179192
+          ],
+          "engine": [
+            666,
+            3179192
+          ]
+        },
+        "bob": {
+          "panel": [
+            251,
+            3129695
+          ],
+          "engine": [
+            251,
+            3129695
+          ]
+        }
+      },
+      "median_op_seconds": {
+        "init": 0.0044,
+        "collect": 0.068,
+        "deliver": 0.0898,
+        "begin-revoke": 0.006,
+        "finalize": 0.0732,
+        "authorize": 0.0054
+      },
+      "agent_ops": 86,
+      "agent_kills": {
+        "collect": 11,
+        "deliver": 8,
+        "start": 3,
+        "finalize": 1,
+        "other": 0
+      },
+      "kills_after_durable_save": 17,
+      "acks_dropped": 10,
+      "panel_records": 74,
+      "final_truth_bytes": {
+        "alice_downlink": 3179192,
+        "alice_uplink": 666,
+        "bob_downlink": 3129695,
+        "bob_uplink": 251
+      },
+      "passed": true
+    },
+    {
+      "checks": {
+        "alice_flows_closed": true,
+        "final_equals_engine_after_rmu": true,
+        "bob_still_counting": true,
+        "two_epochs": true,
+        "current_instance_exact": true,
+        "new_instance_counts_from_zero": true,
+        "killed_instance_users_lost_and_uncertain": true,
+        "readd_kept_epoch": true,
+        "server_survived_agent_kills": true
+      },
+      "unknown_tail_lower_bound_bytes": {
+        "alice": 458752,
+        "bob": 442368
+      },
+      "settle_seconds": 1.5,
+      "current_instance_panel_vs_engine": {
+        "alice": {
+          "panel": [
+            666,
+            3056197
+          ],
+          "engine": [
+            666,
+            3056197
+          ]
+        },
+        "bob": {
+          "panel": [
+            251,
+            2998623
+          ],
+          "engine": [
+            251,
+            2998623
+          ]
+        }
+      },
+      "median_op_seconds": {
+        "init": 0.0068,
+        "start": 0.0455,
+        "collect": 0.068,
+        "deliver": 0.0894,
+        "begin-revoke": 0.0306,
+        "finalize": 0.069,
+        "authorize": 0.0104
+      },
+      "agent_ops": 85,
+      "agent_kills": {
+        "collect": 12,
+        "deliver": 8,
+        "start": 1,
+        "finalize": 1,
+        "other": 0
+      },
+      "kills_after_durable_save": 16,
+      "acks_dropped": 13,
+      "panel_records": 74,
+      "final_truth_bytes": {
+        "alice_downlink": 3056197,
+        "alice_uplink": 666,
+        "bob_downlink": 2998623,
+        "bob_uplink": 251
+      },
+      "passed": true
+    },
+    {
+      "checks": {
+        "alice_flows_closed": true,
+        "final_equals_engine_after_rmu": true,
+        "bob_still_counting": true,
+        "two_epochs": true,
+        "current_instance_exact": true,
+        "new_instance_counts_from_zero": true,
+        "killed_instance_users_lost_and_uncertain": true,
+        "readd_kept_epoch": true,
+        "server_survived_agent_kills": true
+      },
+      "unknown_tail_lower_bound_bytes": {
+        "alice": 458752,
+        "bob": 458752
+      },
+      "settle_seconds": 1.5,
+      "current_instance_panel_vs_engine": {
+        "alice": {
+          "panel": [
+            666,
+            3064274
+          ],
+          "engine": [
+            666,
+            3064274
+          ]
+        },
+        "bob": {
+          "panel": [
+            251,
+            2998623
+          ],
+          "engine": [
+            251,
+            2998623
+          ]
+        }
+      },
+      "median_op_seconds": {
+        "init": 0.006,
+        "collect": 0.0692,
+        "deliver": 0.09,
+        "begin-revoke": 0.0064,
+        "finalize": 0.0728,
+        "authorize": 0.0079,
+        "start": 0.0466
+      },
+      "agent_ops": 85,
+      "agent_kills": {
+        "collect": 13,
+        "deliver": 10,
+        "start": 1,
+        "finalize": 1,
+        "other": 0
+      },
+      "kills_after_durable_save": 20,
+      "acks_dropped": 5,
+      "panel_records": 74,
+      "final_truth_bytes": {
+        "alice_downlink": 3064274,
+        "alice_uplink": 666,
+        "bob_downlink": 2998623,
+        "bob_uplink": 251
+      },
+      "passed": true
+    },
+    {
+      "checks": {
+        "alice_flows_closed": true,
+        "final_equals_engine_after_rmu": true,
+        "bob_still_counting": true,
+        "two_epochs": true,
+        "current_instance_exact": true,
+        "new_instance_counts_from_zero": true,
+        "killed_instance_users_lost_and_uncertain": true,
+        "readd_kept_epoch": true,
+        "server_survived_agent_kills": true
+      },
+      "unknown_tail_lower_bound_bytes": {
+        "alice": 458752,
+        "bob": 458752
+      },
+      "settle_seconds": 1.5,
+      "current_instance_panel_vs_engine": {
+        "alice": {
+          "panel": [
+            666,
+            3137887
+          ],
+          "engine": [
+            666,
+            3137887
+          ]
+        },
+        "bob": {
+          "panel": [
+            251,
+            3064159
+          ],
+          "engine": [
+            251,
+            3064159
+          ]
+        }
+      },
+      "median_op_seconds": {
+        "init": 0.0076,
+        "start": 0.0484,
+        "collect": 0.0698,
+        "deliver": 0.0891,
+        "begin-revoke": 0.005,
+        "finalize": 0.0703,
+        "authorize": 0.0185
+      },
+      "agent_ops": 84,
+      "agent_kills": {
+        "collect": 12,
+        "deliver": 14,
+        "start": 0,
+        "finalize": 0,
+        "other": 0
+      },
+      "kills_after_durable_save": 19,
+      "acks_dropped": 7,
+      "panel_records": 68,
+      "final_truth_bytes": {
+        "alice_downlink": 3137887,
+        "alice_uplink": 666,
+        "bob_downlink": 3064159,
+        "bob_uplink": 251
+      },
+      "passed": true
+    },
+    {
+      "checks": {
+        "alice_flows_closed": true,
+        "final_equals_engine_after_rmu": true,
+        "bob_still_counting": true,
+        "two_epochs": true,
+        "current_instance_exact": true,
+        "new_instance_counts_from_zero": true,
+        "killed_instance_users_lost_and_uncertain": true,
+        "readd_kept_epoch": true,
+        "server_survived_agent_kills": true
+      },
+      "unknown_tail_lower_bound_bytes": {
+        "alice": 425984,
+        "bob": 425984
+      },
+      "settle_seconds": 1.5,
+      "current_instance_panel_vs_engine": {
+        "alice": {
+          "panel": [
+            666,
+            3195346
+          ],
+          "engine": [
+            666,
+            3195346
+          ]
+        },
+        "bob": {
+          "panel": [
+            251,
+            3129695
+          ],
+          "engine": [
+            251,
+            3129695
+          ]
+        }
+      },
+      "median_op_seconds": {
+        "init": 0.0061,
+        "start": 0.054,
+        "collect": 0.0742,
+        "deliver": 0.0916,
+        "begin-revoke": 0.0102,
+        "finalize": 0.1055,
+        "authorize": 0.011
+      },
+      "agent_ops": 88,
+      "agent_kills": {
+        "collect": 16,
+        "deliver": 5,
+        "start": 1,
+        "finalize": 1,
+        "other": 2
+      },
+      "kills_after_durable_save": 11,
+      "acks_dropped": 9,
+      "panel_records": 66,
+      "final_truth_bytes": {
+        "alice_downlink": 3195346,
+        "alice_uplink": 666,
+        "bob_downlink": 3129695,
+        "bob_uplink": 251
+      },
+      "passed": true
+    },
+    {
+      "checks": {
+        "alice_flows_closed": true,
+        "final_equals_engine_after_rmu": true,
+        "bob_still_counting": true,
+        "two_epochs": true,
+        "current_instance_exact": true,
+        "new_instance_counts_from_zero": true,
+        "killed_instance_users_lost_and_uncertain": true,
+        "readd_kept_epoch": true,
+        "server_survived_agent_kills": true
+      },
+      "unknown_tail_lower_bound_bytes": {
+        "alice": 425984,
+        "bob": 425984
+      },
+      "settle_seconds": 1.5,
+      "current_instance_panel_vs_engine": {
+        "alice": {
+          "panel": [
+            666,
+            3228114
+          ],
+          "engine": [
+            666,
+            3228114
+          ]
+        },
+        "bob": {
+          "panel": [
+            251,
+            3129695
+          ],
+          "engine": [
+            251,
+            3129695
+          ]
+        }
+      },
+      "median_op_seconds": {
+        "init": 0.0058,
+        "collect": 0.0669,
+        "deliver": 0.0911,
+        "finalize": 0.0666,
+        "authorize": 0.0059
+      },
+      "agent_ops": 84,
+      "agent_kills": {
+        "collect": 14,
+        "deliver": 8,
+        "start": 2,
+        "finalize": 0,
+        "other": 1
+      },
+      "kills_after_durable_save": 21,
+      "acks_dropped": 6,
+      "panel_records": 72,
+      "final_truth_bytes": {
+        "alice_downlink": 3228114,
+        "alice_uplink": 666,
+        "bob_downlink": 3129695,
+        "bob_uplink": 251
+      },
+      "passed": true
+    }
+  ],
+  "success": true
+}

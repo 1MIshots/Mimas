@@ -417,5 +417,15 @@ func (j *Journal) Pending() []Batch { return append([]Batch(nil), j.state.Pendin
 // LastSeen returns the durable last-seen counters of the current instance.
 func (j *Journal) LastSeen() map[string]Counters { return copyMap(j.state.LastSeen) }
 
+// Node returns the journal's node identity.
+func (j *Journal) Node() string { return j.state.Node }
+
+// Instance and Epoch identify the current engine instance and counter epoch.
+func (j *Journal) Instance() string { return j.state.Instance }
+func (j *Journal) Epoch() uint64    { return j.state.Epoch }
+
+// Authorized lists users the current instance may serve.
+func (j *Journal) Authorized() []string { return sortedKeys(j.state.Authorized) }
+
 // NextSeq returns the next sequence number that will be issued.
 func (j *Journal) NextSeq() uint64 { return j.state.NextSeq }

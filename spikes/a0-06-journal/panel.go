@@ -31,6 +31,20 @@ func NewPanel() *Panel {
 		cum: map[chainKey]Counters{}, Totals: map[string]Counters{}, Uncertain: map[string]bool{}}
 }
 
+// Records returns the applied batches of node in sequence order.
+func (p *Panel) Records(node string) []Batch {
+	out := make([]Batch, 0, len(p.records[node]))
+	for seq := uint64(1); seq <= p.acked[node]; seq++ {
+		out = append(out, p.records[node][seq])
+	}
+	return out
+}
+
+// Cum returns the last applied cumulative counters of a user in one epoch.
+func (p *Panel) Cum(node string, epoch uint64, user string) Counters {
+	return p.cum[chainKey{node, epoch, user}]
+}
+
 // Ingest applies batches in sequence order exactly once and returns the
 // highest contiguous stored sequence of the node.
 func (p *Panel) Ingest(batches []Batch) (uint64, error) {

@@ -1,0 +1,317 @@
+{
+  "source_commit": "9bc8aa7d888b953c78665c4e4661f0855ce8d5d2",
+  "upstream_commit": "a4a3dff5b20c2faae567b742c172c7b95e75c083",
+  "server_sha256": "53f9cdd8835c8f36cdfad7223b3ba8128f72f4f41ea1856aefbd8a2d1d5fc8ec",
+  "client_sha256": "bd8cc428d3374df8725832f0a1a91cbbbe723d68d221ac3457f8cdb4c9df4dec",
+  "journal_sha256": "ba344b70f7ae834dce1dba23d036695e7f7c1fcfd675551ec6ee4591c271ed55",
+  "loopback_only": true,
+  "host_clock_modified": false,
+  "repeat": 3,
+  "trials": [
+    {
+      "ttl_ms": 4000,
+      "grace_ms": 1000,
+      "agent_absent_ms": 21025,
+      "agent_absent_after_deadline_ms": 17092,
+      "alice_bytes_after_deadline_plus_grace": 5473981,
+      "alice_new_connections_accepted_after_deadline": 15,
+      "samples": [
+        {
+          "after_deadline_s": 2.05,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 2081461
+        },
+        {
+          "after_deadline_s": 3.12,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 2442024
+        },
+        {
+          "after_deadline_s": 4.19,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 2818971
+        },
+        {
+          "after_deadline_s": 5.25,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 3179534
+        },
+        {
+          "after_deadline_s": 6.32,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 3540097
+        },
+        {
+          "after_deadline_s": 7.38,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 3900660
+        },
+        {
+          "after_deadline_s": 8.45,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 4277607
+        },
+        {
+          "after_deadline_s": 9.54,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 4638170
+        },
+        {
+          "after_deadline_s": 10.61,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 4998733
+        },
+        {
+          "after_deadline_s": 11.67,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 5375680
+        },
+        {
+          "after_deadline_s": 12.74,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 5736243
+        },
+        {
+          "after_deadline_s": 13.81,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 6096806
+        },
+        {
+          "after_deadline_s": 14.87,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 6457369
+        },
+        {
+          "after_deadline_s": 15.94,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 6834316
+        },
+        {
+          "after_deadline_s": 17.01,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 7194879
+        }
+      ],
+      "revoked_when_agent_returned": true,
+      "flows_closed_after_return": true,
+      "refused_after_return": true,
+      "bob_unaffected": true,
+      "guarantee_held": false
+    },
+    {
+      "ttl_ms": 4000,
+      "grace_ms": 1000,
+      "agent_absent_ms": 20033,
+      "agent_absent_after_deadline_ms": 16094,
+      "alice_bytes_after_deadline_plus_grace": 5129802,
+      "alice_new_connections_accepted_after_deadline": 14,
+      "samples": [
+        {
+          "after_deadline_s": 2.05,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 2057000
+        },
+        {
+          "after_deadline_s": 3.12,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 2417563
+        },
+        {
+          "after_deadline_s": 4.18,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 2778126
+        },
+        {
+          "after_deadline_s": 5.25,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 3155073
+        },
+        {
+          "after_deadline_s": 6.32,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 3515636
+        },
+        {
+          "after_deadline_s": 7.4,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 3876199
+        },
+        {
+          "after_deadline_s": 8.47,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 4253146
+        },
+        {
+          "after_deadline_s": 9.55,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 4613709
+        },
+        {
+          "after_deadline_s": 10.63,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 4990656
+        },
+        {
+          "after_deadline_s": 11.7,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 5351219
+        },
+        {
+          "after_deadline_s": 12.79,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 5711782
+        },
+        {
+          "after_deadline_s": 13.85,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 6088729
+        },
+        {
+          "after_deadline_s": 14.93,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 6449292
+        },
+        {
+          "after_deadline_s": 16.01,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 6826239
+        }
+      ],
+      "revoked_when_agent_returned": true,
+      "flows_closed_after_return": true,
+      "refused_after_return": true,
+      "bob_unaffected": true,
+      "guarantee_held": false
+    },
+    {
+      "ttl_ms": 4000,
+      "grace_ms": 1000,
+      "agent_absent_ms": 20059,
+      "agent_absent_after_deadline_ms": 16139,
+      "alice_bytes_after_deadline_plus_grace": 5146186,
+      "alice_new_connections_accepted_after_deadline": 14,
+      "samples": [
+        {
+          "after_deadline_s": 2.04,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 2073154
+        },
+        {
+          "after_deadline_s": 3.11,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 2433717
+        },
+        {
+          "after_deadline_s": 4.18,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 2794280
+        },
+        {
+          "after_deadline_s": 5.26,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 3154843
+        },
+        {
+          "after_deadline_s": 6.33,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 3531790
+        },
+        {
+          "after_deadline_s": 7.4,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 3892353
+        },
+        {
+          "after_deadline_s": 8.48,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 4252916
+        },
+        {
+          "after_deadline_s": 9.54,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 4629863
+        },
+        {
+          "after_deadline_s": 10.61,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 4990426
+        },
+        {
+          "after_deadline_s": 11.69,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 5350989
+        },
+        {
+          "after_deadline_s": 12.76,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 5727936
+        },
+        {
+          "after_deadline_s": 13.83,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 6088499
+        },
+        {
+          "after_deadline_s": 14.93,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 6465446
+        },
+        {
+          "after_deadline_s": 16.03,
+          "alice_new_connection": true,
+          "alice_downloads_running": 1,
+          "alice_downlink": 6842393
+        }
+      ],
+      "revoked_when_agent_returned": true,
+      "flows_closed_after_return": true,
+      "refused_after_return": true,
+      "bob_unaffected": true,
+      "guarantee_held": false
+    }
+  ],
+  "measurement_complete": true,
+  "guarantee_held_in_all_trials": false
+}

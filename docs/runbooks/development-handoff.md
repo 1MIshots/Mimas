@@ -27,6 +27,9 @@
   `results-lease-xray-vps.json`, код e9b7e3d, каталог VPS
   `~/mimas-claude-journal/series-lease`. 5/5 серий, 54 мутации. TTL MVP не выбран.
   Плавающая ошибка Python на Windows объяснена (таймаут bash), исправлена.
+  **Отрицательный результат:** без Agent срок не действует (3/3,
+  `results-lease-absence-vps.json`, код 9bc8aa7, каталог VPS `absence`);
+  ADR-0010 proposed.
   Дальше по A0: локальные сроки/квота
   (AuthorizationLease) на агенте, затем сверка выходных критериев A0.
 - **Текущий backend c0efaf6**, binary **53f9cdd8…5fc8ec**: 95/95 VPS

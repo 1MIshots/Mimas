@@ -1,0 +1,465 @@
+package auth
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// Scopes of API tokens (ADR-0017). An administrator session holds all of them.
+const (
+	ScopeUsersRead         = "users:read"
+	ScopeEntitlementsRead  = "entitlements:read"
+	ScopeEntitlementsWrite = "entitlements:write"
+)
+
+// Scopes returns the closed list of scopes, in a stable order.
+func Scopes() []string {
+	return []string{ScopeUsersRead, ScopeEntitlementsRead, ScopeEntitlementsWrite}
+}
+
+var (
+	ErrAlreadySetUp       = errors.New("the first administrator already exists")
+	ErrInvalidSetupToken  = errors.New("setup token is invalid, used or expired")
+	ErrInvalidUsername    = errors.New("username must be 1-64 characters: a-z, 0-9, '.', '_', '-', starting with a letter or digit")
+	ErrInvalidCredentials = errors.New("invalid username or password")
+	ErrUnauthenticated    = errors.New("authentication required")
+	ErrForbidden          = errors.New("not allowed for this credential")
+	ErrInvalidRequest     = errors.New("invalid request")
+	ErrNotFound           = errors.New("not found")
+	ErrBusy               = errors.New("too many concurrent password checks")
+)
+
+// LockedError is returned while logins for a username are locked.
+type LockedError struct{ RetryAfter time.Duration }
+
+func (e *LockedError) Error() string {
+	return fmt.Sprintf("too many failed logins; retry after %s", e.RetryAfter.Round(time.Second))
+}
+
+// Policy holds the limits of ADR-0017.
+type Policy struct {
+	SetupTokenMaxTTL    time.Duration
+	SessionTTL          time.Duration
+	SessionIdle         time.Duration
+	APITokenMaxTTL      time.Duration
+	MaxFailures         int
+	FailureWindow       time.Duration
+	Lockout             time.Duration
+	ThrottleRetention   time.Duration
+	MaxConcurrentHashes int
+	HashWait            time.Duration
+}
+
+// DefaultPolicy returns the ADR-0017 values.
+func DefaultPolicy() Policy {
+	return Policy{
+		SetupTokenMaxTTL:    24 * time.Hour,
+		SessionTTL:          12 * time.Hour,
+		SessionIdle:         30 * time.Minute,
+		APITokenMaxTTL:      366 * 24 * time.Hour,
+		MaxFailures:         5,
+		FailureWindow:       15 * time.Minute,
+		Lockout:             15 * time.Minute,
+		ThrottleRetention:   24 * time.Hour,
+		MaxConcurrentHashes: 4,
+		HashWait:            2 * time.Second,
+	}
+}
+
+// Principal is an authenticated caller.
+type Principal struct {
+	Kind         Kind // KindSession or KindAPI
+	AdminID      string
+	Username     string
+	CredentialID string // session or API token id
+	Name         string // API token name
+	Scopes       []string
+}
+
+// Allows reports whether the principal may use scope.
+func (p Principal) Allows(scope string) bool {
+	if p.Kind == KindSession {
+		return slices.Contains(Scopes(), scope)
+	}
+	return p.Kind == KindAPI && slices.Contains(p.Scopes, scope)
+}
+
+// Admin is an administrator account.
+type Admin struct {
+	ID       string
+	Username string
+}
+
+// Session is a newly issued administrator session.
+type Session struct {
+	Token     string
+	ExpiresAt time.Time
+}
+
+// APIToken is a newly issued API token; Token is shown only once.
+type APIToken struct {
+	ID        string
+	Token     string
+	Name      string
+	Scopes    []string
+	ExpiresAt time.Time
+}
+
+// APITokenInfo describes a token without its secret.
+type APITokenInfo struct {
+	ID         string
+	Name       string
+	Scopes     []string
+	CreatedAt  time.Time
+	ExpiresAt  time.Time
+	RevokedAt  *time.Time
+	LastUsedAt *time.Time
+}
+
+// Service implements ADR-0017 on PostgreSQL. All times come from the
+// database clock (now()), one clock for every panel process.
+type Service struct {
+	pool   *pgxpool.Pool
+	hasher Hasher
+	policy Policy
+	hashes chan struct{}
+	dummy  string
+	// Seams for tests that count PBKDF2 computations.
+	verify  func(stored, password string) (bool, error)
+	newHash func(password string) (string, error)
+}
+
+// dummyPassword only feeds the timing hash for unknown usernames; it never
+// opens a session (TestTheDummyPasswordNeverLogsIn).
+const dummyPassword = "mimas dummy password for timing"
+
+var (
+	usernamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+	uuidPattern     = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+)
+
+// NewService prepares the service; it computes one dummy hash so that a
+// login for an unknown username costs the same as for a real one.
+func NewService(pool *pgxpool.Pool, hasher Hasher, policy Policy) (*Service, error) {
+	if policy.MaxConcurrentHashes < 1 || policy.MaxFailures < 1 {
+		return nil, errors.New("auth policy: limits must be positive")
+	}
+	dummy, err := hasher.Hash(dummyPassword)
+	if err != nil {
+		return nil, err
+	}
+	s := &Service{pool: pool, hasher: hasher, policy: policy, hashes: make(chan struct{}, policy.MaxConcurrentHashes), dummy: dummy}
+	s.verify, s.newHash = hasher.Verify, hasher.Hash
+	return s, nil
+}
+
+func interval(d time.Duration) string { return fmt.Sprintf("%d milliseconds", d.Milliseconds()) }
+
+func setUpDone(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}) (bool, error) {
+	var done bool
+	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM mimas.panel_setup)`).Scan(&done)
+	return done, err
+}
+
+// CreateSetupToken issues a one-time token for creating the first administrator.
+func (s *Service) CreateSetupToken(ctx context.Context, ttl time.Duration) (string, error) {
+	if ttl <= 0 || ttl > s.policy.SetupTokenMaxTTL {
+		return "", fmt.Errorf("%w: setup token lifetime must be positive and at most %s", ErrInvalidRequest, s.policy.SetupTokenMaxTTL)
+	}
+	done, err := setUpDone(ctx, s.pool)
+	if err != nil {
+		return "", err
+	}
+	if done {
+		return "", ErrAlreadySetUp
+	}
+	token, err := newToken(KindSetup)
+	if err != nil {
+		return "", err
+	}
+	if _, err := s.pool.Exec(ctx, `INSERT INTO mimas.setup_tokens (token_hash, expires_at) VALUES ($1, now() + $2::interval)`,
+		digest(token), interval(ttl)); err != nil {
+		return "", err
+	}
+	return token, nil
+}
+
+// CompleteSetup creates the first administrator. The setup token is spent
+// and the single panel_setup row is inserted in one transaction, so of any
+// number of parallel attempts exactly one succeeds.
+func (s *Service) CompleteSetup(ctx context.Context, setupToken, username, password string) (Admin, error) {
+	if kind, ok := kindOf(setupToken); !ok || kind != KindSetup {
+		return Admin{}, ErrInvalidSetupToken
+	}
+	if !usernamePattern.MatchString(username) {
+		return Admin{}, ErrInvalidUsername
+	}
+	if err := CheckPassword(password); err != nil {
+		return Admin{}, err
+	}
+	// Cheap checks first: a wrong token never costs a PBKDF2 computation.
+	done, err := setUpDone(ctx, s.pool)
+	if err != nil {
+		return Admin{}, err
+	}
+	if done {
+		return Admin{}, ErrAlreadySetUp
+	}
+	var usable bool
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM mimas.setup_tokens
+		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now())`, digest(setupToken)).Scan(&usable); err != nil {
+		return Admin{}, err
+	}
+	if !usable {
+		return Admin{}, ErrInvalidSetupToken
+	}
+	hash, err := s.hash(ctx, password)
+	if err != nil {
+		return Admin{}, err
+	}
+	admin := Admin{Username: username}
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var tokenID string
+		err := tx.QueryRow(ctx, `UPDATE mimas.setup_tokens SET used_at = now()
+			WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now() RETURNING id`, digest(setupToken)).Scan(&tokenID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrInvalidSetupToken
+		}
+		if err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO mimas.admins (username, password_hash) VALUES ($1, $2) RETURNING id`,
+			username, hash).Scan(&admin.ID); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO mimas.panel_setup (admin_id, setup_token_id) VALUES ($1, $2)`, admin.ID, tokenID)
+		return err
+	})
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && pg.Code == "23505" { // unique_violation: another setup won
+		return Admin{}, ErrAlreadySetUp
+	}
+	if err != nil {
+		return Admin{}, err
+	}
+	return admin, nil
+}
+
+// hash and check bound the number of concurrent PBKDF2 computations.
+func (s *Service) acquire(ctx context.Context) error {
+	wait, cancel := context.WithTimeout(ctx, s.policy.HashWait)
+	defer cancel()
+	select {
+	case s.hashes <- struct{}{}:
+		return nil
+	case <-wait.Done():
+		return ErrBusy
+	}
+}
+
+func (s *Service) release() { <-s.hashes }
+
+func (s *Service) hash(ctx context.Context, password string) (string, error) {
+	if err := s.acquire(ctx); err != nil {
+		return "", err
+	}
+	defer s.release()
+	return s.newHash(password)
+}
+
+// reserveAttempt counts this attempt before any password is checked, so
+// parallel guesses cannot pass the limit. It returns a LockedError when the
+// username is locked or this attempt exceeds the limit.
+func (s *Service) reserveAttempt(ctx context.Context, username string) error {
+	if _, err := s.pool.Exec(ctx, `DELETE FROM mimas.login_throttle WHERE last_failure_at < now() - $1::interval
+		AND (locked_until IS NULL OR locked_until < now())`, interval(s.policy.ThrottleRetention)); err != nil {
+		return err
+	}
+	var attempts int
+	err := s.pool.QueryRow(ctx, `INSERT INTO mimas.login_throttle AS t (username, failures, window_started_at, last_failure_at)
+		VALUES ($1, 1, now(), now())
+		ON CONFLICT (username) DO UPDATE SET
+			failures = CASE WHEN t.locked_until <= now() OR (t.locked_until IS NULL AND t.window_started_at <= now() - $2::interval) THEN 1 ELSE t.failures + 1 END,
+			window_started_at = CASE WHEN t.locked_until <= now() OR (t.locked_until IS NULL AND t.window_started_at <= now() - $2::interval) THEN now() ELSE t.window_started_at END,
+			locked_until = CASE WHEN t.locked_until <= now() THEN NULL ELSE t.locked_until END,
+			last_failure_at = now()
+		RETURNING failures`, username, interval(s.policy.FailureWindow)).Scan(&attempts)
+	if err != nil {
+		return err
+	}
+	// Failures are not reset while a lock lasts, so a locked username always
+	// lands here; the lock time is set once and never extended.
+	if attempts > s.policy.MaxFailures {
+		var seconds float64
+		if err := s.pool.QueryRow(ctx, `UPDATE mimas.login_throttle
+			SET locked_until = CASE WHEN locked_until > now() THEN locked_until ELSE now() + $2::interval END
+			WHERE username = $1 RETURNING extract(epoch FROM locked_until - now())::float8`,
+			username, interval(s.policy.Lockout)).Scan(&seconds); err != nil {
+			return err
+		}
+		return &LockedError{RetryAfter: time.Duration(seconds * float64(time.Second))}
+	}
+	return nil
+}
+
+// Login checks the password and issues a session.
+func (s *Service) Login(ctx context.Context, username, password string) (Session, error) {
+	if !usernamePattern.MatchString(username) {
+		return Session{}, ErrInvalidCredentials
+	}
+	if err := s.reserveAttempt(ctx, username); err != nil {
+		return Session{}, err
+	}
+	var adminID, stored string
+	err := s.pool.QueryRow(ctx, `SELECT id, password_hash FROM mimas.admins WHERE username = $1`, username).Scan(&adminID, &stored)
+	known := err == nil
+	if errors.Is(err, pgx.ErrNoRows) {
+		stored = s.dummy
+	} else if err != nil {
+		return Session{}, err
+	}
+	if err := s.acquire(ctx); err != nil {
+		return Session{}, err
+	}
+	ok, verr := s.verify(stored, password)
+	s.release()
+	if !known || verr != nil || !ok {
+		return Session{}, ErrInvalidCredentials
+	}
+	if _, err := s.pool.Exec(ctx, `DELETE FROM mimas.login_throttle WHERE username = $1`, username); err != nil {
+		return Session{}, err
+	}
+	token, err := newToken(KindSession)
+	if err != nil {
+		return Session{}, err
+	}
+	session := Session{Token: token}
+	if err := s.pool.QueryRow(ctx, `INSERT INTO mimas.admin_sessions (admin_id, token_hash, expires_at)
+		VALUES ($1, $2, now() + $3::interval) RETURNING expires_at`, adminID, digest(token), interval(s.policy.SessionTTL)).Scan(&session.ExpiresAt); err != nil {
+		return Session{}, err
+	}
+	return session, nil
+}
+
+// Authenticate resolves a bearer token. Missing, malformed, unknown,
+// expired, idle and revoked credentials all give ErrUnauthenticated.
+func (s *Service) Authenticate(ctx context.Context, token string) (Principal, error) {
+	kind, ok := kindOf(token)
+	if !ok {
+		return Principal{}, ErrUnauthenticated
+	}
+	var p Principal
+	var err error
+	switch kind {
+	case KindSession:
+		p.Kind = KindSession
+		err = s.pool.QueryRow(ctx, `UPDATE mimas.admin_sessions AS s SET last_seen_at = now()
+			FROM mimas.admins AS a
+			WHERE s.token_hash = $1 AND a.id = s.admin_id
+				AND s.revoked_at IS NULL AND s.expires_at > now() AND s.last_seen_at > now() - $2::interval
+			RETURNING s.id, a.id, a.username`, digest(token), interval(s.policy.SessionIdle)).Scan(&p.CredentialID, &p.AdminID, &p.Username)
+	case KindAPI:
+		p.Kind = KindAPI
+		err = s.pool.QueryRow(ctx, `UPDATE mimas.api_tokens AS t SET last_used_at = now()
+			FROM mimas.admins AS a
+			WHERE t.token_hash = $1 AND a.id = t.created_by
+				AND t.revoked_at IS NULL AND t.expires_at > now()
+			RETURNING t.id, a.id, a.username, t.name, t.scopes`, digest(token)).Scan(&p.CredentialID, &p.AdminID, &p.Username, &p.Name, &p.Scopes)
+	default: // a setup token is never a bearer credential
+		return Principal{}, ErrUnauthenticated
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Principal{}, ErrUnauthenticated
+	}
+	if err != nil {
+		return Principal{}, err
+	}
+	return p, nil
+}
+
+// Logout revokes the caller's own session.
+func (s *Service) Logout(ctx context.Context, p Principal) error {
+	if p.Kind != KindSession {
+		return ErrForbidden
+	}
+	_, err := s.pool.Exec(ctx, `UPDATE mimas.admin_sessions SET revoked_at = coalesce(revoked_at, now()) WHERE id = $1`, p.CredentialID)
+	return err
+}
+
+// CreateAPIToken issues a scoped token; only an administrator session may.
+func (s *Service) CreateAPIToken(ctx context.Context, p Principal, name string, scopes []string, ttl time.Duration) (APIToken, error) {
+	if p.Kind != KindSession {
+		return APIToken{}, ErrForbidden
+	}
+	if n := len([]rune(name)); n < 1 || n > 100 {
+		return APIToken{}, fmt.Errorf("%w: name must be 1-100 characters", ErrInvalidRequest)
+	}
+	if len(scopes) == 0 {
+		return APIToken{}, fmt.Errorf("%w: at least one scope is required", ErrInvalidRequest)
+	}
+	for i, scope := range scopes {
+		if !slices.Contains(Scopes(), scope) || slices.Contains(scopes[:i], scope) {
+			return APIToken{}, fmt.Errorf("%w: unknown or repeated scope %q", ErrInvalidRequest, scope)
+		}
+	}
+	if ttl <= 0 || ttl > s.policy.APITokenMaxTTL {
+		return APIToken{}, fmt.Errorf("%w: lifetime must be positive and at most %s", ErrInvalidRequest, s.policy.APITokenMaxTTL)
+	}
+	token, err := newToken(KindAPI)
+	if err != nil {
+		return APIToken{}, err
+	}
+	created := APIToken{Token: token, Name: name, Scopes: slices.Clone(scopes)}
+	err = s.pool.QueryRow(ctx, `INSERT INTO mimas.api_tokens (name, token_hash, scopes, created_by, expires_at)
+		VALUES ($1, $2, $3, $4, now() + $5::interval) RETURNING id, expires_at`,
+		name, digest(token), scopes, p.AdminID, interval(ttl)).Scan(&created.ID, &created.ExpiresAt)
+	if err != nil {
+		return APIToken{}, err
+	}
+	return created, nil
+}
+
+// ListAPITokens lists tokens without their secrets.
+func (s *Service) ListAPITokens(ctx context.Context, p Principal) ([]APITokenInfo, error) {
+	if p.Kind != KindSession {
+		return nil, ErrForbidden
+	}
+	rows, err := s.pool.Query(ctx, `SELECT id, name, scopes, created_at, expires_at, revoked_at, last_used_at
+		FROM mimas.api_tokens ORDER BY created_at, id`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (APITokenInfo, error) {
+		var i APITokenInfo
+		err := row.Scan(&i.ID, &i.Name, &i.Scopes, &i.CreatedAt, &i.ExpiresAt, &i.RevokedAt, &i.LastUsedAt)
+		return i, err
+	})
+}
+
+// RevokeAPIToken revokes a token at once; revoking twice is not an error.
+func (s *Service) RevokeAPIToken(ctx context.Context, p Principal, id string) error {
+	if p.Kind != KindSession {
+		return ErrForbidden
+	}
+	if !uuidPattern.MatchString(id) {
+		return ErrNotFound
+	}
+	tag, err := s.pool.Exec(ctx, `UPDATE mimas.api_tokens SET revoked_at = coalesce(revoked_at, now()) WHERE id = $1`, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}

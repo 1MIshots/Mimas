@@ -163,3 +163,31 @@ func TestCheckVersionRefusesANewerSchema(t *testing.T) {
 		t.Fatalf("schema from a newer panel = %v", err)
 	}
 }
+
+// Migrations are forward-only in production: an existing v1 database is
+// upgraded in place and keeps its rows.
+func TestUpgradeFromVersionOneKeepsData(t *testing.T) {
+	url := dbtest.FreshDatabase(t)
+	if err := upToForTests(ctx(t), url, 1); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.Open(ctx(t), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := pool.Exec(ctx(t), `INSERT INTO mimas.users (handle) VALUES ('kept')`); err != nil {
+		t.Fatal(err)
+	}
+	applied, err := Migrate(ctx(t), url)
+	if err != nil || len(applied) == 0 || applied[0] != 2 {
+		t.Fatalf("upgrade applied %v: %v", applied, err)
+	}
+	var handle string
+	if err := pool.QueryRow(ctx(t), `SELECT handle FROM mimas.users`).Scan(&handle); err != nil || handle != "kept" {
+		t.Fatalf("row after upgrade: %q %v", handle, err)
+	}
+	if err := CheckVersion(ctx(t), pool); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -1,6 +1,7 @@
 package journal
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -253,4 +254,50 @@ func ParseUptime(text string) (time.Duration, error) {
 		return 0, errors.New("uptime out of range")
 	}
 	return time.Duration(seconds)*time.Second + time.Duration(hundredths)*10*time.Millisecond, nil
+}
+
+type engineLease struct {
+	NotAfterBootMS int64 `json:"not_after_boot_ms"`
+}
+
+type engineLeaseFile struct {
+	Format int                    `json:"format"`
+	BootID string                 `json:"boot_id"`
+	Users  map[string]engineLease `json:"users"`
+}
+
+// SyncEngineLeases renders the lease file enforced by the maintained Xray
+// build (ADR-0010): every servable user with its deadline on the current boot
+// clock. A lease first seen in a new boot (valid on the synchronized wall
+// clock) is durably rebound to this boot clock first, so a later wall-clock
+// setback cannot extend it.
+func (j *Journal) SyncEngineLeases(now Clock) ([]byte, error) {
+	if now.BootID == "" {
+		return nil, ErrClockUntrusted
+	}
+	next := j.state.clone()
+	changed := false
+	for user, l := range next.Leases {
+		if l.BootID == now.BootID {
+			continue
+		}
+		if state := l.Status(now).State; state != LeaseValid && state != LeaseWarning {
+			continue
+		}
+		l.BootID = now.BootID
+		l.ReceivedBoot = now.Boot - now.Wall.Sub(l.ReceivedWall)
+		next.Leases[user] = l
+		changed = true
+	}
+	if changed {
+		if err := j.commit(next); err != nil {
+			return nil, err
+		}
+	}
+	users := map[string]engineLease{}
+	for _, u := range j.ServableUsers(now) {
+		remaining := j.LeaseStatus(u, now).Remaining
+		users[u] = engineLease{NotAfterBootMS: (now.Boot + remaining).Milliseconds()}
+	}
+	return json.Marshal(engineLeaseFile{Format: 1, BootID: now.BootID, Users: users})
 }

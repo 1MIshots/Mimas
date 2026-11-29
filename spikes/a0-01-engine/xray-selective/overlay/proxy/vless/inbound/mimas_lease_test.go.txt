@@ -1,0 +1,331 @@
+package inbound
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/xtls/xray-core/proxy/vless"
+)
+
+// fakeLeaseClock is a settable boot clock; the wall clock is never consulted.
+type fakeLeaseClock struct {
+	mu     sync.Mutex
+	bootMS int64
+	bootID string
+}
+
+func (c *fakeLeaseClock) now() (int64, string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.bootMS, c.bootID, nil
+}
+
+func (c *fakeLeaseClock) set(ms int64, id string) {
+	c.mu.Lock()
+	c.bootMS, c.bootID = ms, id
+	c.mu.Unlock()
+}
+
+func writeLeaseFile(t *testing.T, path, body string) {
+	t.Helper()
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func leaseDoc(bootID string, alice, bob int64) string {
+	return `{"format":1,"boot_id":"` + bootID + `","users":{"alice":{"not_after_boot_ms":` +
+		itoa(alice) + `},"bob":{"not_after_boot_ms":` + itoa(bob) + `}}}`
+}
+
+func itoa(v int64) string {
+	if v == 0 {
+		return "0"
+	}
+	digits := ""
+	for v > 0 {
+		digits = string(rune('0'+v%10)) + digits
+		v /= 10
+	}
+	return digits
+}
+
+func leaseGateAt(t *testing.T, body string) (*leaseGate, *fakeLeaseClock, string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "leases.json")
+	if body != "" {
+		writeLeaseFile(t, path, body)
+	}
+	clock := &fakeLeaseClock{bootMS: 1000, bootID: "boot-a"}
+	return newLeaseGate(path, clock.now), clock, path
+}
+
+func TestMimasLeaseDocumentIsStrict(t *testing.T) {
+	for name, body := range map[string]string{
+		"unknown field":   `{"format":1,"boot_id":"b","users":{},"extra":1}`,
+		"wrong format":    `{"format":2,"boot_id":"b","users":{}}`,
+		"no boot id":      `{"format":1,"boot_id":"","users":{}}`,
+		"no users":        `{"format":1,"boot_id":"b"}`,
+		"zero deadline":   `{"format":1,"boot_id":"b","users":{"a":{"not_after_boot_ms":0}}}`,
+		"empty email":     `{"format":1,"boot_id":"b","users":{"":{"not_after_boot_ms":5}}}`,
+		"case duplicate":  `{"format":1,"boot_id":"b","users":{"a":{"not_after_boot_ms":5},"A":{"not_after_boot_ms":9}}}`,
+		"trailing object": `{"format":1,"boot_id":"b","users":{}} {}`,
+		"fraction":        `{"format":1,"boot_id":"b","users":{"a":{"not_after_boot_ms":5.5}}}`,
+	} {
+		if _, err := parseLeaseDocument([]byte(body)); err == nil {
+			t.Fatalf("%s accepted", name)
+		}
+	}
+}
+
+func TestMimasLeaseFollowsTheBootClockOnly(t *testing.T) {
+	g, clock, _ := leaseGateAt(t, leaseDoc("boot-a", 5000, 90000))
+	if !g.Allowed("alice") || !g.Allowed("ALICE") || !g.Allowed("bob") {
+		t.Fatal("valid leases refused")
+	}
+	clock.set(5000, "boot-a")
+	if g.Allowed("alice") || !g.Allowed("bob") {
+		t.Fatal("deadline is exclusive and per user")
+	}
+	clock.set(1000, "boot-b") // another boot: the boot clock of the file means nothing
+	if g.Allowed("bob") {
+		t.Fatal("lease from another boot accepted")
+	}
+	if g.Allowed("carol") {
+		t.Fatal("user without a lease accepted")
+	}
+}
+
+func TestMimasLeaseWithoutAValidFileAcceptsNobody(t *testing.T) {
+	for name, body := range map[string]string{"missing": "", "corrupt": "{not json"} {
+		g, _, _ := leaseGateAt(t, body)
+		if g.Allowed("alice") {
+			t.Fatalf("%s lease file accepted a user", name)
+		}
+	}
+}
+
+func TestMimasLeaseUnreadableFileKeepsTheLastDeadlinesWithoutExtension(t *testing.T) {
+	g, clock, path := leaseGateAt(t, leaseDoc("boot-a", 5000, 90000))
+	for _, damage := range []func(){
+		func() {
+			writeLeaseFile(t, path, `{"format":1,"boot_id":"boot-a","users":{"alice":{"not_after_boot_ms":99999999}}`)
+		},
+		func() { _ = os.Remove(path) },
+	} {
+		damage()
+		g.refresh()
+		clock.set(4999, "boot-a")
+		if !g.Allowed("alice") {
+			t.Fatal("last valid deadline dropped")
+		}
+		clock.set(5000, "boot-a")
+		if g.Allowed("alice") {
+			t.Fatal("an unreadable file extended the lease")
+		}
+		clock.set(1000, "boot-a")
+	}
+}
+
+func TestMimasLeaseRenewalNeedsANewValidFile(t *testing.T) {
+	g, clock, path := leaseGateAt(t, leaseDoc("boot-a", 5000, 90000))
+	writeLeaseFile(t, path, leaseDoc("boot-a", 20000, 90000))
+	g.refresh()
+	clock.set(10000, "boot-a")
+	if !g.Allowed("alice") {
+		t.Fatal("renewed lease not applied")
+	}
+}
+
+func leaseUsers(t *testing.T, body string, tick time.Duration) (*revocationUsers, *fakeLeaseClock, string) {
+	t.Helper()
+	g, clock, path := leaseGateAt(t, body)
+	r := newRevocationUsers(new(vless.MemoryValidator))
+	for _, name := range []string{"alice", "bob"} {
+		if err := r.validator.Add(mimasUser(name)); err != nil { // as from the startup config
+			t.Fatal(err)
+		}
+	}
+	r.enableLeases(g, tick)
+	t.Cleanup(func() { _ = r.Close(context.Background()) })
+	return r, clock, path
+}
+
+func TestMimasLeaseExpiryRevokesTheActiveSessionWithoutAnAgent(t *testing.T) {
+	r, clock, _ := leaseUsers(t, leaseDoc("boot-a", 5000, 90000), 5*time.Millisecond)
+	alice, bob := r.validator.GetByEmail("alice"), r.validator.GetByEmail("bob")
+	stopped := make(chan struct{})
+	_, release, err := r.Attach(alice, func() { close(stopped) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(release) // idempotent; a failing check must not leave Close waiting
+	var bobStopped atomic.Bool
+	_, bobRelease, err := r.Attach(bob, func() { bobStopped.Store(true) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bobRelease()
+	select {
+	case <-stopped:
+		t.Fatal("revoked before the deadline")
+	case <-time.After(30 * time.Millisecond):
+	}
+	clock.set(5000, "boot-a")
+	select {
+	case <-stopped:
+	case <-time.After(2 * time.Second):
+		t.Fatal("expired lease did not stop the active session")
+	}
+	release()
+	deadline := time.Now().Add(2 * time.Second)
+	for r.validator.GetByEmail("alice") != nil {
+		if time.Now().After(deadline) {
+			t.Fatal("expired user was not removed")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if bobStopped.Load() || r.validator.GetByEmail("bob") == nil {
+		t.Fatal("expiry of alice touched bob")
+	}
+}
+
+func TestMimasLeaseNewSessionsNeedAValidLeaseBeforeTheNextTick(t *testing.T) {
+	r, clock, _ := leaseUsers(t, leaseDoc("boot-a", 5000, 90000), time.Hour)
+	alice := r.validator.GetByEmail("alice")
+	clock.set(5000, "boot-a")
+	if _, release, err := r.Attach(alice, func() {}); err == nil {
+		release() // keep Close from waiting on the wrongly accepted session
+		t.Fatal("expired user started a session")
+	}
+	if _, release, err := r.Attach(r.validator.GetByEmail("bob"), func() {}); err != nil {
+		t.Fatal(err)
+	} else {
+		release()
+	}
+}
+
+func TestMimasLeaseStartupUserWithoutLeaseIsNeverServed(t *testing.T) {
+	r, _, _ := leaseUsers(t, `{"format":1,"boot_id":"boot-a","users":{"bob":{"not_after_boot_ms":90000}}}`, 5*time.Millisecond)
+	if _, release, err := r.Attach(r.validator.GetByEmail("alice"), func() {}); err == nil {
+		release()
+		t.Fatal("startup user without lease accepted")
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for r.validator.GetByEmail("alice") != nil {
+		if time.Now().After(deadline) {
+			t.Fatal("startup user without lease kept in the validator")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestMimasLeaseAddRequiresAValidLease(t *testing.T) {
+	r, clock, path := leaseUsers(t, leaseDoc("boot-a", 5000, 90000), time.Hour)
+	if err := r.Remove(context.Background(), "alice"); err != nil {
+		t.Fatal(err)
+	}
+	clock.set(6000, "boot-a")
+	if err := r.Add(mimasUser("alice")); err == nil {
+		t.Fatal("re-add with an expired lease accepted")
+	}
+	writeLeaseFile(t, path, leaseDoc("boot-a", 20000, 90000)) // the Agent writes the lease before adu
+	if err := r.Add(mimasUser("alice")); err != nil {
+		t.Fatalf("re-add after renewal: %v", err)
+	}
+}
+
+func TestMimasLeaseCloseStopsEnforcement(t *testing.T) {
+	r, _, _ := leaseUsers(t, leaseDoc("boot-a", 5000, 90000), 5*time.Millisecond)
+	if err := r.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-r.leaseDone:
+	case <-time.After(time.Second):
+		t.Fatal("lease enforcement kept running after Close")
+	}
+}
+
+func TestMimasUptimeParsing(t *testing.T) {
+	ms, err := parseUptimeMS("330855.28 651022.29\n")
+	if err != nil || ms != 330855280 {
+		t.Fatalf("uptime = %d, %v", ms, err)
+	}
+	for _, bad := range []string{"", "x 1", "-1.00 2", "1e3 2", "12.3 1", "12.345 1", "12 1"} {
+		if _, err := parseUptimeMS(bad); err == nil {
+			t.Fatalf("%q accepted", bad)
+		}
+	}
+}
+
+func TestMimasLeaseDisabledWithoutEnvironment(t *testing.T) {
+	t.Setenv(leaseFileEnv, "")
+	r := newRevocationUsers(new(vless.MemoryValidator))
+	if r.leases != nil {
+		t.Fatal("lease enforcement enabled without MIMAS_LEASE_FILE")
+	}
+	if err := r.Add(mimasUser("alice")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMimasLeaseTimedOutRevokeIsRetriedUntilConfirmed(t *testing.T) {
+	previous := leaseRevoke
+	leaseRevoke = 20 * time.Millisecond
+	t.Cleanup(func() { leaseRevoke = previous })
+	r, clock, _ := leaseUsers(t, leaseDoc("boot-a", 5000, 90000), 5*time.Millisecond)
+	stopped := make(chan struct{})
+	_, release, err := r.Attach(r.validator.GetByEmail("alice"), func() { close(stopped) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(release)
+	clock.set(5000, "boot-a")
+	select {
+	case <-stopped:
+	case <-time.After(2 * time.Second):
+		t.Fatal("expired lease did not stop the session")
+	}
+	time.Sleep(100 * time.Millisecond) // several attempts time out while the resource is held
+	r.mu.Lock()
+	draining := r.retired["alice"] != nil
+	r.mu.Unlock()
+	if !draining {
+		t.Fatal("timed-out revoke forgot the draining generation")
+	}
+	release()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		r.mu.Lock()
+		draining = r.retired["alice"] != nil
+		r.mu.Unlock()
+		if !draining {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("timed-out revoke was never retried to confirmation")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestMimasLeaseEnabledByEnvironment(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "leases.json")
+	writeLeaseFile(t, path, leaseDoc("boot-a", 5000, 90000))
+	t.Setenv(leaseFileEnv, path)
+	r := newRevocationUsers(new(vless.MemoryValidator))
+	defer r.Close(context.Background())
+	if r.leases == nil {
+		t.Fatal("MIMAS_LEASE_FILE did not enable lease enforcement")
+	}
+}

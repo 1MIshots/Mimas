@@ -6,6 +6,7 @@ import (
 	"github.com/xtls/xray-core/common/protocol"
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/proxy/vless"
+	"os"
 	"strings"
 	"sync"
 )
@@ -16,10 +17,19 @@ type revocationUsers struct {
 	scopes    map[*protocol.MemoryUser]*session.RevocationScope
 	retired   map[string]*session.RevocationScope
 	closed    bool
+	// ADR-0010: lease enforcement, enabled by MIMAS_LEASE_FILE.
+	leases    *leaseGate
+	leaseStop chan struct{}
+	leaseDone chan struct{}
+	removing  map[string]bool
 }
 
 func newRevocationUsers(v vless.Validator) *revocationUsers {
-	return &revocationUsers{validator: v, scopes: make(map[*protocol.MemoryUser]*session.RevocationScope), retired: make(map[string]*session.RevocationScope)}
+	r := &revocationUsers{validator: v, scopes: make(map[*protocol.MemoryUser]*session.RevocationScope), retired: make(map[string]*session.RevocationScope)}
+	if path := os.Getenv(leaseFileEnv); path != "" {
+		r.enableLeases(newLeaseGate(path, systemLeaseClock), leaseTick)
+	}
+	return r
 }
 func (r *revocationUsers) Add(u *protocol.MemoryUser) error {
 	r.mu.Lock()
@@ -29,6 +39,12 @@ func (r *revocationUsers) Add(u *protocol.MemoryUser) error {
 	}
 	if r.retired[strings.ToLower(u.Email)] != nil {
 		return errors.New("previous user generation is still draining; retry remove first")
+	}
+	if r.leases != nil {
+		r.leases.refresh() // the Agent writes the lease file before adu
+		if !r.leases.Allowed(u.Email) {
+			return errors.New("no valid authorization lease for user")
+		}
 	}
 	// Never reuse a MemoryUser pointer from an earlier authentication, even if
 	// the caller re-adds the same Go object and credential.
@@ -44,6 +60,9 @@ func (r *revocationUsers) Attach(u *protocol.MemoryUser, stop func()) (*session.
 	account, ok := u.Account.(*vless.MemoryAccount)
 	if !ok || account.ID == nil || r.validator.Get(account.ID.UUID()) != u {
 		return nil, nil, errors.New("user authentication generation is no longer current")
+	}
+	if r.leases != nil && !r.leases.Allowed(u.Email) {
+		return nil, nil, errors.New("authorization lease expired")
 	}
 	scope := r.scopes[u]
 	if scope == nil {
@@ -88,6 +107,9 @@ func (r *revocationUsers) Remove(ctx context.Context, email string) error {
 }
 func (r *revocationUsers) Close(ctx context.Context) error {
 	r.mu.Lock()
+	if r.leaseStop != nil && !r.closed {
+		close(r.leaseStop)
+	}
 	r.closed = true
 	scopes := make(map[*session.RevocationScope]struct{})
 	for _, scope := range r.scopes {

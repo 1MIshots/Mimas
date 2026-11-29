@@ -13,7 +13,7 @@
 | [0007](0007-control-channel-transport-and-trust.md) | HTTP/2/polling, mTLS и доверие прокси | accepted | 2 |
 | [0008](0008-selective-xray-revocation-build.md) | Поддерживаемая сборка Xray для выборочного отзыва | accepted | 3, 4 (частично; TTL/модель ещё открыты) |
 | [0009](0009-counted-readv-accounting-path.md) | Counted readv как базовый путь учёта для MVP; условия production-выпуска | accepted | 3, 8 (бюджеты) |
-| [0010](0010-lease-enforcement-without-agent.md) | Соблюдение AuthorizationLease без живого Agent (срок внутри сборки Xray) | proposed | 3, 4 |
+| [0010](0010-lease-enforcement-without-agent.md) | Соблюдение AuthorizationLease без живого Agent (срок внутри сборки Xray) | accepted (вариант A; строгий режим подтверждается испытаниями) | 3, 4 |
 
 ## Ожидают A0
 

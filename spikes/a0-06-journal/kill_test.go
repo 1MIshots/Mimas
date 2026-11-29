@@ -1,6 +1,7 @@
 package journal
 
 import (
+	"bufio"
 	"math/rand"
 	"os"
 	"os/exec"
@@ -24,10 +25,15 @@ func TestKillHelperWriter(t *testing.T) {
 		os.Exit(3)
 	}
 	counter := j.LastSeen()["alice"].Up
+	ready := false
 	for {
 		counter += 1000
 		if _, err := j.Collect(Reading{Instance: "i1", Users: map[string]Counters{"alice": {Up: counter}}}); err != nil {
 			os.Exit(4)
+		}
+		if !ready { // tell the parent that durable writing is under way
+			ready = true
+			os.Stdout.WriteString("mimas-kill-helper-ready\n")
 		}
 		if seq := j.NextSeq() - 1; seq%3 == 0 {
 			if err := j.Ack(seq); err != nil {
@@ -59,10 +65,36 @@ func TestProcessKillNeverTearsDurableState(t *testing.T) {
 	for i := 0; i < 25; i++ {
 		child := exec.Command(os.Args[0], "-test.run=^TestKillHelperWriter$")
 		child.Env = append(os.Environ(), helperEnv+"="+path)
+		stdout, err := child.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
 		if err := child.Start(); err != nil {
 			t.Fatal(err)
 		}
-		time.Sleep(time.Duration(20+rng.Intn(80)) * time.Millisecond)
+		// Kill only once the child has completed a durable write, at a random
+		// moment of its continuing writes; start-up time under -race varies.
+		ready := make(chan bool, 1)
+		go func() {
+			scanner := bufio.NewScanner(stdout)
+			for scanner.Scan() {
+				if scanner.Text() == "mimas-kill-helper-ready" {
+					ready <- true
+					return
+				}
+			}
+			ready <- false
+		}()
+		select {
+		case ok := <-ready:
+			if !ok {
+				t.Fatal("writer exited before its first durable write")
+			}
+		case <-time.After(30 * time.Second):
+			_ = child.Process.Kill()
+			t.Fatal("writer did not start writing")
+		}
+		time.Sleep(time.Duration(rng.Intn(60)) * time.Millisecond)
 		if err := child.Process.Kill(); err != nil {
 			t.Fatal(err)
 		}
@@ -90,7 +122,7 @@ func TestProcessKillNeverTearsDurableState(t *testing.T) {
 	}
 	leftovers, _ := filepath.Glob(filepath.Join(filepath.Dir(path), ".journal-*.tmp"))
 	t.Logf("25 kills, %d with progress, last-seen %d bytes, %d leftover temp files", progressed, previous, len(leftovers))
-	if progressed < 20 {
-		t.Fatalf("kills did not interrupt active writing: %d/25 progressed", progressed)
+	if progressed != 25 {
+		t.Fatalf("a kill did not interrupt active writing: %d/25 progressed", progressed)
 	}
 }

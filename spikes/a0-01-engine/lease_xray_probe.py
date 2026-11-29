@@ -90,7 +90,11 @@ def series(args, rng):
         fixture = JournalFixture(args.server, args.client, directory, "vision")
         agent = LeaseAgent(args.journal, directory, args.server, rng, args.ttl_ms)
         downloads = {name: [] for name in SOCKS}
-        result = dict(checks={}, scenarios={})
+        result = dict(checks={}, scenarios={}, engine_leases=args.engine_leases)
+        saved_env = {k: os.environ.get(k) for k in ("MIMAS_LEASE_FILE", "MIMAS_JOURNAL_LEASE_FILE")}
+        if args.engine_leases:
+            # ADR-0010: the Agent keeps the lease file in step, the patched Xray enforces it.
+            os.environ["MIMAS_LEASE_FILE"] = os.environ["MIMAS_JOURNAL_LEASE_FILE"] = str(directory / "engine-leases.json")
 
         def download(name):
             downloads[name].append(fixture.child(fixture.curl_args(name, "stream") + ["--max-time", "600", "-o", os.devnull],
@@ -142,8 +146,8 @@ def series(args, rng):
             agent.call("init", "-node", "node-a")
             agent.instance = uuid.uuid4().hex
             agent.call("start", "-instance", agent.instance, "-users", "alice,bob")
-            for name in SOCKS:
-                agent.install(name)
+            for name in SOCKS:  # long enough to outlast Xray start-up when Xray enforces leases
+                agent.install(name, ttl_ms=60000 if args.engine_leases else None)
             fixture.start()
             for name in SOCKS:
                 download(name)
@@ -207,33 +211,48 @@ def series(args, rng):
             result["scenarios"]["wall_forward"] = dict(renewal=refused, seconds_to_revoke=round(time.monotonic() - start, 3))
             agent.clock_env = {}
 
+            # D/E inject another boot id into the Agent only. With engine leases the
+            # real Xray keeps the real boot id, so the reboot cases are covered by
+            # unit tests (journal rebinding, engine boot-id check) instead.
+            if args.engine_leases:
+                result["scenarios"]["reboot_synced"] = result["scenarios"]["reboot_unsynced"] = "unit tests only"
             # D. Simulated reboot (new boot id), synchronized wall: wall-only, bob renewed.
-            for name in SOCKS:
+            for name in (() if args.engine_leases else SOCKS):
                 readd(name)
-            before = time.monotonic()
-            agent.install("alice")
-            agent.clock_env = {"MIMAS_JOURNAL_TEST_BOOT_ID": "simulated-reboot-" + uuid.uuid4().hex}
-            deadline = before + args.ttl_ms / 1000
-            revoked, early = wait_revoked("alice", deadline, renew=("bob",))
-            result["checks"]["D_reboot_synced_wall_only"] = not early and "bob" in authorized()
-            result["scenarios"]["reboot_synced"] = dict(revoke_after_deadline_ms=round((revoked - deadline) * 1000))
-            agent.clock_env = {}
+            if not args.engine_leases:
+                before = time.monotonic()
+                agent.install("alice")
+                agent.clock_env = {"MIMAS_JOURNAL_TEST_BOOT_ID": "simulated-reboot-" + uuid.uuid4().hex}
+                deadline = before + args.ttl_ms / 1000
+                revoked, early = wait_revoked("alice", deadline, renew=("bob",))
+                result["checks"]["D_reboot_synced_wall_only"] = not early and "bob" in authorized()
+                result["scenarios"]["reboot_synced"] = dict(revoke_after_deadline_ms=round((revoked - deadline) * 1000))
+                agent.clock_env = {}
+                self_check_e = True
+            else:
+                self_check_e = False
 
             # E. Simulated reboot without a synchronized clock: everything expires.
-            readd("alice")
-            for name in SOCKS:
-                agent.install(name, ttl_ms=60000)
-            agent.clock_env = {"MIMAS_JOURNAL_TEST_BOOT_ID": "simulated-reboot-" + uuid.uuid4().hex,
-                               "MIMAS_JOURNAL_TEST_WALL_UNSYNCED": "1"}
-            refused = agent.install("bob", check=False)
-            agent.enforce(agent.instance)
-            result["checks"]["E_reboot_unsynced_expires_all"] = not authorized() & set(SOCKS)
-            result["checks"]["E_unsynced_renewal_refused"] = "error" in refused and "clock not trusted" in refused["error"]
-            result["scenarios"]["reboot_unsynced"] = dict(renewal=refused)
-            agent.clock_env = {}
+            if self_check_e:
+                readd("alice")
+                for name in SOCKS:
+                    agent.install(name, ttl_ms=60000)
+                agent.clock_env = {"MIMAS_JOURNAL_TEST_BOOT_ID": "simulated-reboot-" + uuid.uuid4().hex,
+                                   "MIMAS_JOURNAL_TEST_WALL_UNSYNCED": "1"}
+                refused = agent.install("bob", check=False)
+                agent.enforce(agent.instance)
+                result["checks"]["E_reboot_unsynced_expires_all"] = not authorized() & set(SOCKS)
+                result["checks"]["E_unsynced_renewal_refused"] = "error" in refused and "clock not trusted" in refused["error"]
+                result["scenarios"]["reboot_unsynced"] = dict(renewal=refused)
+                agent.clock_env = {}
 
             # F. Engine restart after expiry: only servable users are materialized.
-            readd("bob")
+            if self_check_e or "bob" not in authorized():
+                readd("bob")
+            # F checks materialization, not expiry: bob's lease must outlast the Xray
+            # restart (the first engine-lease run used the 3 s TTL here; the engine
+            # then correctly refused bob's expired lease, see LEASE-REPORT.md).
+            agent.install("bob", ttl_ms=args.restart_ttl_ms)
             agent.deliver()
             servable = agent.call("servable")["users"] or []
             fixture.server.kill()
@@ -245,11 +264,12 @@ def series(args, rng):
             fixture.server = fixture.child([fixture.xray, "run", "-c", config], "server-instance2")
             fixture.server_pid = fixture.server.pid
             bob_back = wait_for(lambda: fixture.probe("bob"), timeout=20)
-            result["checks"]["F_restart_materializes_only_servable"] = servable == ["bob"] and bob_back and \
-                not fixture.probe("alice")
+            alice_refused = not fixture.probe("alice")
+            result["scenarios"]["restart"] = dict(servable=servable, bob_back=bob_back, alice_refused=alice_refused)
+            result["checks"]["F_restart_materializes_only_servable"] = servable == ["bob"] and bob_back and alice_refused
 
             show = agent.show()
-            expiries = args.cycles + 7  # A: cycles; B: 2; C: 2; D: 1; E: 2
+            expiries = args.cycles + (4 if args.engine_leases else 7)  # A: cycles; B: 2; C: 2; D: 1; E: 2
             events = [e for e in show.get("events") or [] if e["kind"] == "lease-expired"]
             result["lease_expired_events"] = len(events)
             result["event_reasons"] = sorted({e["reason"] for e in events})
@@ -259,6 +279,11 @@ def series(args, rng):
             return result
         finally:
             fixture.close()
+            for key, value in saved_env.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
 
 
 def main():
@@ -273,6 +298,9 @@ def main():
     parser.add_argument("--cycles", type=int, default=20)
     parser.add_argument("--ttl-ms", type=int, default=3000)
     parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--restart-ttl-ms", type=int, default=60000, help="bob's lease before the F restart")
+    parser.add_argument("--engine-leases", action="store_true",
+                        help="ADR-0010: the patched Xray enforces the Agent's lease file")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     if not 1 <= args.repeat <= 10 or not 2 <= args.cycles <= 50 or not 2000 <= args.ttl_ms <= 60000:
@@ -294,7 +322,8 @@ def main():
     result = dict(source_commit=args.source_commit, upstream_commit=UPSTREAM, server_sha256=args.server_sha256,
                   client_sha256=args.client_sha256, journal_sha256=hashlib.sha256(args.journal.read_bytes()).hexdigest(),
                   loopback_only=True, ttl_ms=args.ttl_ms, cycles=args.cycles, repeat=args.repeat, seed=args.seed,
-                  host_clock_modified=False, series=[])
+                  host_clock_modified=False, engine_leases=args.engine_leases,
+                  restart_ttl_ms=args.restart_ttl_ms, series=[])
     try:
         with http.server.ThreadingHTTPServer(("127.0.0.1", ORIGIN_PORT), Origin) as origin:
             threading.Thread(target=origin.serve_forever, daemon=True).start()

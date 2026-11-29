@@ -28,8 +28,12 @@
   `~/mimas-claude-journal/series-lease`. 5/5 серий, 54 мутации. TTL MVP не выбран.
   Плавающая ошибка Python на Windows объяснена (таймаут bash), исправлена.
   **Отрицательный результат:** без Agent срок не действует (3/3,
-  `results-lease-absence-vps.json`, код 9bc8aa7, каталог VPS `absence`);
-  ADR-0010 proposed.
+  `results-lease-absence-vps.json`, код 9bc8aa7, каталог VPS `absence`).
+- **Claude 29.11, ветка `spike/a0-01-engine-lease` (PR #18):** ADR-0010 A —
+  срок внутри Xray. Сборка в WSL: `~/mimas-lease/src` (a4a3dff + overlay),
+  Go `~/.local/mimas-xray-go`, кэши `~/.cache/mimas-xray-{mod,go}`; binary
+  `c4fcd1d5…` совпал с CI и лежит на VPS `~/mimas-claude-readv-cost/bin/xray-lease`.
+  Серии: `~/mimas-claude-journal/engine-series`. Без Agent 5/5, A–C/F 5/5.
   Дальше по A0: локальные сроки/квота
   (AuthorizationLease) на агенте, затем сверка выходных критериев A0.
 - **Текущий backend c0efaf6**, binary **53f9cdd8…5fc8ec**: 95/95 VPS

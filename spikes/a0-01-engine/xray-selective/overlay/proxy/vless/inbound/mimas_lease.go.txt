@@ -1,0 +1,213 @@
+package inbound
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	xerrors "github.com/xtls/xray-core/common/errors"
+)
+
+// Mimas ADR-0010: strict AuthorizationLease enforced by the serving process,
+// so a lease keeps its force while the Agent is absent. With MIMAS_LEASE_FILE
+// set, a user is served only while the boot clock (/proc/uptime, same boot id)
+// is before the user's deadline in the lease file written by the Agent. The
+// wall clock is never consulted, so setting it cannot extend a lease. An
+// unreadable or invalid file keeps the last valid deadlines (they still
+// expire); without any valid file nobody is served.
+const (
+	leaseFileEnv = "MIMAS_LEASE_FILE"
+	leaseTick    = 100 * time.Millisecond
+)
+
+// leaseRevoke bounds one revoke attempt; a timed-out attempt is retried.
+var leaseRevoke = 10 * time.Second
+
+type leaseClock func() (bootMS int64, bootID string, err error)
+
+type leaseEntry struct {
+	NotAfterBootMS int64 `json:"not_after_boot_ms"`
+}
+
+type leaseDocument struct {
+	Format int                   `json:"format"`
+	BootID string                `json:"boot_id"`
+	Users  map[string]leaseEntry `json:"users"`
+}
+
+func parseLeaseDocument(data []byte) (*leaseDocument, error) {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	var doc leaseDocument
+	if err := decoder.Decode(&doc); err != nil {
+		return nil, err
+	}
+	if decoder.More() {
+		return nil, errors.New("trailing data in lease file")
+	}
+	if doc.Format != 1 || doc.BootID == "" || doc.Users == nil {
+		return nil, errors.New("invalid lease file")
+	}
+	users := make(map[string]leaseEntry, len(doc.Users))
+	for email, entry := range doc.Users {
+		key := strings.ToLower(email)
+		if key == "" || entry.NotAfterBootMS <= 0 {
+			return nil, errors.New("invalid lease entry")
+		}
+		if _, duplicate := users[key]; duplicate {
+			return nil, errors.New("duplicate lease entry")
+		}
+		users[key] = entry
+	}
+	doc.Users = users
+	return &doc, nil
+}
+
+type leaseGate struct {
+	path  string
+	clock leaseClock
+	mu    sync.Mutex
+	valid *leaseDocument
+	raw   []byte
+}
+
+func newLeaseGate(path string, clock leaseClock) *leaseGate {
+	g := &leaseGate{path: path, clock: clock}
+	g.refresh()
+	return g
+}
+
+// refresh adopts a new valid lease file; anything else keeps the last one.
+func (g *leaseGate) refresh() {
+	data, err := os.ReadFile(g.path)
+	if err != nil {
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.raw != nil && bytes.Equal(data, g.raw) {
+		return
+	}
+	doc, err := parseLeaseDocument(data)
+	if err != nil {
+		return
+	}
+	g.valid, g.raw = doc, data
+}
+
+// Allowed reports whether email may be served now.
+func (g *leaseGate) Allowed(email string) bool {
+	now, bootID, err := g.clock()
+	if err != nil {
+		return false
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.valid == nil || g.valid.BootID != bootID {
+		return false
+	}
+	entry, ok := g.valid.Users[strings.ToLower(email)]
+	return ok && now < entry.NotAfterBootMS
+}
+
+func parseUptimeMS(text string) (int64, error) {
+	fields := strings.Fields(text)
+	if len(fields) == 0 {
+		return 0, errors.New("empty uptime")
+	}
+	whole, fraction, ok := strings.Cut(fields[0], ".")
+	if !ok || len(fraction) != 2 || whole == "" {
+		return 0, errors.New("uptime must be seconds with two decimals")
+	}
+	seconds, err := strconv.ParseInt(whole, 10, 64)
+	if err != nil || seconds < 0 || seconds > 1<<40 {
+		return 0, errors.New("invalid uptime seconds")
+	}
+	hundredths, err := strconv.ParseInt(fraction, 10, 64)
+	if err != nil || hundredths < 0 {
+		return 0, errors.New("invalid uptime fraction")
+	}
+	return seconds*1000 + hundredths*10, nil
+}
+
+func systemLeaseClock() (int64, string, error) {
+	uptime, err := os.ReadFile("/proc/uptime")
+	if err != nil {
+		return 0, "", err
+	}
+	ms, err := parseUptimeMS(string(uptime))
+	if err != nil {
+		return 0, "", err
+	}
+	id, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	if err != nil {
+		return 0, "", err
+	}
+	return ms, strings.TrimSpace(string(id)), nil
+}
+
+// enableLeases starts enforcement; it stops when the inbound closes.
+func (r *revocationUsers) enableLeases(g *leaseGate, tick time.Duration) {
+	r.mu.Lock()
+	r.leases = g
+	r.leaseStop = make(chan struct{})
+	r.leaseDone = make(chan struct{})
+	r.removing = make(map[string]bool)
+	stop, done := r.leaseStop, r.leaseDone
+	r.mu.Unlock()
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(tick)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ticker.C:
+				r.enforceLeases()
+			}
+		}
+	}()
+}
+
+func (r *revocationUsers) enforceLeases() {
+	r.leases.refresh()
+	r.mu.Lock()
+	var expired []string
+	for _, u := range r.validator.GetAll() {
+		key := strings.ToLower(u.Email)
+		if !r.removing[key] && !r.leases.Allowed(key) {
+			expired = append(expired, key)
+		}
+	}
+	for key := range r.retired { // a timed-out earlier revoke is retried
+		if !r.removing[key] {
+			expired = append(expired, key)
+		}
+	}
+	for _, key := range expired {
+		r.removing[key] = true
+	}
+	r.mu.Unlock()
+	for _, key := range expired {
+		go func(email string) {
+			ctx, cancel := context.WithTimeout(context.Background(), leaseRevoke)
+			defer cancel()
+			err := r.Remove(ctx, email)
+			if err != nil {
+				xerrors.LogWarning(ctx, "mimas lease revoke of ", email, " not confirmed: ", err)
+			} else {
+				xerrors.LogWarning(ctx, "mimas lease expired: ", email, " revoked")
+			}
+			r.mu.Lock()
+			delete(r.removing, email)
+			r.mu.Unlock()
+		}(key)
+	}
+}

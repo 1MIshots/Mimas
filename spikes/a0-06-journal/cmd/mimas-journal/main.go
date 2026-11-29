@@ -45,6 +45,12 @@ func main() {
 	}
 	j, err := journal.Open(store)
 	check(err)
+	// ADR-0010: keep the engine lease file in step with every change of
+	// leases or authorization, so the engine enforces them without us.
+	switch command {
+	case "start", "authorize", "begin-revoke", "finalize", "lease-install", "authorize-leased", "enforce", "lease-sync":
+		defer syncEngineLeases(j)
+	}
 	switch command {
 	case "start":
 		var list []string
@@ -116,6 +122,8 @@ func main() {
 		emit(map[string]any{"users": j.ServableUsers(nodeClock())})
 	case "enforce":
 		emit(enforce(j, *xray, *api, *tag, *instance))
+	case "lease-sync":
+		emit(map[string]any{"ok": true})
 	default:
 		fail(fmt.Errorf("unknown command %q", command))
 	}
@@ -143,6 +151,7 @@ func enforce(j *journal.Journal, xray, api, tag, instance string) map[string]any
 		pauseAfterDurableWrite() // crash here: intent durable, rmu not sent
 		started = append(started, u)
 	}
+	syncEngineLeases(j) // expired users leave the engine file before rmu
 	finalized := []string{}
 	for _, u := range j.Revoking() {
 		removeUser(xray, api, tag, u)
@@ -152,6 +161,18 @@ func enforce(j *journal.Journal, xray, api, tag, instance string) map[string]any
 		finalized = append(finalized, u)
 	}
 	return map[string]any{"expired": started, "finalized": finalized, "boot": now.Boot, "boot_id_changed": os.Getenv("MIMAS_JOURNAL_TEST_BOOT_ID") != ""}
+}
+
+// syncEngineLeases writes the engine lease file atomically when
+// MIMAS_JOURNAL_LEASE_FILE names one; otherwise it does nothing.
+func syncEngineLeases(j *journal.Journal) {
+	path := os.Getenv("MIMAS_JOURNAL_LEASE_FILE")
+	if path == "" {
+		return
+	}
+	data, err := j.SyncEngineLeases(nodeClock())
+	check(err)
+	check(journal.FileStore{Path: path}.Save(data))
 }
 
 // removeUser runs rmu; a user already removed by an interrupted earlier

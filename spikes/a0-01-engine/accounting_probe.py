@@ -42,12 +42,13 @@ class AccountingFixture(InternalFixture):
             arguments += ["--insecure", "--tlsv1.3", "--tls-max", "1.3"]
         return arguments
 
-    def splice_messages(self):
-        return (self.directory / "server.log").read_text(errors="replace").count("CopyRawConn splice")
+    def copy_messages(self, marker):
+        return (self.directory / "server.log").read_text(errors="replace").count(marker)
 
     def start(self):
         super().start()
-        self.warmup_splices = self.splice_messages()
+        self.warmup_splices = self.copy_messages("CopyRawConn splice")
+        self.warmup_counted = self.copy_messages("CopyRawConn counted readv")
 
     def config(self):
         super().config()
@@ -71,7 +72,8 @@ class AccountingFixture(InternalFixture):
         # Read/reset only once before rmu; the first post-ACK read and subsequent
         # samples are non-destructive. No Alice traffic is started in this window.
         before = self.stats(reset=self.reset)
-        splices = self.splice_messages() - self.warmup_splices
+        splices = self.copy_messages("CopyRawConn splice") - self.warmup_splices
+        counted = self.copy_messages("CopyRawConn counted readv") - self.warmup_counted
         api_ms, started = super().revoke()
         first = self.stats()
         samples = []
@@ -86,6 +88,7 @@ class AccountingFixture(InternalFixture):
         monotone = all(first[key] >= before[key] for key in ("alice_uplink", "alice_downlink"))
         self.accounting = dict(reset_before_revoke=self.reset, before=before, first_after_ack=first,
                                origin_tls13=self.origin_tls, splice_messages_after_warmup=splices,
+                               counted_readv_messages_after_warmup=counted,
                                later_samples=samples, later_sample_offsets_from_rmu_ms=sample_offsets,
                                alice_stable=quiet, bob_counter_grew=bob_grew,
                                cumulative_did_not_drop=monotone if not self.reset else None)
@@ -109,7 +112,8 @@ class AccountingFixture(InternalFixture):
         result["accounting"] = self.accounting
         checks = [self.accounting["alice_stable"], self.accounting["bob_counter_grew"], new_counted]
         if self.origin_tls and self.mode == "vision":
-            checks.append(self.accounting["splice_messages_after_warmup"] > 0)
+            checks += [self.accounting["counted_readv_messages_after_warmup"] > 0,
+                       self.accounting["splice_messages_after_warmup"] == 0]
         if self.reset:
             checks += [self.accounting["reset_drained_same_alice"], self.accounting["alice_zero_after_final_reset"]]
         else:
@@ -127,7 +131,7 @@ def main():
     parser.add_argument("--source-commit", required=True)
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--flows", type=int, default=3)
-    parser.add_argument("--origin-tls", action="store_true", help="exercise inner TLS 1.3 and require Vision splice evidence")
+    parser.add_argument("--origin-tls", action="store_true", help="exercise inner TLS 1.3 and require stats-aware Vision copy evidence")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     if not 1 <= args.repeat <= 25 or not 1 <= args.flows <= 8:

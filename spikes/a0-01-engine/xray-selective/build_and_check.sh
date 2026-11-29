@@ -19,14 +19,14 @@ cd -- "$MIMAS_XRAY_SOURCE"
 CGO_ENABLED=0 "$GO_BIN" build -p=2 -trimpath -o "$MIMAS_XRAY_ARTIFACTS/xray-stock" ./main
 python3 "$SCRIPT_DIR/prepare.py" --source "$MIMAS_XRAY_SOURCE"
 go_bin_directory=$(dirname -- "$(command -v "$GO_BIN")")
-unformatted=$("$go_bin_directory/gofmt" -l common/task/task.go common/task/periodic_test.go common/task/mimas_*.go common/session/mimas_revocation*.go common/mux/mimas_owner*.go \
+unformatted=$("$go_bin_directory/gofmt" -l proxy/proxy.go proxy/mimas_*test.go common/task/task.go common/task/periodic_test.go common/task/mimas_*.go common/session/mimas_revocation*.go common/mux/mimas_owner*.go \
   common/mux/session.go common/mux/server.go proxy/vless/inbound/mimas_users*.go \
   proxy/vless/inbound/inbound.go proxy/freedom/freedom.go app/proxyman/outbound/handler*.go \
   app/proxyman/outbound/mimas_*.go app/proxyman/outbound/outbound.go)
 [[ -z "$unformatted" ]] || { printf 'Unformatted isolated source:\n%s\n' "$unformatted" >&2; exit 1; }
 export CGO_ENABLED=1
-"$GO_BIN" vet ./common/task ./common/session ./common/mux ./proxy/vless/inbound ./proxy/freedom ./app/proxyman/outbound
-"$GO_BIN" test -p=2 -trimpath -race -count=1 -timeout=60s ./common/task ./common/session ./common/mux ./proxy/vless/inbound ./proxy/freedom ./app/proxyman/outbound
+"$GO_BIN" vet ./proxy ./common/task ./common/session ./common/mux ./proxy/vless/inbound ./proxy/freedom ./app/proxyman/outbound
+"$GO_BIN" test -p=2 -trimpath -race -count=1 -timeout=60s ./proxy ./common/task ./common/session ./common/mux ./proxy/vless/inbound ./proxy/freedom ./app/proxyman/outbound
 python3 "$SCRIPT_DIR/mutation_check.py" --source "$MIMAS_XRAY_SOURCE" --go "$GO_BIN"
 python3 "$SCRIPT_DIR/overlay_mutation_check.py"
 CGO_ENABLED=0 "$GO_BIN" build -p=2 -trimpath -o "$MIMAS_XRAY_ARTIFACTS/xray-selective" ./main

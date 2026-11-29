@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 
 CASES = [
+    ("live user counters cannot wait until splice EOF", "proxy/proxy.go", "ok && counted.Counter != nil", "false && ok && counted.Counter != nil", "./proxy", "TestMimasLiveCounterVisibleBeforeCopyEnds"),
     ("task worker remains owned through final accounting", "common/task/mimas_barrier.go", "return barrier.Join(nil)", "return func() {}, true", "./common/task", "TestMimasTaskCancellationWaitsForFinalAccounting"),
     ("task release follows worker completion", "common/task/task.go", "defer release()", "release()", "./common/task", "TestMimasTaskErrorRetainsSiblingAccounting"),
     ("revoked task cannot start", "common/task/task.go", "if !ok {\n\t\t\treturn context.Canceled\n\t\t}", "if !ok {\n\t\t\trelease = func() {}\n\t\t}", "./common/task", "TestMimasRevokedTaskCannotStartWork"),

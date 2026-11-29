@@ -232,6 +232,23 @@ index 85ae6ee..17e7f1b 100644
  	}
  
  	plcy := h.policy()
+diff --git a/proxy/proxy.go b/proxy/proxy.go
+index 6008437..4cd2222 100644
+--- a/proxy/proxy.go
++++ b/proxy/proxy.go
+@@ -737,6 +737,12 @@ func CopyRawConnIfExist(ctx context.Context, readerConn net.Conn, writerConn net
+ 	readerConn, readCounter, _ := UnwrapRawConn(readerConn)
+ 	writerConn, _, writeCounter := UnwrapRawConn(writerConn)
+ 	reader := buf.NewReader(readerConn)
++	// TCP ReadFrom reports its splice byte count only after the flow ends.
++	// User accounting must advance while the flow is active (finite quotas).
++	if counted, ok := writer.(*dispatcher.SizeStatWriter); ok && counted.Counter != nil {
++		errors.LogDebug(ctx, "CopyRawConn counted readv")
++		return readV(ctx, reader, writer, timer, readCounter)
++	}
+ 	if runtime.GOOS != "linux" && runtime.GOOS != "android" {
+ 		return readV(ctx, reader, writer, timer, readCounter)
+ 	}
 diff --git a/proxy/vless/inbound/inbound.go b/proxy/vless/inbound/inbound.go
 index 5692874..3e53057 100644
 --- a/proxy/vless/inbound/inbound.go

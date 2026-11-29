@@ -119,6 +119,8 @@ jobs:
         run: GOOS=linux GOARCH=arm64 go build ./...
       - name: Channel safety, bounded messages and legacy compatibility mutations
         run: python3 spikes/a0-02-channel/mutation_check.py
+      - name: Accounting journal durability, epochs and idempotency mutations
+        run: python3 spikes/a0-06-journal/mutation_check.py
 
   shell:
     runs-on: ubuntu-24.04

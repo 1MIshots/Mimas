@@ -12,7 +12,13 @@
   `~/mimas-claude-readv-cost`, private config/keys в нём не сохраняются.
   **ADR-0009 accepted 2026-11-29:** counted readv — базовый путь MVP,
   частичный splice отложен; до production — многопоточная нагрузка, WAN/Happ,
-  медленный режим Vision. Следующая задача — журнал учёта до ACK.
+  медленный режим Vision.
+- **Claude 29.11, ветка `spike/a0-06-accounting-journal` (от 753e5ac, PR #14):**
+  модель журнала учёта до ACK — `spikes/a0-06-journal/REPORT.md`. Симуляция
+  300 seed и 25 SIGKILL: без потерь и удвоений, неизвестный хвост помечен `lost`.
+  25 мутаций (fsync — слепое пятно). Тесты Go запускались на VPS
+  (`~/mimas-claude-journal`), локально Go не установлен. Следующий шаг —
+  тот же протокол с настоящим Xray (`statsquery` без reset, kill Xray/Agent) на VPS.
 - **Текущий backend c0efaf6**, binary **53f9cdd8…5fc8ec**: 95/95 VPS
   (20 HTTPS/TLS 1.3 counters, 20 HTTP counters, 55 отзывов) и 11/11 CI.
   Полный CI c0efaf6 — 5/5, run 46232537293; окончательный SHA/checks в PR #13.

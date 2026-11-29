@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"runtime"
@@ -83,7 +84,8 @@ func Load(path string) (Config, error) {
 	if err := decoder.Decode(&s); err != nil {
 		return Config{}, fmt.Errorf("settings: %w", err)
 	}
-	if decoder.More() {
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF {
 		return Config{}, errors.New("settings: trailing data after the JSON object")
 	}
 	cfg := Config{Listen: s.Listen, ShutdownTimeout: DefaultShutdownTimeout}

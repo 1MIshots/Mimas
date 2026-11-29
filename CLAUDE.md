@@ -98,7 +98,7 @@ panel/           Mimas Panel (A1): cmd/mimas-panel, internal/{config,db,httpapi,
 .github/         CI
 ```
 
-Один Go-модуль `github.com/1mishots/mimas` в корне, **Go 1.27** (`toolchain go1.27.4`, ADR-0016 proposed). Внешние зависимости — только принятые в ADR (pgx v5, goose v3 — ADR-0002; age — ADR-0003; SQLite modernc для агента — ADR-0012, до фазы B); новая зависимость — отдельный ADR.
+Один Go-модуль `github.com/1mishots/mimas` в корне, **Go 1.27** (`toolchain go1.27.4`, ADR-0016 accepted). Внешние зависимости — только принятые в ADR (pgx v5, goose v3 — ADR-0002; age — ADR-0003; SQLite modernc для агента — ADR-0012, до фазы B); новая зависимость — отдельный ADR.
 
 ## Команды
 

@@ -84,6 +84,42 @@ func TestUnknownFieldsAndTrailingDataAreRefused(t *testing.T) {
 	}
 }
 
+func TestLoadRequiresEOFWithOnlyTrailingWhitespace(t *testing.T) {
+	for name, suffix := range map[string]string{
+		"closing array":                    "]",
+		"closing object":                   "}",
+		"whitespace then closing array":    " \n ]",
+		"closing array then another value": "] {}",
+	} {
+		t.Run(name, func(t *testing.T) {
+			path, _ := valid(t, "1h")
+			body, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, append(body, suffix...), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Load(path); err == nil {
+				t.Fatal("malformed trailing data accepted")
+			}
+		})
+	}
+	t.Run("only whitespace is allowed", func(t *testing.T) {
+		path, _ := valid(t, "1h")
+		body, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, append(body, " \t\r\n"...), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(path); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
 func TestListenMustBeAnExplicitHostAndPort(t *testing.T) {
 	dir := t.TempDir()
 	secret := write(t, dir, "database-url", dsn, 0o600)

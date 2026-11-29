@@ -19,7 +19,7 @@
 | [0013](0013-authorization-lease-strict-mode.md) | AuthorizationLease: строгий режим, часы, TTL как параметр | accepted (6.1 открыто до измерений) | 3, 4 |
 | [0014](0014-control-epoch-fencing-recovery-key.md) | Эпоха управления, fencing, офлайн-ключ восстановления | accepted (копии ключа — задача до эксплуатации) | 4, 6 |
 | [0015](0015-mimas-spec-overrides-engine-adapter.md) | Mimas Spec, overrides, интерфейс Engine Adapter | accepted | 5 |
-| [0016](0016-go-toolchain-version.md) | Версия Go модуля — 1.27 (pgx/goose требуют ≥1.25/1.26, 1.24 без поддержки) | proposed (техническое, с PR шага 1 A1) | — |
+| [0016](0016-go-toolchain-version.md) | Версия Go модуля — 1.27 (pgx/goose требуют ≥1.25/1.26, 1.24 без поддержки) | accepted | 2026-11-29 |
 
 ## Решения A0
 

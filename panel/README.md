@@ -25,6 +25,24 @@
   её нет.
 - `listen` — явный адрес и порт. Наружу панель выходит через Nginx.
 
+## Развёртывание схемы
+
+Миграции **не применяются при старте** (ADR-0002). Порядок: бэкап → проверка
+на копии → `migrate` → запуск.
+
+```sh
+mimas-panel migrate -config /etc/mimas/panel.json   # «applied migrations [1] …» или «schema is up to date …»
+mimas-panel -config /etc/mimas/panel.json           # serve
+```
+
+`serve` отказывается работать, если версия схемы в БД не совпадает с той,
+для которой собрана панель (старше или новее). Одновременные `migrate`
+сериализуются блокировкой PostgreSQL. В рабочей среде миграции только
+вперёд. Схема v1 (`panel/migrations/00001_identity.sql`): `mimas.users`,
+`mimas.entitlements`, `mimas.subscriptions`. Подписка может ссылаться только
+на право **того же** пользователя (составной внешний ключ). Удаление права
+с подписками и пользователя с правами запрещено.
+
 Проверить настройки без запуска:
 
 ```sh
@@ -36,7 +54,9 @@ mimas-panel -config /etc/mimas/panel.json -check-config
 ```sh
 go test -race ./panel/...
 # с настоящим PostgreSQL 18:
-MIMAS_TEST_DATABASE_URL='postgres://…' MIMAS_TEST_DATABASE_REQUIRED=1 go test -race ./panel/...
+MIMAS_TEST_DATABASE_URL='postgres://…' MIMAS_TEST_DATABASE_REQUIRED=1 go test -race $(go list ./panel/... | grep -v /panel/e2e$)
+# отдельно: сквозной тест перезапускает весь PostgreSQL, параллельно с другими его запускать нельзя
+MIMAS_TEST_DATABASE_URL='postgres://…' MIMAS_TEST_RESTART_DB_CMD='…' go test -race ./panel/e2e
 python3 panel/mutation_check.py
 ```
 

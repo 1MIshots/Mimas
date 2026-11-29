@@ -107,7 +107,8 @@ gofmt -l .                      # должно быть пусто
 go vet ./...
 go test -race -count=1 ./...    # все тесты (симуляция A0-06 под -race ~3 мин)
 MIMAS_TEST_DATABASE_URL=postgres://… MIMAS_TEST_DATABASE_REQUIRED=1 go test -race ./panel/...  # с PostgreSQL 18
-python3 panel/mutation_check.py # мутации защит панели
+python3 panel/mutation_check.py # мутации защит панели (с БД — и схемы/развёртывания)
+mimas-panel migrate -config …   # миграции вручную; serve отказывает при несовпадении версии схемы
 go test -run '^$' -fuzz FuzzOverrides -fuzztime 30s ./spikes/a0-05-compiler/
 python3 -m unittest discover -v -s spikes/a0-01-engine -p 'test_*.py'
 bash -n <script.sh>             # синтаксис shell; в CI ещё shellcheck -S error

@@ -121,9 +121,19 @@ jobs:
         env:
           MIMAS_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
           MIMAS_TEST_DATABASE_REQUIRED: '1'
-        run: |
-          go test -race -count=1 -v ./panel/...
-          python3 panel/mutation_check.py
+        run: go test -race -count=1 -v $(go list ./panel/... | grep -v '/panel/e2e$')
+      - name: Deployment and restart test (alone; it restarts the shared PostgreSQL)
+        env:
+          MIMAS_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
+          MIMAS_TEST_DATABASE_REQUIRED: '1'
+          MIMAS_TEST_RESTART_DB_CMD: docker restart ${{ job.services.postgres.id }}
+        run: go test -race -count=1 -v ./panel/e2e
+      - name: Panel mutations (one package at a time)
+        env:
+          MIMAS_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
+          MIMAS_TEST_DATABASE_REQUIRED: '1'
+          MIMAS_TEST_RESTART_DB_CMD: docker restart ${{ job.services.postgres.id }}
+        run: python3 panel/mutation_check.py
 
   go:
     runs-on: ubuntu-24.04

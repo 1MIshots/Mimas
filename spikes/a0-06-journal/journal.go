@@ -51,7 +51,7 @@ const (
 	KindLost  = "lost"  // epoch ended without a durable final reading: tail unknown
 )
 
-const formatVersion = 1
+const formatVersion = 2 // 2: authorization leases and local events
 
 // DefaultMaxPending bounds the node queue (§2.1 bounded queues).
 const DefaultMaxPending = 4096
@@ -100,6 +100,10 @@ type state struct {
 	Revoking   map[string]bool     `json:"revoking"`
 	LastSeen   map[string]Counters `json:"last_seen"`
 	Pending    []Batch             `json:"pending"`
+	Leases     map[string]Lease    `json:"leases"`
+	Events     []Event             `json:"events"`
+	// EventsTruncated records that the bounded event log dropped entries.
+	EventsTruncated bool `json:"events_truncated"`
 }
 
 func (s *state) clone() *state {
@@ -108,6 +112,8 @@ func (s *state) clone() *state {
 	c.Revoking = copyMap(s.Revoking)
 	c.LastSeen = copyMap(s.LastSeen)
 	c.Pending = append([]Batch{}, s.Pending...)
+	c.Leases = copyMap(s.Leases)
+	c.Events = append([]Event{}, s.Events...)
 	return &c
 }
 
@@ -182,7 +188,7 @@ func (s *state) validate() error {
 		return errors.New("sequence out of range")
 	case (s.Instance == "") != (s.Epoch == 0):
 		return errors.New("instance and epoch disagree")
-	case s.Authorized == nil || s.Revoking == nil || s.LastSeen == nil:
+	case s.Authorized == nil || s.Revoking == nil || s.LastSeen == nil || s.Leases == nil:
 		return errors.New("missing maps")
 	}
 	for u := range s.Revoking {
@@ -213,7 +219,8 @@ func Init(store Store, node string) error {
 		return errors.New("node identity required")
 	}
 	data, err := encode(&state{Format: formatVersion, Node: node, NextSeq: 1, Authorized: map[string]bool{},
-		Revoking: map[string]bool{}, LastSeen: map[string]Counters{}, Pending: []Batch{}})
+		Revoking: map[string]bool{}, LastSeen: map[string]Counters{}, Pending: []Batch{},
+		Leases: map[string]Lease{}, Events: []Event{}})
 	if err != nil {
 		return err
 	}

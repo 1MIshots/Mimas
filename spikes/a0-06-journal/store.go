@@ -69,7 +69,10 @@ func (f FileStore) Save(data []byte) error {
 	return syncDir(dir)
 }
 
-func syncDir(dir string) error {
+// syncDir is a variable only so a test can fail it after a successful rename.
+var syncDir = syncDirectory
+
+func syncDirectory(dir string) error {
 	if runtime.GOOS == "windows" {
 		return nil // directory handles cannot be fsynced on Windows
 	}

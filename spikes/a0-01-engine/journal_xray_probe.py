@@ -17,12 +17,14 @@ import os
 from pathlib import Path
 import random
 import socket
+import ssl
 import subprocess
 import tempfile
 import threading
 import time
 import uuid
 
+from accounting_probe import AccountingOrigin
 from counter_tools import parse_stats
 from internal_probe import InternalFixture
 from readv_cost_tools import with_user_stats
@@ -42,9 +44,15 @@ def last_cumulative(records):
 
 
 class JournalFixture(InternalFixture):
+    def __init__(self, *args, origin_tls=False):
+        super().__init__(*args)
+        self.origin_tls = origin_tls
+
     def config(self):
         super().config()
         config = with_user_stats(json.loads((self.directory / "server.json").read_text()), True)
+        if self.origin_tls:
+            config["log"]["loglevel"] = "debug"  # copy-path markers; private temporary directory only
         self.write("server.json", config)
         run(self.xray, "run", "-test", "-c", self.directory / "server.json")
 
@@ -56,6 +64,18 @@ class JournalFixture(InternalFixture):
         self.write(name, config)
         run(self.xray, "run", "-test", "-c", self.directory / name)
         return self.directory / name
+
+    def curl_args(self, name, path):
+        arguments = super().curl_args(name, path)
+        if self.origin_tls:
+            arguments[-1] = arguments[-1].replace("http://", "https://", 1)
+            # Only the disposable loopback origin uses a self-signed test certificate.
+            arguments += ["--insecure", "--tlsv1.3", "--tls-max", "1.3"]
+        return arguments
+
+    def markers(self, log):
+        text = (self.directory / log).read_text(errors="replace")
+        return dict(counted=text.count("CopyRawConn counted readv"), splice=text.count("CopyRawConn splice"))
 
     def oracle(self):
         return parse_stats(json.loads(run(self.xray, "api", "statsquery", f"--server=127.0.0.1:{API_PORT}",
@@ -135,7 +155,7 @@ class Agent:
 def series(args, rng):
     with tempfile.TemporaryDirectory(prefix="mimas-journal-xray-") as directory:
         directory = Path(directory)
-        fixture = JournalFixture(args.server, args.client, directory, "vision")
+        fixture = JournalFixture(args.server, args.client, directory, "vision", origin_tls=args.origin_tls)
         agent = Agent(args.journal, directory, args.server, rng)
         downloads = {name: [] for name in SOCKS}
         result = dict(checks={})
@@ -245,6 +265,11 @@ def series(args, rng):
             result["checks"]["readd_kept_epoch"] = all(
                 b["counter_epoch"] == 1 for b in show["panel_records"] if b["instance"] == instance1)
             result["checks"]["server_survived_agent_kills"] = fixture.server.poll() is None
+            if args.origin_tls:
+                # HTTPS inside Vision: user stats must take counted readv, never splice.
+                result["copy_markers"] = {log: fixture.markers(log) for log in ("server.log", "server-instance2.log")}
+                result["checks"]["vision_counted_readv_both_instances"] = all(
+                    m["counted"] > 0 and m["splice"] == 0 for m in result["copy_markers"].values())
             result["median_op_seconds"] = {k: round(sorted(v)[len(v) // 2], 4) for k, v in agent.durations.items()}
             result.update(agent_ops=agent.ops, agent_kills=agent.kills, kills_after_durable_save=agent.kills_after_save,
                           acks_dropped=agent.dropped_acks, panel_records=len(show["panel_records"]),
@@ -266,6 +291,7 @@ def main():
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--rounds", type=int, default=12)
     parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--origin-tls", action="store_true", help="HTTPS/TLS 1.3 origin inside Vision; require counted readv")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     if not 1 <= args.repeat <= 20 or not 4 <= args.rounds <= 60:
@@ -287,9 +313,18 @@ def main():
     result = dict(source_commit=args.source_commit, upstream_commit=UPSTREAM, server_sha256=args.server_sha256,
                   client_sha256=args.client_sha256,
                   journal_sha256=hashlib.sha256(args.journal.read_bytes()).hexdigest(),
-                  loopback_only=True, seed=args.seed, rounds_per_phase=args.rounds, repeat=args.repeat, series=[])
+                  loopback_only=True, origin_tls13=args.origin_tls, seed=args.seed, rounds_per_phase=args.rounds, repeat=args.repeat, series=[])
     try:
-        with http.server.ThreadingHTTPServer(("127.0.0.1", ORIGIN_PORT), Origin) as origin:
+        with tempfile.TemporaryDirectory(prefix="mimas-journal-cert-") as certificates,                 http.server.ThreadingHTTPServer(("127.0.0.1", ORIGIN_PORT),
+                                                AccountingOrigin if args.origin_tls else Origin) as origin:
+            if args.origin_tls:
+                key, cert = Path(certificates) / "origin.key", Path(certificates) / "origin.pem"
+                run("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=localhost",
+                    "-days", "1", "-keyout", key, "-out", cert)
+                context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                context.minimum_version = context.maximum_version = ssl.TLSVersion.TLSv1_3
+                context.load_cert_chain(cert, key)
+                origin.socket = context.wrap_socket(origin.socket, server_side=True)
             threading.Thread(target=origin.serve_forever, daemon=True).start()
             try:
                 for _ in range(args.repeat):

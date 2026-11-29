@@ -9,13 +9,17 @@ import (
 	"testing"
 )
 
-var errCrash = errors.New("simulated crash during save")
+var (
+	errCrash      = errors.New("simulated crash during save")
+	errAfterWrite = errors.New("new bytes replaced the file, then directory fsync failed")
+)
 
 // memStore keeps the last durable bytes. A failed Save leaves them unchanged,
 // as an atomic rename would.
 type memStore struct {
-	data     []byte
-	failSave func() bool
+	data           []byte
+	failSave       func() bool
+	failAfterWrite func() bool // the write lands, yet Save reports an error
 }
 
 func (m *memStore) Create(b []byte) error {
@@ -38,6 +42,9 @@ func (m *memStore) Save(b []byte) error {
 		return errCrash
 	}
 	m.data = append([]byte(nil), b...)
+	if m.failAfterWrite != nil && m.failAfterWrite() {
+		return errAfterWrite
+	}
 	return nil
 }
 
@@ -94,6 +101,65 @@ func TestFailedSaveDoesNotAdvanceLastSeenOrSequence(t *testing.T) {
 	got, err := j.Collect(reading("i1", map[string]Counters{"alice": {Up: 7, Down: 70}}))
 	if err != nil || len(got) != 1 || got[0].Seq != 1 || got[0].Up != 7 || got[0].Down != 70 {
 		t.Fatalf("bytes or sequence lost after a failed save: %+v, %v", got, err)
+	}
+}
+
+// An error after the rename means durability is unknown: the disk may hold
+// either version. The journal treats the write as not committed, never sends
+// the unconfirmed version, and any later commit supersedes it. Both the
+// continuing process and a crash must end with every byte counted once.
+func TestErrorAfterRenameNeitherDuplicatesNorLosesASequence(t *testing.T) {
+	for _, crash := range []bool{false, true} {
+		store, j := started(t, "alice")
+		if _, err := j.Collect(reading("i1", map[string]Counters{"alice": {Up: 10}})); err != nil {
+			t.Fatal(err)
+		}
+		store.failAfterWrite = func() bool { return true }
+		if got, err := j.Collect(reading("i1", map[string]Counters{"alice": {Up: 15}})); !errors.Is(err, errAfterWrite) || got != nil {
+			t.Fatalf("error after rename = %+v, %v", got, err)
+		}
+		store.failAfterWrite = nil
+		if len(j.Pending()) != 1 || j.LastSeen()["alice"].Up != 10 {
+			t.Fatalf("unconfirmed version became visible: %+v", j.Pending())
+		}
+		panel := NewPanel()
+		if _, err := panel.Ingest(j.Pending()); err != nil { // only the confirmed batch may leave
+			t.Fatal(err)
+		}
+		if crash {
+			j = mustOpen(t, store) // restart finds the newer bytes on disk
+			if pending := j.Pending(); len(pending) != 2 || pending[1].Seq != 2 || pending[1].CumUp != 15 {
+				t.Fatalf("crash after rename error: %+v", pending)
+			}
+		}
+		if _, err := j.Collect(reading("i1", map[string]Counters{"alice": {Up: 20}})); err != nil {
+			t.Fatal(err)
+		}
+		if ack, err := panel.Ingest(j.Pending()); err != nil || panel.Totals["alice"].Up != 20 {
+			t.Fatalf("crash=%v: ack %d, err %v, totals %+v", crash, ack, err, panel.Totals)
+		}
+	}
+}
+
+func TestFileStoreReportsDirectoryFsyncFailureAfterRename(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "journal.json")
+	store := FileStore{Path: path}
+	if err := store.Create([]byte("old")); err != nil {
+		t.Fatal(err)
+	}
+	defer func(original func(string) error) { syncDir = original }(syncDir)
+	failure := errors.New("directory fsync failed")
+	syncDir = func(string) error { return failure }
+	if err := store.Save([]byte("new")); !errors.Is(err, failure) {
+		t.Fatalf("directory fsync failure hidden: %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != "new" {
+		t.Fatalf("rename did not happen before the failure: %q, %v", data, err)
+	}
+	leftovers, _ := filepath.Glob(filepath.Join(filepath.Dir(path), ".journal-*.tmp"))
+	if len(leftovers) != 0 {
+		t.Fatalf("temporary files left: %v", leftovers)
 	}
 }
 

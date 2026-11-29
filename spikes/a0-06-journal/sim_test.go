@@ -20,22 +20,28 @@ func (e *engine) reading() Reading {
 }
 
 type world struct {
-	t        *testing.T
-	rng      *rand.Rand
-	store    *memStore
-	journal  *Journal
-	panel    *Panel
-	engine   *engine
-	users    []string
-	truth    map[string]Counters // every byte the engine actually served
-	lostTail map[string]Counters // bytes after the last durable reading of a dead instance
-	restarts int
-	crashes  int
-	finals   int
-	readds   int
+	t          *testing.T
+	rng        *rand.Rand
+	store      *memStore
+	journal    *Journal
+	panel      *Panel
+	engine     *engine
+	users      []string
+	truth      map[string]Counters // every byte the engine actually served
+	lostTail   map[string]Counters // bytes after the last durable reading of a dead instance
+	restarts   int
+	crashes    int
+	finals     int
+	readds     int
+	afterWrite int
 }
 
-func (w *world) crashy() { w.store.failSave = func() bool { return w.rng.Intn(10) == 0 } }
+// crashy fails 10% of saves: half before the write lands, half after it
+// (rename done, then directory fsync failed).
+func (w *world) crashy() {
+	w.store.failSave = func() bool { return w.rng.Intn(20) == 0 }
+	w.store.failAfterWrite = func() bool { return w.rng.Intn(20) == 0 }
+}
 
 // reopen simulates an Agent process crash: only durable bytes survive.
 func (w *world) reopen() {
@@ -67,6 +73,11 @@ func (w *world) handle(err error) {
 	switch {
 	case errors.Is(err, errCrash):
 		w.reopen()
+	case errors.Is(err, errAfterWrite):
+		w.afterWrite++
+		if w.rng.Intn(2) == 0 {
+			w.reopen() // crash: the newer bytes are found on disk
+		} // else keep running with the last confirmed in-memory state
 	case errors.Is(err, ErrBacklog):
 	default:
 		w.t.Fatalf("unexpected journal error: %v", err)
@@ -104,7 +115,9 @@ func (w *world) startEngine() {
 			}
 			return
 		}
-		if !errors.Is(err, errCrash) {
+		if errors.Is(err, errAfterWrite) {
+			w.afterWrite++
+		} else if !errors.Is(err, errCrash) {
 			w.t.Fatalf("start instance: %v", err)
 		}
 		w.crashes++
@@ -193,7 +206,7 @@ func (w *world) step() {
 }
 
 func (w *world) quiesce() {
-	w.store.failSave = nil
+	w.store.failSave, w.store.failAfterWrite = nil, nil
 	// Done only after a successful final Collect, an empty queue and no
 	// unfinished revoke; a Collect refused by backlog leaves bytes in the engine.
 	for i := 0; ; i++ {
@@ -217,7 +230,7 @@ func TestSimulationNeitherLosesNorDoubleCountsBytes(t *testing.T) {
 	if testing.Short() {
 		seeds = 40
 	}
-	var crashes, restarts, finals, readds, lostUsers int
+	var crashes, restarts, finals, readds, lostUsers, afterWrite int
 	for seed := 0; seed < seeds; seed++ {
 		w := &world{t: t, rng: rand.New(rand.NewSource(int64(seed))), store: &memStore{}, panel: NewPanel(),
 			users: []string{"alice", "bob", "carol"}, truth: map[string]Counters{}, lostTail: map[string]Counters{}}
@@ -257,10 +270,11 @@ func TestSimulationNeitherLosesNorDoubleCountsBytes(t *testing.T) {
 		restarts += w.restarts
 		finals += w.finals
 		readds += w.readds
+		afterWrite += w.afterWrite
 	}
-	t.Logf("%d seeds: %d agent crashes, %d engine instances, %d finals, %d re-adds, %d users with unknown tail",
-		seeds, crashes, restarts, finals, readds, lostUsers)
-	if crashes < seeds || restarts < 2*seeds || finals < seeds || readds < seeds || lostUsers == 0 {
+	t.Logf("%d seeds: %d agent crashes, %d engine instances, %d finals, %d re-adds, %d users with unknown tail, %d errors after rename",
+		seeds, crashes, restarts, finals, readds, lostUsers, afterWrite)
+	if crashes < seeds || restarts < 2*seeds || finals < seeds || readds < seeds || lostUsers == 0 || afterWrite < seeds {
 		t.Fatal("simulation did not exercise crashes, restarts, revokes, re-adds and unknown tails")
 	}
 }

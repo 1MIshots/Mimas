@@ -1,0 +1,257 @@
+// Package nodes keeps nodes, their one-time enrollment tokens and their
+// certificates (ADR-0019, MIM-NODE-001). A node certificate is accepted only
+// while the database says it is the node's current, unrevoked, unexpired one,
+// and this is checked on every use, not only at the TLS handshake.
+package nodes
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/1mishots/mimas/panel/internal/pki"
+)
+
+const (
+	tokenPrefix       = "mimas_enroll_"
+	tokenBytes        = 32
+	maxTokenTTL       = 24 * time.Hour
+	certificateTTL    = 90 * 24 * time.Hour
+	onlineWindow      = 30 * time.Second
+	maxAgentVersionSz = 64
+)
+
+var (
+	ErrInvalid      = errors.New("invalid node request")
+	ErrExists       = errors.New("a node with this name already exists")
+	ErrNotFound     = errors.New("node not found")
+	ErrInvalidToken = errors.New("enrollment token is invalid, used or expired")
+	ErrInvalidCSR   = errors.New("certificate request is invalid")
+	ErrUnauthorized = errors.New("node certificate is not the current one, revoked or expired")
+)
+
+var (
+	namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+	uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+)
+
+// Node is a registered node.
+type Node struct {
+	ID              string
+	Name            string
+	CreatedAt       time.Time
+	LastSeenAt      *time.Time
+	Online          bool
+	AgentVersion    string
+	ProtocolVersion int
+	Certificate     *Certificate
+}
+
+// Certificate describes a node's current certificate.
+type Certificate struct {
+	Serial   string
+	IssuedAt time.Time
+	NotAfter time.Time
+}
+
+// Store keeps nodes in PostgreSQL and signs certificates with the panel CA.
+type Store struct {
+	pool *pgxpool.Pool
+	ca   *pki.CA
+	// afterSign, set only by tests, runs between signing a CSR and the
+	// transaction that spends the token.
+	afterSign func()
+}
+
+// New returns a store.
+func New(pool *pgxpool.Pool, ca *pki.CA) *Store { return &Store{pool: pool, ca: ca} }
+
+// CAFingerprint is the fingerprint a node pins at installation.
+func (s *Store) CAFingerprint() string { return s.ca.Fingerprint() }
+
+func interval(d time.Duration) string { return fmt.Sprintf("%d milliseconds", d.Milliseconds()) }
+
+func digest(token string) []byte {
+	sum := sha256.Sum256([]byte(token))
+	return sum[:]
+}
+
+// validToken checks the exact shape before any database lookup.
+func validToken(token string) bool {
+	body, found := strings.CutPrefix(token, tokenPrefix)
+	if !found {
+		return false
+	}
+	raw, err := base64.RawURLEncoding.Strict().DecodeString(body)
+	return err == nil && len(raw) == tokenBytes
+}
+
+// CreateNode registers a node by name.
+func (s *Store) CreateNode(ctx context.Context, name string) (Node, error) {
+	if !namePattern.MatchString(name) {
+		return Node{}, fmt.Errorf("%w: name must be 1-63 characters: a-z, 0-9, '-', starting with a letter or digit", ErrInvalid)
+	}
+	n := Node{Name: name}
+	err := s.pool.QueryRow(ctx, `INSERT INTO mimas.nodes (name) VALUES ($1) RETURNING id, created_at`, name).Scan(&n.ID, &n.CreatedAt)
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && pg.Code == "23505" {
+		return Node{}, ErrExists
+	}
+	return n, err
+}
+
+// List returns all nodes with their online state and current certificate.
+func (s *Store) List(ctx context.Context) ([]Node, error) {
+	rows, err := s.pool.Query(ctx, `SELECT n.id, n.name, n.created_at, n.last_seen_at,
+			coalesce(n.last_seen_at > now() - $1::interval, false), coalesce(n.agent_version, ''), coalesce(n.protocol_version, 0),
+			c.serial, c.issued_at, c.not_after
+		FROM mimas.nodes n LEFT JOIN mimas.node_certificates c ON c.node_id = n.id AND c.revoked_at IS NULL
+		ORDER BY n.name`, interval(onlineWindow))
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Node, error) {
+		var n Node
+		var serial *string
+		var issued, notAfter *time.Time
+		err := row.Scan(&n.ID, &n.Name, &n.CreatedAt, &n.LastSeenAt, &n.Online, &n.AgentVersion, &n.ProtocolVersion, &serial, &issued, &notAfter)
+		if serial != nil {
+			n.Certificate = &Certificate{Serial: *serial, IssuedAt: *issued, NotAfter: *notAfter}
+		}
+		return n, err
+	})
+}
+
+// IssueEnrollmentToken creates a one-time token for one node.
+func (s *Store) IssueEnrollmentToken(ctx context.Context, nodeID string, ttl time.Duration) (string, time.Time, error) {
+	if ttl <= 0 || ttl > maxTokenTTL {
+		return "", time.Time{}, fmt.Errorf("%w: token lifetime must be positive and at most %s", ErrInvalid, maxTokenTTL)
+	}
+	if !uuidPattern.MatchString(nodeID) {
+		return "", time.Time{}, ErrNotFound
+	}
+	raw := make([]byte, tokenBytes)
+	if _, err := rand.Read(raw); err != nil {
+		return "", time.Time{}, err
+	}
+	token := tokenPrefix + base64.RawURLEncoding.EncodeToString(raw)
+	var expires time.Time
+	err := s.pool.QueryRow(ctx, `INSERT INTO mimas.node_enrollment_tokens (node_id, token_hash, expires_at)
+		SELECT id, $2, now() + $3::interval FROM mimas.nodes WHERE id = $1 RETURNING expires_at`,
+		nodeID, digest(token), interval(ttl)).Scan(&expires)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", time.Time{}, ErrNotFound
+	}
+	return token, expires, err
+}
+
+// Enroll signs the node's CSR for the node the token belongs to. The token
+// is spent, the previous certificate revoked and the new one recorded in one
+// transaction; a bad CSR does not spend the token.
+func (s *Store) Enroll(ctx context.Context, token string, csrDER []byte) (*x509.Certificate, error) {
+	if !validToken(token) {
+		return nil, ErrInvalidToken
+	}
+	var nodeID string
+	err := s.pool.QueryRow(ctx, `SELECT node_id FROM mimas.node_enrollment_tokens
+		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()`, digest(token)).Scan(&nodeID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrInvalidToken
+	}
+	if err != nil {
+		return nil, err
+	}
+	cert, err := s.ca.SignNodeCSR(csrDER, nodeID, time.Now(), certificateTTL)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidCSR, err)
+	}
+	if s.afterSign != nil {
+		s.afterSign()
+	}
+	certDigest := sha256.Sum256(cert.Raw)
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var tokenID string
+		err := tx.QueryRow(ctx, `UPDATE mimas.node_enrollment_tokens SET used_at = now()
+			WHERE token_hash = $1 AND node_id = $2 AND used_at IS NULL AND expires_at > now() RETURNING id`,
+			digest(token), nodeID).Scan(&tokenID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrInvalidToken
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE mimas.node_certificates SET revoked_at = now()
+			WHERE node_id = $1 AND revoked_at IS NULL`, nodeID); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO mimas.node_certificates (node_id, serial, cert_sha256, enrollment_token_id, not_after)
+			VALUES ($1, $2, $3, $4, $5)`, nodeID, pki.Serial(cert), certDigest[:], tokenID, cert.NotAfter)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return cert, nil
+}
+
+// Authorize returns the node of a verified client certificate if it is the
+// node's current certificate: same serial, not revoked, not expired.
+func (s *Store) Authorize(ctx context.Context, cert *x509.Certificate) (string, error) {
+	nodeID, err := pki.NodeIDFromCert(cert)
+	if err != nil {
+		return "", ErrUnauthorized
+	}
+	var current bool
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM mimas.node_certificates
+		WHERE node_id = $1 AND serial = $2 AND revoked_at IS NULL AND not_after > now())`,
+		nodeID, pki.Serial(cert)).Scan(&current); err != nil {
+		return "", err
+	}
+	if !current {
+		return "", ErrUnauthorized
+	}
+	return nodeID, nil
+}
+
+// RevokeCertificate revokes the node's current certificate at once.
+func (s *Store) RevokeCertificate(ctx context.Context, nodeID string) error {
+	if !uuidPattern.MatchString(nodeID) {
+		return ErrNotFound
+	}
+	var exists bool
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM mimas.nodes WHERE id = $1)`, nodeID).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists {
+		return ErrNotFound
+	}
+	_, err := s.pool.Exec(ctx, `UPDATE mimas.node_certificates SET revoked_at = now() WHERE node_id = $1 AND revoked_at IS NULL`, nodeID)
+	return err
+}
+
+// Heartbeat records that an authorized node is alive.
+func (s *Store) Heartbeat(ctx context.Context, nodeID, agentVersion string, protocolVersion int) error {
+	if agentVersion == "" || len(agentVersion) > maxAgentVersionSz || protocolVersion < 1 {
+		return fmt.Errorf("%w: agent_version must be 1-%d bytes and protocol_version positive", ErrInvalid, maxAgentVersionSz)
+	}
+	tag, err := s.pool.Exec(ctx, `UPDATE mimas.nodes SET last_seen_at = now(), agent_version = $2, protocol_version = $3 WHERE id = $1`,
+		nodeID, agentVersion, protocolVersion)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}

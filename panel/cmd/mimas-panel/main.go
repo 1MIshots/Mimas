@@ -3,15 +3,20 @@
 //	mimas-panel [serve] -config /etc/mimas/panel.json [-check-config]
 //	mimas-panel migrate -config /etc/mimas/panel.json
 //	mimas-panel setup-token -config /etc/mimas/panel.json -out /root/mimas-setup-token [-ttl 1h]
+//	mimas-panel init-ca -config /etc/mimas/panel.json
 //
 // Migrations are an explicit operator step (ADR-0002); `serve` refuses a
 // database whose schema version is not the one this binary expects.
 // `setup-token` writes a one-time token for creating the first administrator
 // into a new private file; the token is never printed (ADR-0017).
+// `init-ca` creates the panel CA for node certificates once (ADR-0019); with
+// a "control" block in the settings, `serve` also runs the node control
+// endpoint (mutual TLS) on its own address.
 package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
@@ -29,8 +34,11 @@ import (
 	"github.com/1mishots/mimas/panel/internal/api"
 	"github.com/1mishots/mimas/panel/internal/auth"
 	"github.com/1mishots/mimas/panel/internal/config"
+	"github.com/1mishots/mimas/panel/internal/control"
 	"github.com/1mishots/mimas/panel/internal/db"
 	"github.com/1mishots/mimas/panel/internal/httpapi"
+	"github.com/1mishots/mimas/panel/internal/nodes"
+	"github.com/1mishots/mimas/panel/internal/pki"
 	"github.com/1mishots/mimas/panel/internal/schema"
 	"github.com/1mishots/mimas/panel/internal/server"
 )
@@ -75,8 +83,10 @@ func run(args []string) error {
 		return migrate(ctx, cfg)
 	case "setup-token":
 		return setupToken(ctx, cfg, *out, *ttl)
+	case "init-ca":
+		return initCA(cfg)
 	default:
-		return fmt.Errorf("unknown command %q (use serve, migrate or setup-token)", command)
+		return fmt.Errorf("unknown command %q (use serve, migrate, setup-token or init-ca)", command)
 	}
 }
 
@@ -165,6 +175,23 @@ func setupToken(ctx context.Context, cfg config.Config, out string, ttl time.Dur
 	return nil
 }
 
+// initCA creates the panel CA once; existing files are never overwritten.
+// The fingerprint is public: a node pins it at installation.
+func initCA(cfg config.Config) error {
+	if cfg.Control == nil {
+		return errors.New("init-ca needs a \"control\" block in the settings")
+	}
+	ca, err := pki.Generate(time.Now())
+	if err != nil {
+		return err
+	}
+	if err := ca.WriteFiles(cfg.Control.CAKeyFile, cfg.Control.CACertFile); err != nil {
+		return err
+	}
+	fmt.Printf("panel CA created; fingerprint (SHA-256) %s\n", ca.Fingerprint())
+	return nil
+}
+
 func serve(ctx context.Context, cfg config.Config) error {
 	pool, err := openCurrent(ctx, cfg)
 	if err != nil {
@@ -176,16 +203,53 @@ func serve(ctx context.Context, cfg config.Config) error {
 	if err != nil {
 		return err
 	}
+	var nodeStore *nodes.Store
+	var controlListener net.Listener
+	var controlServer *http.Server
+	if cfg.Control != nil {
+		ca, err := pki.Load(cfg.Control.CAKeyFile, cfg.Control.CACertFile)
+		if err != nil {
+			return err
+		}
+		nodeStore = nodes.New(pool, ca)
+		tlsConfig, err := control.TLSConfig(ca, cfg.Control.ServerNames)
+		if err != nil {
+			return err
+		}
+		plain, err := net.Listen("tcp", cfg.Control.Listen)
+		if err != nil {
+			return errors.New("cannot listen on the configured control address")
+		}
+		controlListener = tls.NewListener(plain, tlsConfig)
+		controlServer = server.New(api.AccessLog(logger, control.Handler(nodeStore, logger)))
+		slog.Info("node control endpoint listening", "address", plain.Addr().String(), "ca_fingerprint", ca.Fingerprint())
+	}
 	health := httpapi.NewHealth(pool, 2*time.Second)
 	mux := http.NewServeMux()
 	mux.Handle("/healthz", health)
 	mux.Handle("/readyz", health)
-	mux.Handle("/api/", api.New(svc, pool, logger))
+	mux.Handle("/api/", api.New(svc, pool, nodeStore, logger))
 	listener, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
+		if controlListener != nil {
+			_ = controlListener.Close()
+		}
 		return errors.New("cannot listen on the configured address")
 	}
 	slog.Info("mimas-panel listening", "address", listener.Addr().String(),
 		"authorization_lease_ttl", cfg.AuthorizationLeaseTTL.String())
-	return server.Run(ctx, listener, server.New(api.AccessLog(logger, mux)), cfg.ShutdownTimeout)
+	if controlServer == nil {
+		return server.Run(ctx, listener, server.New(api.AccessLog(logger, mux)), cfg.ShutdownTimeout)
+	}
+	// Both servers stop together: when one fails, the other is shut down too.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	results := make(chan error, 2)
+	go func() {
+		results <- server.Run(ctx, listener, server.New(api.AccessLog(logger, mux)), cfg.ShutdownTimeout)
+	}()
+	go func() { results <- server.Run(ctx, controlListener, controlServer, cfg.ShutdownTimeout) }()
+	first := <-results
+	cancel()
+	return errors.Join(first, <-results)
 }

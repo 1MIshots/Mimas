@@ -36,7 +36,17 @@ type Config struct {
 	Listen                string
 	AuthorizationLeaseTTL time.Duration
 	ShutdownTimeout       time.Duration
+	Control               *Control // nil: no node control endpoint
 	databaseURL           secret
+}
+
+// Control configures the node control endpoint (ADR-0019). The CA key file
+// holds a secret; only its path is part of the settings.
+type Control struct {
+	Listen      string   `json:"listen"`
+	CAKeyFile   string   `json:"ca_key_file"`
+	CACertFile  string   `json:"ca_cert_file"`
+	ServerNames []string `json:"server_names"`
 }
 
 // secret keeps a credential out of every fmt verb.
@@ -63,10 +73,11 @@ func (c Config) GoString() string {
 }
 
 type settings struct {
-	Listen                string `json:"listen"`
-	DatabaseURLFile       string `json:"database_url_file"`
-	AuthorizationLeaseTTL string `json:"authorization_lease_ttl"`
-	ShutdownTimeout       string `json:"shutdown_timeout"`
+	Listen                string   `json:"listen"`
+	DatabaseURLFile       string   `json:"database_url_file"`
+	AuthorizationLeaseTTL string   `json:"authorization_lease_ttl"`
+	ShutdownTimeout       string   `json:"shutdown_timeout"`
+	Control               *Control `json:"control"`
 }
 
 // Load reads and validates the settings file at path.
@@ -111,6 +122,12 @@ func Load(path string) (Config, error) {
 		}
 		cfg.ShutdownTimeout = timeout
 	}
+	if s.Control != nil {
+		if err := validateControl(*s.Control); err != nil {
+			return Config{}, err
+		}
+		cfg.Control = s.Control
+	}
 	url, err := readPrivate(s.DatabaseURLFile)
 	if err != nil {
 		return Config{}, fmt.Errorf("settings: database_url_file: %w", err)
@@ -127,6 +144,24 @@ func validateListen(listen string) error {
 	number, err := strconv.Atoi(port)
 	if err != nil || number < 1 || number > 65535 {
 		return errors.New("settings: listen port must be 1-65535")
+	}
+	return nil
+}
+
+func validateControl(c Control) error {
+	if err := validateListen(c.Listen); err != nil {
+		return fmt.Errorf("control: %w", err)
+	}
+	if c.CAKeyFile == "" || c.CACertFile == "" {
+		return errors.New("settings: control: ca_key_file and ca_cert_file are required")
+	}
+	if len(c.ServerNames) == 0 || len(c.ServerNames) > 16 {
+		return errors.New("settings: control: server_names must list 1-16 names")
+	}
+	for _, name := range c.ServerNames {
+		if name == "" || len(name) > 253 {
+			return errors.New("settings: control: server names must be non-empty")
+		}
 	}
 	return nil
 }

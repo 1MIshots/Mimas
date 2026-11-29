@@ -21,6 +21,7 @@
 | [0015](0015-mimas-spec-overrides-engine-adapter.md) | Mimas Spec, overrides, интерфейс Engine Adapter | accepted | 5 |
 | [0016](0016-go-toolchain-version.md) | Версия Go модуля — 1.27 (pgx/goose требуют ≥1.25/1.26, 1.24 без поддержки) | accepted | 2026-11-29 |
 | [0017](0017-administrator-authentication-a1.md) | Вход администратора, сессии и API-токены A1 (PBKDF2, токен установки, блокировка перебора в БД) | accepted (владелец 2026-11-29, с правками; восстановление доступа — R16) | — (A1 шаг 3) |
+| [0019](0019-node-enrollment-and-panel-ca.md) | Регистрация ноды, CA панели (ключ в файле 600), удостоверение по БД на каждом запросе | proposed | — (A1 шаг 5a) |
 | [0018](0018-entitlement-api-contract.md) | Контракт Entitlement API: версия и `event_id`, токен интеграции, сверка по курсору | proposed | — (A1 шаг 4) |
 
 ## Решения A0

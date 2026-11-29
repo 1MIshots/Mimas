@@ -17,11 +17,13 @@ CFG, HTTP, DB, SRV = ("panel/internal/config", "panel/internal/httpapi", "panel/
 SCHEMA, E2E = "panel/internal/schema", "panel/e2e"
 AUTH, API = "panel/internal/auth", "panel/internal/api"
 ENT = "panel/internal/entitlements"
+PKI, NODES, CONTROL = "panel/internal/pki", "panel/internal/nodes", "panel/internal/control"
+MIGRATION4 = "../../migrations/00004_nodes.sql"  # relative to a package under panel/internal
 MIGRATION3 = "../../migrations/00003_entitlement_api.sql"  # relative to a package under panel/internal
 MIGRATION = "../../migrations/00001_identity.sql"  # relative to the schema package
 MAIN = "../cmd/mimas-panel/main.go"  # relative to the e2e package
 # These packages need PostgreSQL; without MIMAS_TEST_DATABASE_URL their cases are skipped, not caught.
-NEEDS_DATABASE = {SCHEMA, E2E, AUTH, API, ENT}
+NEEDS_DATABASE = {SCHEMA, E2E, AUTH, API, ENT, NODES, CONTROL}
 CASES = [
     ("TTL is required without a default", CFG, "config.go", 'if s.AuthorizationLeaseTTL == "" {', "if false {",
      "TestAuthorizationLeaseTTLIsRequiredAndBounded"),
@@ -219,6 +221,56 @@ CASES = [
     ("applied versions recorded in order", ENT, "../../migrations/00003_entitlement_api.sql",
      "CONSTRAINT entitlements_change_seq_unique UNIQUE (change_seq);", "CONSTRAINT entitlements_change_seq_unique CHECK (true);",
      "TestNothingCanShareAChangeSequence"),
+    # Step 5a: nodes, panel CA, enrollment, mutual TLS (ADR-0019, MIM-NODE-001).
+    ("CA key must be private", PKI, "pki.go", "info.Mode().Perm()&0o077 != 0", "false", "TestLoadRefusesAKeyOthersCanRead"),
+    ("CA key must match the certificate", PKI, "pki.go", "!ok || !pub.Equal(&key.PublicKey)", "!ok || false && pub == nil",
+     "TestLoadRefusesAKeyThatDoesNotMatchTheCertificate"),
+    ("CA files never overwritten", PKI, "pki.go", "os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode", "os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode",
+     "TestCAFilesRoundTripAndTheKeyIsPrivate"),
+    ("node identity set by the panel", PKI, "pki.go", "URIs:         []*url.URL{u},", "URIs:         append(csr.URIs, u)[:len(csr.URIs)],",
+     "TestNodeCertificateIdentityComesFromThePanelNotTheCSR"),
+    ("node certificate is client-only", PKI, "pki.go", "ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},",
+     "ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth, x509.ExtKeyUsageServerAuth},",
+     "TestNodeCertificateIdentityComesFromThePanelNotTheCSR"),
+    ("CSR signature checked", PKI, "pki.go", "if err := csr.CheckSignature(); err != nil {", "if err := csr.CheckSignature(); err != nil && false {",
+     "TestSignNodeCSRRefusesBadInput"),
+    ("exactly one node URI", PKI, "pki.go", "if c == nil || len(c.URIs) != 1 {", "if c == nil || len(c.URIs) == 0 {",
+     "TestNodeIDFromCertNeedsExactlyOneNodeURI"),
+    ("enrollment token single use", NODES, "store.go", "AND used_at IS NULL AND expires_at > now() RETURNING id", "AND expires_at > now() RETURNING id",
+     "TestParallelEnrollmentWithOneTokenIssuesOneCertificate"),
+    ("enrollment re-checks the expiry", NODES, "store.go", "AND used_at IS NULL AND expires_at > now() RETURNING id", "AND used_at IS NULL RETURNING id",
+     "TestTokenExpiringWhileTheCSRIsSignedIsRefused"),
+    ("enrollment token lifetime bounded", NODES, "store.go", "if ttl <= 0 || ttl > maxTokenTTL {", "if ttl <= 0 {",
+     "TestEnrollmentTokenExpiresAndHasABoundedLifetime"),
+    ("re-enrollment revokes the old certificate", NODES, "store.go", "WHERE node_id = $1 AND revoked_at IS NULL`, nodeID); err != nil {",
+     "WHERE false AND node_id = $1 AND revoked_at IS NULL`, nodeID); err != nil {", "TestReEnrollmentRevokesThePreviousCertificate"),
+    ("authorize by serial", NODES, "store.go", "WHERE node_id = $1 AND serial = $2 AND revoked_at IS NULL", "WHERE node_id = $1 AND $2 <> '' AND revoked_at IS NULL",
+     "TestReEnrollmentRevokesThePreviousCertificate"),
+    ("authorize refuses a revoked certificate", NODES, "store.go", "AND serial = $2 AND revoked_at IS NULL AND not_after > now())",
+     "AND serial = $2 AND not_after > now())", "TestAuthorizeChecksRevocationExpiryAndTheNodeOnEveryCall"),
+    ("authorize refuses an expired certificate", NODES, "store.go", "AND serial = $2 AND revoked_at IS NULL AND not_after > now())",
+     "AND serial = $2 AND revoked_at IS NULL)", "TestAuthorizeChecksRevocationExpiryAndTheNodeOnEveryCall"),
+    ("online only within the window", NODES, "store.go", "coalesce(n.last_seen_at > now() - $1::interval, false)",
+     "coalesce(n.last_seen_at > now() - $1::interval - interval '1 hour', false)", "TestHeartbeatMarksTheNodeOnlineForThirtySeconds"),
+    ("one current certificate per node in the database", NODES, MIGRATION4, "CREATE UNIQUE INDEX node_certificates_one_current",
+     "CREATE INDEX node_certificates_one_current", "TestDatabaseAllowsOneCurrentCertificatePerNode"),
+    ("control endpoint is TLS 1.3 only", CONTROL, "control.go", "MinVersion:   tls.VersionTLS13,", "MinVersion:   tls.VersionTLS12,",
+     "TestOnlyTLS13IsAccepted"),
+    ("client certificates verified by the CA", CONTROL, "control.go", "ClientAuth:   tls.VerifyClientCertIfGiven,", "ClientAuth:   tls.RequestClientCert,",
+     "TestCertificateFromAnotherCAFailsTheHandshake"),
+    ("current certificate checked on every request", CONTROL, "control.go",
+     "nodeID, err := h.store.Authorize(r.Context(), r.TLS.VerifiedChains[0][0])", "nodeID, err := pki.NodeIDFromCert(r.TLS.VerifiedChains[0][0])",
+     "TestEveryRequestNeedsTheCurrentCertificate"),
+    ("message node id must match the certificate", CONTROL, "control.go", 'if claimed != "" && claimed != nodeID {', "if false {",
+     "TestANodeCannotSpeakForAnother"),
+    ("hello picks only a supported version", CONTROL, "control.go", "if slices.Contains(supported, v) && v > chosen {", "if v > chosen {",
+     "TestProtocolVersionIsNegotiated"),
+    ("heartbeat refuses an unsupported version", CONTROL, "control.go", "if !slices.Contains(supported, in.ProtocolVersion) {", "if false {",
+     "TestProtocolVersionIsNegotiated"),
+    ("only a session manages nodes", API, "nodes.go", "if principal(r).Kind != auth.KindSession {", "if false {",
+     "TestAPITokensCannotManageNodes"),
+    ("control settings complete", CFG, "config.go", 'if c.CAKeyFile == "" || c.CACertFile == "" {', "if false {",
+     "TestControlSettingsAreOptionalButComplete"),
 ]
 
 

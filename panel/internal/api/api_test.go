@@ -18,6 +18,8 @@ import (
 	"github.com/1mishots/mimas/panel/internal/auth"
 	"github.com/1mishots/mimas/panel/internal/db"
 	"github.com/1mishots/mimas/panel/internal/dbtest"
+	"github.com/1mishots/mimas/panel/internal/nodes"
+	"github.com/1mishots/mimas/panel/internal/pki"
 	"github.com/1mishots/mimas/panel/internal/schema"
 )
 
@@ -72,7 +74,11 @@ func newEnv(t *testing.T) *env {
 	}
 	logs := &syncBuffer{}
 	logger := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	srv := httptest.NewServer(AccessLog(logger, New(svc, pool, logger)))
+	ca, err := pki.Generate(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(AccessLog(logger, New(svc, pool, nodes.New(pool, ca), logger)))
 	t.Cleanup(srv.Close)
 	return &env{t: t, url: srv.URL, svc: svc, pool: pool, logs: logs}
 }

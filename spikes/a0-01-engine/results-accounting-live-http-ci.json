@@ -1,0 +1,380 @@
+{
+  "source_commit": "746993a3b3a75e6d552a25adfdd2ce0519fffa31",
+  "upstream_commit": "a4a3dff5b20c2faae567b742c172c7b95e75c083",
+  "server_sha256": "53f9cdd8835c8f36cdfad7223b3ba8128f72f4f41ea1856aefbd8a2d1d5fc8ec",
+  "client_sha256": "bd8cc428d3374df8725832f0a1a91cbbbe723d68d221ac3457f8cdb4c9df4dec",
+  "loopback_only": true,
+  "origin_tls13": false,
+  "quiescence_window_samples": 5,
+  "cases": [
+    {
+      "mode": "vision",
+      "flows_per_user": 3,
+      "api_ms": 8.953,
+      "observed_exit_ms": 1078.259,
+      "alice_all_exited": true,
+      "alice_payload_stopped": true,
+      "alice_server_states_at_ack": [],
+      "alice_original_transports": 3,
+      "alice_new_allowed": false,
+      "bob_new_allowed": true,
+      "bob_all_payloads_grow": true,
+      "bob_all_running": true,
+      "same_server_pid": true,
+      "readded_alice_allowed": true,
+      "old_downloads_stayed_closed": true,
+      "passed": true,
+      "accounting": {
+        "reset_before_revoke": false,
+        "before": {
+          "alice_uplink": 418,
+          "alice_downlink": 361032,
+          "bob_uplink": 335,
+          "bob_downlink": 360917
+        },
+        "first_after_ack": {
+          "alice_uplink": 418,
+          "alice_downlink": 377416,
+          "bob_uplink": 335,
+          "bob_downlink": 410069
+        },
+        "origin_tls13": false,
+        "splice_messages_after_warmup": 0,
+        "counted_readv_messages_after_warmup": 0,
+        "later_samples": [
+          {
+            "alice_uplink": 418,
+            "alice_downlink": 377416,
+            "bob_uplink": 335,
+            "bob_downlink": 606677
+          },
+          {
+            "alice_uplink": 418,
+            "alice_downlink": 377416,
+            "bob_uplink": 335,
+            "bob_downlink": 803285
+          },
+          {
+            "alice_downlink": 377416,
+            "bob_uplink": 335,
+            "bob_downlink": 999893,
+            "alice_uplink": 418
+          },
+          {
+            "alice_uplink": 418,
+            "alice_downlink": 377416,
+            "bob_uplink": 335,
+            "bob_downlink": 1229269
+          },
+          {
+            "alice_uplink": 418,
+            "alice_downlink": 377416,
+            "bob_uplink": 335,
+            "bob_downlink": 1442261
+          }
+        ],
+        "later_sample_offsets_from_rmu_ms": [
+          227.102,
+          436.923,
+          646.664,
+          856.643,
+          1066.57
+        ],
+        "alice_stable": true,
+        "bob_counter_grew": true,
+        "cumulative_did_not_drop": true,
+        "after_readd": {
+          "alice_uplink": 501,
+          "alice_downlink": 393915,
+          "bob_uplink": 418,
+          "bob_downlink": 1999432
+        },
+        "readded_traffic_counted": true
+      }
+    },
+    {
+      "mode": "vision",
+      "flows_per_user": 3,
+      "api_ms": 8.647,
+      "observed_exit_ms": 1096.108,
+      "alice_all_exited": true,
+      "alice_payload_stopped": true,
+      "alice_server_states_at_ack": [],
+      "alice_original_transports": 3,
+      "alice_new_allowed": false,
+      "bob_new_allowed": true,
+      "bob_all_payloads_grow": true,
+      "bob_all_running": true,
+      "same_server_pid": true,
+      "readded_alice_allowed": true,
+      "old_downloads_stayed_closed": true,
+      "passed": true,
+      "accounting": {
+        "reset_before_revoke": true,
+        "before": {
+          "alice_uplink": 418,
+          "alice_downlink": 361032,
+          "bob_uplink": 335,
+          "bob_downlink": 360917
+        },
+        "first_after_ack": {
+          "alice_uplink": 0,
+          "alice_downlink": 0,
+          "bob_uplink": 0,
+          "bob_downlink": 0
+        },
+        "origin_tls13": false,
+        "splice_messages_after_warmup": 0,
+        "counted_readv_messages_after_warmup": 0,
+        "later_samples": [
+          {
+            "alice_uplink": 0,
+            "alice_downlink": 0,
+            "bob_uplink": 0,
+            "bob_downlink": 212992
+          },
+          {
+            "alice_uplink": 0,
+            "alice_downlink": 0,
+            "bob_uplink": 0,
+            "bob_downlink": 442368
+          },
+          {
+            "alice_downlink": 0,
+            "bob_uplink": 0,
+            "bob_downlink": 638976,
+            "alice_uplink": 0
+          },
+          {
+            "bob_downlink": 835584,
+            "alice_uplink": 0,
+            "alice_downlink": 0,
+            "bob_uplink": 0
+          },
+          {
+            "alice_uplink": 0,
+            "alice_downlink": 0,
+            "bob_uplink": 0,
+            "bob_downlink": 1032192
+          }
+        ],
+        "later_sample_offsets_from_rmu_ms": [
+          226.762,
+          438.531,
+          648.512,
+          858.39,
+          1068.013
+        ],
+        "alice_stable": true,
+        "bob_counter_grew": true,
+        "cumulative_did_not_drop": null,
+        "final_reset": {
+          "alice_uplink": 0,
+          "alice_downlink": 0,
+          "bob_uplink": 0,
+          "bob_downlink": 1032192
+        },
+        "after_final_reset": {
+          "alice_uplink": 0,
+          "alice_downlink": 0,
+          "bob_uplink": 0,
+          "bob_downlink": 49152
+        },
+        "reset_drained_same_alice": true,
+        "alice_zero_after_final_reset": true,
+        "after_readd": {
+          "alice_uplink": 83,
+          "alice_downlink": 16499,
+          "bob_uplink": 83,
+          "bob_downlink": 606323
+        },
+        "readded_traffic_counted": true
+      }
+    },
+    {
+      "mode": "mux",
+      "flows_per_user": 3,
+      "api_ms": 10.302,
+      "observed_exit_ms": 1073.039,
+      "alice_all_exited": true,
+      "alice_payload_stopped": true,
+      "alice_server_states_at_ack": [],
+      "alice_original_transports": 1,
+      "alice_new_allowed": false,
+      "bob_new_allowed": true,
+      "bob_all_payloads_grow": true,
+      "bob_all_running": true,
+      "same_server_pid": true,
+      "readded_alice_allowed": true,
+      "old_downloads_stayed_closed": true,
+      "passed": true,
+      "accounting": {
+        "reset_before_revoke": false,
+        "before": {
+          "alice_uplink": 667,
+          "alice_downlink": 361377,
+          "bob_uplink": 335,
+          "bob_downlink": 360917
+        },
+        "first_after_ack": {
+          "alice_uplink": 667,
+          "alice_downlink": 377761,
+          "bob_uplink": 335,
+          "bob_downlink": 377301
+        },
+        "origin_tls13": false,
+        "splice_messages_after_warmup": 0,
+        "counted_readv_messages_after_warmup": 0,
+        "later_samples": [
+          {
+            "alice_downlink": 377761,
+            "bob_uplink": 335,
+            "bob_downlink": 606677,
+            "alice_uplink": 667
+          },
+          {
+            "alice_uplink": 667,
+            "alice_downlink": 377761,
+            "bob_uplink": 335,
+            "bob_downlink": 803285
+          },
+          {
+            "alice_downlink": 377761,
+            "bob_uplink": 335,
+            "bob_downlink": 999893,
+            "alice_uplink": 667
+          },
+          {
+            "alice_uplink": 667,
+            "alice_downlink": 377761,
+            "bob_uplink": 335,
+            "bob_downlink": 1196501
+          },
+          {
+            "alice_uplink": 667,
+            "alice_downlink": 377761,
+            "bob_uplink": 335,
+            "bob_downlink": 1393109
+          }
+        ],
+        "later_sample_offsets_from_rmu_ms": [
+          229.098,
+          438.809,
+          648.546,
+          858.462,
+          1068.429
+        ],
+        "alice_stable": true,
+        "bob_counter_grew": true,
+        "cumulative_did_not_drop": true,
+        "after_readd": {
+          "alice_uplink": 750,
+          "alice_downlink": 394260,
+          "bob_uplink": 418,
+          "bob_downlink": 1950280
+        },
+        "readded_traffic_counted": true
+      }
+    },
+    {
+      "mode": "mux",
+      "flows_per_user": 3,
+      "api_ms": 10.775,
+      "observed_exit_ms": 1091.635,
+      "alice_all_exited": true,
+      "alice_payload_stopped": true,
+      "alice_server_states_at_ack": [],
+      "alice_original_transports": 1,
+      "alice_new_allowed": false,
+      "bob_new_allowed": true,
+      "bob_all_payloads_grow": true,
+      "bob_all_running": true,
+      "same_server_pid": true,
+      "readded_alice_allowed": true,
+      "old_downloads_stayed_closed": true,
+      "passed": true,
+      "accounting": {
+        "reset_before_revoke": true,
+        "before": {
+          "bob_downlink": 360917,
+          "alice_uplink": 667,
+          "alice_downlink": 369454,
+          "bob_uplink": 335
+        },
+        "first_after_ack": {
+          "alice_uplink": 0,
+          "alice_downlink": 16384,
+          "bob_uplink": 0,
+          "bob_downlink": 49152
+        },
+        "origin_tls13": false,
+        "splice_messages_after_warmup": 0,
+        "counted_readv_messages_after_warmup": 0,
+        "later_samples": [
+          {
+            "alice_uplink": 0,
+            "alice_downlink": 16384,
+            "bob_uplink": 0,
+            "bob_downlink": 245760
+          },
+          {
+            "bob_uplink": 0,
+            "bob_downlink": 442368,
+            "alice_uplink": 0,
+            "alice_downlink": 16384
+          },
+          {
+            "alice_uplink": 0,
+            "alice_downlink": 16384,
+            "bob_uplink": 0,
+            "bob_downlink": 638976
+          },
+          {
+            "bob_downlink": 835584,
+            "alice_uplink": 0,
+            "alice_downlink": 16384,
+            "bob_uplink": 0
+          },
+          {
+            "alice_uplink": 0,
+            "alice_downlink": 16384,
+            "bob_uplink": 0,
+            "bob_downlink": 1081344
+          }
+        ],
+        "later_sample_offsets_from_rmu_ms": [
+          229.524,
+          439.732,
+          649.684,
+          859.51,
+          1070.162
+        ],
+        "alice_stable": true,
+        "bob_counter_grew": true,
+        "cumulative_did_not_drop": null,
+        "final_reset": {
+          "alice_uplink": 0,
+          "alice_downlink": 16384,
+          "bob_uplink": 0,
+          "bob_downlink": 1081344
+        },
+        "after_final_reset": {
+          "alice_downlink": 0,
+          "bob_uplink": 0,
+          "bob_downlink": 0,
+          "alice_uplink": 0
+        },
+        "reset_drained_same_alice": true,
+        "alice_zero_after_final_reset": true,
+        "after_readd": {
+          "alice_uplink": 83,
+          "alice_downlink": 16499,
+          "bob_uplink": 83,
+          "bob_downlink": 557171
+        },
+        "readded_traffic_counted": true
+      }
+    }
+  ],
+  "success": true
+}

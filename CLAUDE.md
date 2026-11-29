@@ -11,23 +11,25 @@ Mimas — self-hosted система управления сетевыми но�
 - **Совместимость:** `docs/compatibility.md` — **только проверенные результаты**, без предположений.
 - **ID требований:** `MIM-…` из реестра §15.1 ТЗ. Указывайте их в PR и отчётах.
 
-## Состояние (обновлено 2026-11-28)
+## Состояние (обновлено 2026-11-29)
 
 Фаза **A0 — проверка реализуемости** (§16.1). Основная разработка (Foundation A1) по ТЗ начинается после выхода из A0.
 
 Продолжение после принятия ADR-0008: A0-01/06, ACCOUNTING-REPORT.md.
-Учёт task.Run workers исправлен (8ea7b03); HTTP counters 20/20 и повторный
-отзыв 55/55 на binary 677f09d7… прошли, CI 8ea7b03 5/5. Но TLS 1.3 выявил
-отсутствие текущего расхода у splice Vision: 0/2, сырой отрицательный результат
-сохранён. Новая правка выбирает counted readv при user stats; Linux TCP TDD
-передал 73 728 bytes, увидел 0 до фикса и 73 728 после; для uncounted потока
-kernel path сохранён. Новая LF-сборка 53f9cdd8… прошла vet/-race семи подсистем
-и 22 Go мутации (23 новых Go tests); реальная повторная серия/CI впереди.
-Прежние результаты в таблице относятся только к указанным там исходным SHA.
+Backend/fixture c0efaf6: исправлены поздние task.Run workers и отложенный
+Vision splice counter. При user stats применяется counted readv; без counter
+прямая TCP.ReadFrom ветка сохранена. LF binary 53f9cdd8… совпал с CI.
+**95/95 на VPS:** TLS counters 20, HTTP counters 20, отзыв 55; **11/11 CI**,
+23 новых Go tests, полные vet/-race семи подсистем, 22 Go мутации; 29 Python
+tests и 7 counter-мутаций. CI c0efaf6 — все 5 jobs (run 46232537293).
+Сохранять отрицательный TLS результат 6bcd995/677f…; его 0/2 Vision выявили
+непригодность прежнего splice для непрерывного учёта. Полная нагрузка/readv CPU,
+Happ с патчем, durable ledger, квота/TTL и длинные upload/UDP counters впереди.
+Текущий SHA/итог финального CI сверять в PR #13; принятые ADR-0007/0008 неизменяемы.
 
 | Спайк | Каталог | Состояние |
 |---|---|---|
-| A0-01 Xray | `spikes/a0-01-engine` | Внутренний патч Xray 26.10.31: барьер поколения, ожидание ресурсов, дочерний XUDP. VPS 55/55: 150 downloads Alice закрыты, 150 Bob продолжаются; UDP 0/25 и 25/25, PID прежний. Каноническая LF-сборка побайтно совпала с CI, отдельно 3/3 CI + 3/3 VPS. Полные race tests и 17 Go мутаций; 24 Python tests Linux/10 overlay Windows + 7 Python мутаций прошли. Источник overlay f4dc6d6, его CI 5/5; текущие checks PR #13. INTERNAL-REPORT.md. ADR-0008 accepted владельцем 2026-11-28; подпись выпуска/учёт/TTL ещё нужны, Agent не начат |
+| A0-01 Xray | `spikes/a0-01-engine` | ADR-0008 accepted. c0efaf6, LF binary 53f9cdd8…: 95/95 VPS (20 TLS counters/20 HTTP counters/55 отзыв), 11/11 CI; 23 Go tests/22 мутации, 29 Python tests/7 counter + 7 overlay мутаций. Scope учитывает task workers; user stats используют counted readv. Отрицательный TLS опыт сохранён. ACCOUNTING-REPORT.md. Производительность readv, реальные Agent/ledger/TTL/квота не проверены; архив f4dc6d6 — INTERNAL-REPORT.md |
 | A0-02 канал Panel↔Node | `spikes/a0-02-channel` | ADR-0007 accepted. Byte/batch limits, admission TCP/HTTP, deadlines, rate и queued byte budgets: Go 1.24.13 -race, Nginx, 56 мутаций канала + 8 proxy прошли; CI f4dc6d6 5/5. Код 02f834b Windows50→VPS: 3000/3000 без дублей, 50 потерянных ACK, восстановление 30-секундного blackhole за 2929.939 мс. RESOURCE-REPORT.md; бюджеты не являются cap RSS или полным anti-DoS. Старые час/WAN сохранены с исходными SHA; настоящий NAT и полный MIM-PERF-001 впереди |
 | A0-03 клиент Happ | `spikes/a0-03-client` | **go**: Happ 4.11.2 Android 16 — импорт, подключение, заголовки статуса, метаданные (`x-hwid`, ОС, модель, локаль; в User-Agent есть идентификатор); iOS/INCY/ClickHide не проверены |
 | A0-04 установщик | `installer/`, `spikes/a0-04-installer` | **критерий go выполнен** (части 1, 1b, 2, 2b; 2b на реальном VPS с перезагрузкой 25 из 25); ADR-0005 proposed; `net remove` готов во временном корне (шаг 9 на VPS не прогонялся); изоляция unit 1.6 OK (проверено на VPS); до MVP: ротация ключа выпусков |
@@ -95,7 +97,7 @@ SSH-алиас `mimas-test` (пользователь `mimas-test`, Ubuntu 24.04
 
 Точка передачи между Codex и Claude: `docs/runbooks/development-handoff.md`.
 
-1. ADR-0008 accepted. Следующий A0-01/06: счётчики при выборочном отзыве, последние bytes, границы reset/re-add и сохранение расхода. Доказательства механизма — INTERNAL-REPORT.md, CI 390314d 5/5 (run 46186685264). Общий рестарт ADR-0006 не принят. Сверить остальные выходные критерии A0 перед Agent.
+1. ADR-0008 accepted, непрерывный учёт/финальное чтение counters проверены компонентно (c0efaf6, ACCOUNTING-REPORT.md). Дальше A0-01/06: локальные сроки/квота и аварии вокруг финальной сверки; затем durable Agent/ledger после сверки выхода A0. Read/reset не использовать как надёжное сохранение, re-add того же email не меняет counter_epoch. Общий рестарт ADR-0006 не принят.
 2. A0-02: resource admission и новый WAN smoke завершены; results-resource-wan-*.json и RESOURCE-REPORT.md сохранены, CI f4dc6d6 успешен. Для A1 нужны эксплуатационная политика/retention, постоянный Agent; настоящая смена NAT и полный MIM-PERF-001 ещё не проверены. Старые час/WAN сохранены с исходными SHA. Не принимать Happ за путь без VPN.
 3. A0-04: с согласия владельца прогнать `net remove` на VPS; в A1 проверить настоящий агент и Xray под ограничениями unit.
 4. A0-06: источник доверенного хеша должен находиться вне копии; полный restore панели/реальный ключевой процесс ещё не проверены. Закрыть решения §17.1 и ADR канала/эпохи/адаптера, затем сверить выход A0.

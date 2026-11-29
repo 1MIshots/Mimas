@@ -4,7 +4,7 @@
 - ADR-0008 принят владельцем. Общий рестарт ADR-0006 не принят.
 - Предыдущие 55 опытов относятся к overlay f4dc6d6 и сохраняются в
   [INTERNAL-REPORT.md](INTERNAL-REPORT.md). На новый патч их числа не переносятся.
-- Источник backend: 8ea7b032aa775d5139f156d87fb75802042d035e. Новая серия
+- Промежуточный backend до TLS-исправления: 8ea7b032aa775d5139f156d87fb75802042d035e. Новая серия
   обычного HTTP прошла 20/20 (Vision/Mux × cumulative/reset × 5 повторов);
   регрессия отзыва на том же бинарнике — 55/55 (25 Vision/25 Mux/5 XUDP).
   Это IPv4 loopback с официальным stock-клиентом cc4b84d3…fd40e1.
@@ -19,6 +19,51 @@
   после warmup и до rmu. В текущем upstream user Counter.Add(w) этого пути
   выполняется после возврата TCP ReadFrom — именно это важно для последнего
   счётчика. Первая TLS-серия выявила отдельный дефект; подробности ниже.
+
+## Текущая сборка: результаты учёта
+
+Backend и fixture: **c0efaf6b471bc987efa8c2e90902672876a5ad53**; binary
+**53f9cdd8835c8f36cdfad7223b3ba8128f72f4f41ea1856aefbd8a2d1d5fc8ec**.
+Он отличается от промежуточного 677f… и архивных f4dc6d6 builds.
+
+| Проверка на VPS с официальным stock-клиентом cc4b… | n | Результат |
+|---|---|---|
+| HTTPS/TLS 1.3: Vision/Mux × cumulative/reset × 5 | 20 | 20/20: обе величины Alice стабильны после ACK, Bob counter растёт, re-add учитывается, прежние downloads закрыты |
+| HTTP: та же матрица | 20 | 20/20 по тем же критериям |
+| Регрессия отзыва Vision/Mux/XUDP | 55 | 55/55: 25 Vision/25 Mux × 3 downloads каждого, 5 XUDP detach/reconnect; процесс прежний, Bob здоров |
+
+В каждом TCP опыте три параллельных downloads каждого пользователя. Все 40
+счётных опытов сохранили серверный процесс, активные Bob downloads и новые
+запросы; свежий запрос Alice после отзыва отклонён, затем re-add успешно
+учитывал оба counters. Во всех TLS Vision опытах зарегистрировано по 6 новых
+counted-readv markers и 0 splice markers до rmu; это признаки ветки Xray,
+не syscall tracing ядра и не отдельная атрибуция каждого marker к соединению.
+
+Последняя извлечённая reset-дельта Alice downlink: TLS 0–32 812 bytes,
+HTTP 16 384–49 152. Нулевой остаток допустим, если после предыдущего reset
+до отзыва новых bytes не поступило; отсутствие самого counter ошибкой остаётся.
+За пять post-ACK чтений Bob downlink вырос на 1 033 578–1 082 796 bytes (TLS)
+и 1 015 808–1 081 344 (HTTP). Это проверка активности, не capacity benchmark.
+
+**Итого 95/95 на VPS.** Агрегаты: [TLS VPS](results-accounting-live-tls-vps.json),
+[HTTP VPS](results-accounting-live-http-vps.json),
+[отзыв VPS](results-accounting-live-revocation-vps.json).
+[Метаданные](results-accounting-live-metadata.json) содержат SHA-256 результатов,
+Git blob кода, compiler/source/binary identities и CI artifact provenance.
+JSON результатов закреплены как LF в gitattributes, чтобы checkout Windows
+не менял bytes и записанные checksums.
+Digest ZIP artifact в метаданных сообщён GitHub; локально проверены hashes
+распакованных binaries и сохранённых агрегатов.
+Отдельно CI с каноническим stock-клиентом bd8c… прошёл **11/11**:
+[TLS 4](results-accounting-live-tls-ci.json),
+[HTTP 4](results-accounting-live-http-ci.json),
+[отзыв 3](results-accounting-live-revocation-ci.json).
+Оба скачанных CI binaries побайтно совпали с локальной LF-сборкой.
+Merge source CI — 746993a3b3a75e6d552a25adfdd2ce0519fffa31; workflow head — c0efaf6.
+[Run 46232537293](https://github.com/1MIshots/Mimas/actions/runs/46232537293)
+завершил все 5 jobs успешно: в том числе 22 Go + 7 overlay/7 counter
+мутаций, 56 channel/8 proxy/7 restore/8 socket-selector, полный -race,
+gofmt/vet, arm64 приложения и 161 159 fuzz executions. Xray arm64 не проверен.
 
 ## Отрицательный TLS-результат и активный счётчик
 
@@ -39,14 +84,15 @@
 буферизованный путь, который обновляет counter во время передачи. Протокол
 Vision и прямой TLS transport сохраняются; отключается kernel splice именно
 для этого пути с user stats. Новый тест видит 73 728 до завершения потока.
-Второй реальный TCP тест подтверждает сохранение kernel path для потока без
+Второй реальный TCP тест подтверждает сохранение прямой TCP.ReadFrom ветки для потока без
 персонального counter. Производительность counted-пути под большой нагрузкой
 ещё не измерена; цена дополнительных копирований не выдаётся за нулевую.
 
 TLS-стенд теперь требует marker `CopyRawConn counted readv` и отсутствие splice
 для учитываемого Vision; проверка живого роста Bob counter остаётся обязательной.
 Ожидание marker изменено явно вместе с алгоритмом, критерий учёта не ослаблен.
-Новая сборка/реальная повторная серия и полный CI выполняются отдельно.
+Повторная серия исправления прошла 95/95 на VPS и 11/11 в CI; результаты
+и границы текущей сборки приведены выше. Старые отрицательные данные сохранены.
 Каноническая LF-сборка исправления live counter:
 `53f9cdd8835c8f36cdfad7223b3ba8128f72f4f41ea1856aefbd8a2d1d5fc8ec`.
 Полные vet/-race семи подсистем (добавлен root proxy) и **22 Go мутации**
@@ -130,14 +176,16 @@ uplink/downlink. Один inbound, общий freedom outbound, два поль�
 
 ## Границы для будущего Agent
 
-- Счётчики Xray именуются по email, а не поколению права. Re-add с тем же именем
-  нельзя автоматически считать новой эпохой процесса или обнулять last-seen.
+- По исходникам dispatcher счётчики Xray именуются по email, а не поколению
+  права/inbound. Re-add с тем же именем нельзя автоматически считать новой
+  эпохой процесса или обнулять last-seen. Финальная сверка требует остановки
+  всех источников одного counter; отдельный multi-inbound опыт здесь не проведён.
 - Read/reset без надёжного сохранения ответа опасен: API уже обнулило counter,
   а процесс сборщика может упасть до записи дельты. Предпочтителен read-only
   cumulative + постоянный last-seen/counter_epoch; транзакции ещё не реализованы.
 - User counter считает bytes на границе Xray, включая соответствующий framing,
   а не только тело HTTP-файла или тарифицируемые bytes готового продукта.
-- UDP counters, WAN, Happ с новым сервером, конечная квота/TTL, аварийный ledger,
+- Долгие upload-потоки, UDP counters, WAN, Happ с новым сервером, конечная квота/TTL, аварийный ledger,
   многонодовая сверка и подписанная поставка пока не проверены этим стендом.
 - Самостоятельный Agent и Foundation A1 ещё не начаты; выход A0 остаётся открытым.
 

@@ -4,6 +4,7 @@
 
 | Движок и версия | Протокол / транспорт | TLS | ОС / arch | Клиент и версия | Формат подписки | Изменение пользователей | Учёт | Результат | Дата | Отчёт |
 |---|---|---|---|---|---|---|---|---|---|---|
+| Xray 26.10.31 + overlay c0efaf6, LF SHA 53f9cdd8…5fc8ec | VLESS TCP Vision, TCP Mux без Vision; XUDP отзыв отдельно | REALITY; внутренний HTTPS TLS 1.3 и HTTP | Ubuntu 24.04 amd64, VPS/CI IPv4 loopback | официальный stock Xray cc4b84d3…fd40e1 (VPS); отдельно собранный stock bd8cc428…f4dec (CI) | — | 55/55: 25 Vision/25 Mux × 3 downloads и 5 XUDP detach; Alice закрыта/Bob здоров, PID прежний; re-add работает | 20 TLS + 20 HTTP: counter растёт при передаче, Alice stable после ACK/reset/re-add; user stats используют counted readv | частично: 95/95 VPS + 11/11 CI; локальный/CI binary совпал. Нет production ledger/TTL/квоты, нагрузки readv, длинных uploads/UDP counters, WAN или Happ с патчем | 2026-11-29 | spikes/a0-01-engine/ACCOUNTING-REPORT.md |
 | Экспериментальный Xray 26.10.31 + overlay f4dc6d6, SHA fd9c97b1…083fb6 | VLESS TCP Vision; TCP Mux без Vision; XUDP | REALITY | Ubuntu 24.04 amd64, VPS IPv4 loopback | stock Xray 26.10.31, SHA cc4b84d3…fd40e1 | — | 55/55: 150 downloads Alice закрыты, 150 Bob продолжаются; UDP 0/25 и 25/25 после detach/reconnect; rmu без рестарта/OS kill; re-add 50/50 | последние bytes/ledger/TTL не проверены | частично: механизм конкретного account/inbound подтверждён, путь сопровождаемой сборки ADR-0008 accepted; не Happ и не WAN | 2026-11-28 | spikes/a0-01-engine/INTERNAL-REPORT.md |
 | Каноническая LF-сборка того же overlay, SHA 8c6f5119…6a6c | VLESS TCP Vision; TCP Mux без Vision; XUDP | REALITY | Ubuntu 24.04 amd64 CI и VPS, IPv4 loopback | CI: отдельно собранный stock bd8cc428…f4dec; VPS: официальный cc4b84d3…fd40e1 | — | по 3/3 опыта CI и VPS, по три download/пользователь; XUDP worker пережил detach и закрылся при отзыве; Bob здоров/PID прежний | не проверены | частично: локальная свежая LF-пересборка побайтно совпала с обоими CI-бинарниками; это короткий smoke, не серия 55 на этом SHA | 2026-11-28 | spikes/a0-01-engine/results-internal-{ci,canonical-vps,metadata}.json |
 | Xray-core 26.10.31, SHA-256 `e4bd9119…1b214` | VLESS TCP | REALITY | Ubuntu 24.04, amd64 (loopback) | — (сервер+клиент Xray) | — | без рестарта: `adu`/`rmu` ≈20 мс; активные сессии после `rmu` **не** завершаются; API-изменения не переживают рестарт | точный (±заголовки), сброс при рестарте | частично: серверная часть проверена, клиент Happ не проверен | 2026-11-25 | spikes/a0-01-engine/REPORT.md |
@@ -15,6 +16,10 @@
 | определить | MASQUE, NaiveProxy, прочие | — | — | — | — | — | — | не проверено | — | — |
 
 При заполнении строки указать: SHA-256 бинарника движка, точную версию и платформу клиента, ссылку на отчёт в `spikes/`.
+
+Архивные Vision-серии с HTTP origin не доказывают live accounting TLS splice.
+Версия 677f… провалила 2/2 Vision HTTPS counter опытов при растущем payload;
+отрицательный агрегат и исправление 53f9… сохранены в ACCOUNTING-REPORT.md.
 
 ## Проверенные компоненты A0
 

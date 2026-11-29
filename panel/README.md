@@ -54,7 +54,9 @@ mimas-panel -config /etc/mimas/panel.json -check-config
 ```sh
 go test -race ./panel/...
 # с настоящим PostgreSQL 18:
-MIMAS_TEST_DATABASE_URL='postgres://…' MIMAS_TEST_DATABASE_REQUIRED=1 go test -race ./panel/...
+MIMAS_TEST_DATABASE_URL='postgres://…' MIMAS_TEST_DATABASE_REQUIRED=1 go test -race $(go list ./panel/... | grep -v /panel/e2e$)
+# отдельно: сквозной тест перезапускает весь PostgreSQL, параллельно с другими его запускать нельзя
+MIMAS_TEST_DATABASE_URL='postgres://…' MIMAS_TEST_RESTART_DB_CMD='…' go test -race ./panel/e2e
 python3 panel/mutation_check.py
 ```
 

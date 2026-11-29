@@ -1,6 +1,11 @@
 // Package e2e drives the real mimas-panel binary: deployment on an empty
 // database, the migrate command, refusal of an unmigrated schema, and data
 // persistence across a panel restart and a PostgreSQL restart.
+//
+// With MIMAS_TEST_RESTART_DB_CMD the test restarts the whole PostgreSQL
+// server, which drops every other connection to it. Run this package alone,
+// never in parallel with other database tests (CI runs it as its own step;
+// a first CI run in parallel broke a schema test with SQLSTATE 57P01).
 package e2e
 
 import (

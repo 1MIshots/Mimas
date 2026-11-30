@@ -30,6 +30,7 @@ import (
 	"github.com/1mishots/mimas/panel/internal/commands"
 	"github.com/1mishots/mimas/panel/internal/entitlements"
 	"github.com/1mishots/mimas/panel/internal/nodes"
+	"github.com/1mishots/mimas/panel/internal/usage"
 )
 
 const maxBodyBytes = 16 << 10
@@ -41,12 +42,13 @@ type handler struct {
 	nodes  *nodes.Store // nil when the control endpoint is not configured
 	cmds   *commands.Store
 	access *accessstate.Store
+	ledger *usage.Store
 	logger *slog.Logger
 }
 
 // New returns the /api/v1 handler.
 func New(svc *auth.Service, pool *pgxpool.Pool, nodeStore *nodes.Store, logger *slog.Logger) http.Handler {
-	h := &handler{svc: svc, pool: pool, rights: entitlements.New(pool), nodes: nodeStore, cmds: commands.New(pool), access: accessstate.New(pool), logger: logger}
+	h := &handler{svc: svc, pool: pool, rights: entitlements.New(pool), nodes: nodeStore, cmds: commands.New(pool), access: accessstate.New(pool), ledger: usage.New(pool), logger: logger}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v1/setup", h.setup)
 	mux.HandleFunc("POST /api/v1/sessions", h.login)
@@ -59,6 +61,7 @@ func New(svc *auth.Service, pool *pgxpool.Pool, nodeStore *nodes.Store, logger *
 	mux.HandleFunc("PUT /api/v1/entitlements/{external_id}", h.authenticated(h.requireScope(auth.ScopeEntitlementsWrite, h.integration(h.putEntitlement))))
 	mux.HandleFunc("GET /api/v1/entitlements/{external_id}", h.authenticated(h.requireScope(auth.ScopeEntitlementsRead, h.integration(h.getEntitlement))))
 	mux.HandleFunc("GET /api/v1/entitlements", h.authenticated(h.requireScope(auth.ScopeEntitlementsRead, h.integration(h.listEntitlements))))
+	mux.HandleFunc("GET /api/v1/entitlements/{external_id}/usage", h.authenticated(h.requireScope(auth.ScopeEntitlementsRead, h.integration(h.entitlementUsage))))
 	mux.HandleFunc("POST /api/v1/nodes", h.authenticated(h.administrator(h.createNode)))
 	mux.HandleFunc("GET /api/v1/nodes", h.authenticated(h.administrator(h.listNodes)))
 	mux.HandleFunc("POST /api/v1/nodes/{id}/enrollment-tokens", h.authenticated(h.administrator(h.enrollmentToken)))

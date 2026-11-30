@@ -115,3 +115,20 @@ func (h *handler) listEntitlements(w http.ResponseWriter, r *http.Request) {
 	}
 	reply(w, http.StatusOK, map[string]any{"entitlements": out, "next_after": next})
 }
+
+// entitlementUsage returns the confirmed usage of a right of the integration
+// over all nodes (ADR-0012): up and down bytes, and uncertain when a lost
+// record left a tail whose bytes are unknown (never counted as free, §8.1).
+func (h *handler) entitlementUsage(w http.ResponseWriter, r *http.Request) {
+	e, err := h.rights.Get(r.Context(), principal(r).Integration, r.PathValue("external_id"))
+	if err != nil {
+		h.fail(w, "entitlement usage", err)
+		return
+	}
+	u, err := h.ledger.Of(r.Context(), e.ID)
+	if err != nil {
+		h.fail(w, "entitlement usage", err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"external_id": e.ExternalID, "usage": u})
+}

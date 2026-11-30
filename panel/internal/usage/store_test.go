@@ -1,0 +1,323 @@
+package usage
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/1mishots/mimas/panel/internal/accessstate"
+	"github.com/1mishots/mimas/panel/internal/db"
+	"github.com/1mishots/mimas/panel/internal/dbtest"
+	"github.com/1mishots/mimas/panel/internal/schema"
+)
+
+// ADR-0012, MIM-QUOTA-001: batches unique by (node, seq), applied in order
+// exactly once, the cumulative chain per (node, epoch, right) checked, a
+// lost tail marked uncertain, and only rights of the node's Access State.
+
+func testCtx(t *testing.T) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	t.Cleanup(cancel)
+	return ctx
+}
+
+func fixture(t *testing.T) (*Store, *pgxpool.Pool) {
+	t.Helper()
+	url := dbtest.FreshDatabase(t)
+	if _, err := schema.Migrate(testCtx(t), url); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.Open(testCtx(t), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return New(pool), pool
+}
+
+// rights creates active rights; nodes then created get them in their Access State.
+func rights(t *testing.T, pool *pgxpool.Pool, names ...string) []string {
+	t.Helper()
+	var ids []string
+	for _, name := range names {
+		var id string
+		if err := pool.QueryRow(testCtx(t), `WITH u AS (INSERT INTO mimas.users (handle) VALUES ($1) RETURNING id)
+			INSERT INTO mimas.entitlements (user_id, source, integration, external_id, version, state)
+			SELECT id, 'external', 'shop', $1, 1, 'active' FROM u RETURNING id`, name).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+func node(t *testing.T, pool *pgxpool.Pool, name string) string {
+	t.Helper()
+	var id string
+	if err := pool.QueryRow(testCtx(t), `INSERT INTO mimas.nodes (name) VALUES ($1) RETURNING id`, name).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if err := accessstate.New(pool).Ensure(testCtx(t), nil, id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func batch(seq, epoch int64, right, kind string, up, down, cumUp, cumDown int64) Batch {
+	return Batch{Seq: seq, CounterEpoch: epoch, EngineRun: fmt.Sprint("run-", epoch), EntitlementID: right, Kind: kind,
+		Up: up, Down: down, CumUp: cumUp, CumDown: cumDown}
+}
+
+func usageOf(t *testing.T, s *Store, right string) Usage {
+	t.Helper()
+	u, err := s.Of(testCtx(t), right)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u
+}
+
+func TestBatchesAreAppliedInOrderExactlyOnce(t *testing.T) {
+	s, pool := fixture(t)
+	r := rights(t, pool, "alice")[0]
+	n := node(t, pool, "eu-1")
+	b1 := batch(1, 1, r, KindUsage, 10, 100, 10, 100)
+	b2 := batch(2, 1, r, KindUsage, 5, 50, 15, 150)
+	if acked, err := s.Ingest(testCtx(t), nil, n, []Batch{b2, b1}); err != nil || acked != 2 {
+		t.Fatalf("first delivery (out of order in the request): %d %v", acked, err)
+	}
+	// The same batches again (a lost acknowledgement): nothing doubles.
+	if acked, err := s.Ingest(testCtx(t), nil, n, []Batch{b1, b2}); err != nil || acked != 2 {
+		t.Fatalf("repeat: %d %v", acked, err)
+	}
+	if u := usageOf(t, s, r); u != (Usage{Up: 15, Down: 150}) {
+		t.Fatalf("after a repeat: %+v", u)
+	}
+	// A gap: batch 4 without 3 is not stored.
+	b3 := batch(3, 1, r, KindUsage, 1, 1, 16, 151)
+	b4 := batch(4, 1, r, KindUsage, 2, 2, 18, 153)
+	if acked, err := s.Ingest(testCtx(t), nil, n, []Batch{b4}); err != nil || acked != 2 {
+		t.Fatalf("after a gap: %d %v", acked, err)
+	}
+	if u := usageOf(t, s, r); u != (Usage{Up: 15, Down: 150}) {
+		t.Fatalf("a batch after a gap was counted: %+v", u)
+	}
+	if acked, err := s.Ingest(testCtx(t), nil, n, []Batch{b3, b4}); err != nil || acked != 4 {
+		t.Fatalf("in order again: %d %v", acked, err)
+	}
+	// A later delivery continues the chain stored by the earlier ones.
+	if acked, err := s.Ingest(testCtx(t), nil, n, []Batch{batch(5, 1, r, KindUsage, 2, 7, 20, 160)}); err != nil || acked != 5 {
+		t.Fatalf("continuing the chain: %d %v", acked, err)
+	}
+	if u := usageOf(t, s, r); u != (Usage{Up: 20, Down: 160}) {
+		t.Fatalf("final usage: %+v", u)
+	}
+	if acked, err := s.Acked(testCtx(t), n); err != nil || acked != 5 {
+		t.Fatalf("acked: %d %v", acked, err)
+	}
+}
+
+func TestAStoredSeqWithOtherContentIsAConflict(t *testing.T) {
+	s, pool := fixture(t)
+	r := rights(t, pool, "alice")[0]
+	n := node(t, pool, "eu-1")
+	if _, err := s.Ingest(testCtx(t), nil, n, []Batch{batch(1, 1, r, KindUsage, 10, 10, 10, 10)}); err != nil {
+		t.Fatal(err)
+	}
+	changed := batch(1, 1, r, KindUsage, 11, 10, 11, 10)
+	next := batch(2, 1, r, KindUsage, 1, 1, 11, 11)
+	if _, err := s.Ingest(testCtx(t), nil, n, []Batch{changed, next}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("changed content: %v", err)
+	}
+	// The whole delivery is rolled back: batch 2 was not applied.
+	if acked, _ := s.Acked(testCtx(t), n); acked != 1 {
+		t.Fatalf("acked after a conflict: %d", acked)
+	}
+	if u := usageOf(t, s, r); u != (Usage{Up: 10, Down: 10}) {
+		t.Fatalf("usage after a conflict: %+v", u)
+	}
+}
+
+func TestTheCumulativeChainIsChecked(t *testing.T) {
+	s, pool := fixture(t)
+	r := rights(t, pool, "alice")[0]
+	n := node(t, pool, "eu-1")
+	if _, err := s.Ingest(testCtx(t), nil, n, []Batch{batch(1, 1, r, KindUsage, 10, 10, 10, 10)}); err != nil {
+		t.Fatal(err)
+	}
+	for name, b := range map[string]Batch{
+		"cumulative up does not continue":   batch(2, 1, r, KindUsage, 5, 5, 16, 15),
+		"cumulative down does not continue": batch(2, 1, r, KindUsage, 5, 5, 15, 14),
+	} {
+		if _, err := s.Ingest(testCtx(t), nil, n, []Batch{b}); !errors.Is(err, ErrChain) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	// A new counter epoch starts from zero.
+	if _, err := s.Ingest(testCtx(t), nil, n, []Batch{batch(2, 2, r, KindUsage, 3, 4, 3, 4)}); err != nil {
+		t.Fatalf("new epoch from zero: %v", err)
+	}
+	// An older epoch after a newer one breaks the order of the journal.
+	if _, err := s.Ingest(testCtx(t), nil, n, []Batch{batch(3, 1, r, KindUsage, 1, 1, 11, 11)}); !errors.Is(err, ErrChain) {
+		t.Fatalf("epoch going back: %v", err)
+	}
+	if u := usageOf(t, s, r); u != (Usage{Up: 13, Down: 14}) {
+		t.Fatalf("usage: %+v", u)
+	}
+}
+
+func TestALostRecordMarksTheUsageUncertain(t *testing.T) {
+	s, pool := fixture(t)
+	ids := rights(t, pool, "alice", "bob")
+	alice, bob := ids[0], ids[1]
+	n := node(t, pool, "eu-1")
+	if _, err := s.Ingest(testCtx(t), nil, n, []Batch{
+		batch(1, 1, alice, KindUsage, 10, 10, 10, 10),
+		batch(2, 1, alice, KindLost, 0, 0, 10, 10), // the engine run ended; the tail is unknown
+		batch(3, 1, bob, KindFinal, 4, 4, 4, 4),    // bob was removed and read last
+		batch(4, 2, alice, KindUsage, 1, 1, 1, 1),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if u := usageOf(t, s, alice); u != (Usage{Up: 11, Down: 11, Uncertain: true}) {
+		t.Fatalf("alice: %+v", u)
+	}
+	if u := usageOf(t, s, bob); u != (Usage{Up: 4, Down: 4}) {
+		t.Fatalf("bob: %+v", u)
+	}
+	if _, err := s.Ingest(testCtx(t), nil, n, []Batch{batch(5, 2, alice, KindLost, 1, 0, 2, 1)}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a lost record with bytes: %v", err)
+	}
+}
+
+func TestOnlyRightsOfTheNodesAccessStateAreAccepted(t *testing.T) {
+	s, pool := fixture(t)
+	alice := rights(t, pool, "alice")[0]
+	n := node(t, pool, "eu-1")
+	later := rights(t, pool, "mallory")[0] // created after the node's instance and never changed: not in its set
+	if _, err := s.Ingest(testCtx(t), nil, n, []Batch{batch(1, 1, later, KindUsage, 1, 1, 1, 1)}); !errors.Is(err, ErrForeignRight) {
+		t.Fatalf("a right outside the node's access state: %v", err)
+	}
+	if _, err := s.Ingest(testCtx(t), nil, n, []Batch{batch(1, 1, alice, KindUsage, 1, 1, 1, 1)}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInvalidBatchesAreRefused(t *testing.T) {
+	s, pool := fixture(t)
+	r := rights(t, pool, "alice")[0]
+	n := node(t, pool, "eu-1")
+	good := batch(1, 1, r, KindUsage, 1, 1, 1, 1)
+	for name, change := range map[string]func(*Batch){
+		"seq 0":                  func(b *Batch) { b.Seq = 0 },
+		"epoch 0":                func(b *Batch) { b.CounterEpoch = 0 },
+		"no engine run":          func(b *Batch) { b.EngineRun = "" },
+		"long engine run":        func(b *Batch) { b.EngineRun = fmt.Sprintf("%065d", 0) },
+		"bad right":              func(b *Batch) { b.EntitlementID = "alice" },
+		"unknown kind":           func(b *Batch) { b.Kind = "reset" },
+		"negative bytes":         func(b *Batch) { b.Up, b.CumUp = -1, 0 },
+		"cumulative below delta": func(b *Batch) { b.CumDown = 0 },
+	} {
+		b := good
+		change(&b)
+		if _, err := s.Ingest(testCtx(t), nil, n, []Batch{b}); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	many := make([]Batch, MaxBatches+1)
+	for i := range many {
+		many[i] = batch(int64(i+1), 1, r, KindUsage, 1, 1, int64(i+1), int64(i+1))
+	}
+	if _, err := s.Ingest(testCtx(t), nil, n, many); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("too many batches: %v", err)
+	}
+	if acked, _ := s.Acked(testCtx(t), n); acked != 0 {
+		t.Fatalf("something was applied: %d", acked)
+	}
+}
+
+// Two nodes deliver usage of the same rights at once: every byte is counted
+// once and the deliveries finish (the ledger rows are locked in one order).
+func TestParallelDeliveriesOfTwoNodesCountEveryByteOnce(t *testing.T) {
+	s, pool := fixture(t)
+	ids := rights(t, pool, "a", "b", "c", "d")
+	nodes := []string{node(t, pool, "eu-1"), node(t, pool, "eu-2")}
+	const rounds = 20
+	var wg sync.WaitGroup
+	errs := make(chan error, len(nodes))
+	for k, n := range nodes {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			cum := map[string]int64{}
+			seq := int64(0)
+			for round := range rounds {
+				var batches []Batch
+				for i := range ids {
+					// The two nodes touch the rights in opposite orders.
+					right := ids[i]
+					if k == 1 {
+						right = ids[len(ids)-1-i]
+					}
+					seq++
+					cum[right] += int64(round + 1)
+					batches = append(batches, batch(seq, 1, right, KindUsage, int64(round+1), 0, cum[right], 0))
+				}
+				if _, err := s.Ingest(context.Background(), nil, n, batches); err != nil {
+					errs <- err
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+	want := int64(2 * rounds * (rounds + 1) / 2)
+	for _, right := range ids {
+		if u := usageOf(t, s, right); u.Up != want {
+			t.Fatalf("right %s: %d bytes, want %d", right, u.Up, want)
+		}
+	}
+}
+
+// The same delivery of one node many times at once (resent while the first
+// is still in flight): one applies it, the others see it stored.
+func TestParallelDeliveriesOfOneNodeApplyOnce(t *testing.T) {
+	s, pool := fixture(t)
+	r := rights(t, pool, "alice")[0]
+	n := node(t, pool, "eu-1")
+	batches := []Batch{batch(1, 1, r, KindUsage, 10, 10, 10, 10), batch(2, 1, r, KindUsage, 1, 1, 11, 11)}
+	// The node's progress row exists already, as after its first delivery:
+	// creating it would serialize the deliveries by itself.
+	if _, err := s.Ingest(testCtx(t), nil, n, nil); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	errs := make(chan error, 16)
+	for range 16 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if acked, err := s.Ingest(context.Background(), nil, n, batches); err != nil || acked != 2 {
+				errs <- fmt.Errorf("acked %d: %w", acked, err)
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+	if u := usageOf(t, s, r); u != (Usage{Up: 11, Down: 11}) {
+		t.Fatalf("usage: %+v", u)
+	}
+}

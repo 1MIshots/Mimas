@@ -1,0 +1,266 @@
+// Package usage is the panel's usage ledger (ADR-0012, MIM-QUOTA-001,
+// A1 step 7), the PostgreSQL form of the A0-06 panel model: a node's usage
+// batches are unique by (node, seq), applied strictly in order exactly once,
+// and checked against the cumulative counter chain of each (node, counter
+// epoch, right). A lost record marks a right's usage as uncertain: its tail
+// is unknown and never counted as free. The node drops a batch only after
+// the acknowledgement, which is sent after the transaction commits.
+package usage
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// Batch kinds (A0-06 journal).
+const (
+	KindUsage = "usage"
+	KindFinal = "final" // the last reading after a confirmed removal from the engine
+	KindLost  = "lost"  // a counter epoch ended without a durable final reading
+)
+
+// MaxBatches bounds one delivery so that it fits the control endpoint's
+// 64 KiB request limit; the node sends the rest next time.
+const MaxBatches = 128
+
+var (
+	ErrInvalid = errors.New("invalid usage batch")
+	// ErrConflict: a stored sequence number came again with other content.
+	ErrConflict = errors.New("usage batch already stored with different content")
+	// ErrChain: the cumulative counters do not continue the stored chain.
+	ErrChain = errors.New("cumulative counter chain mismatch")
+	// ErrForeignRight: the node reports a right that was never in its
+	// Access State.
+	ErrForeignRight = errors.New("usage for a right that was never in this node's access state")
+	uuidPattern     = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+)
+
+// Batch is one durable usage record of a node's journal.
+type Batch struct {
+	Seq           int64  `json:"seq"`
+	CounterEpoch  int64  `json:"counter_epoch"`
+	EngineRun     string `json:"engine_run"`
+	EntitlementID string `json:"entitlement_id"`
+	Kind          string `json:"kind"`
+	Up            int64  `json:"up"`
+	Down          int64  `json:"down"`
+	CumUp         int64  `json:"cum_up"`
+	CumDown       int64  `json:"cum_down"`
+}
+
+func (b Batch) validate() error {
+	switch {
+	case b.Seq < 1 || b.CounterEpoch < 1:
+		return fmt.Errorf("%w: seq and counter_epoch must be positive", ErrInvalid)
+	case b.EngineRun == "" || len(b.EngineRun) > 64:
+		return fmt.Errorf("%w: engine_run must be 1-64 bytes", ErrInvalid)
+	case !uuidPattern.MatchString(b.EntitlementID):
+		return fmt.Errorf("%w: entitlement_id must be a lowercase UUID", ErrInvalid)
+	case b.Kind != KindUsage && b.Kind != KindFinal && b.Kind != KindLost:
+		return fmt.Errorf("%w: kind must be usage, final or lost", ErrInvalid)
+	case b.Up < 0 || b.Down < 0 || b.CumUp < b.Up || b.CumDown < b.Down:
+		return fmt.Errorf("%w: bytes must not be negative and cumulative counters cover the delta", ErrInvalid)
+	case b.Kind == KindLost && (b.Up != 0 || b.Down != 0):
+		return fmt.Errorf("%w: a lost record carries no bytes", ErrInvalid)
+	}
+	return nil
+}
+
+// Guard is a check run first inside the transaction on a node's behalf
+// (nodes.Store.Guard); nil checks nothing.
+type Guard = func(ctx context.Context, tx pgx.Tx) error
+
+type Store struct{ pool *pgxpool.Pool }
+
+func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
+
+type chainKey struct {
+	epoch int64
+	right string
+}
+
+type counters struct{ up, down int64 }
+
+// Ingest applies a node's batches in sequence order, each exactly once, and
+// returns the highest contiguous sequence stored for the node: the node
+// drops every batch up to it. A batch already stored must come again with
+// the same content; a batch after a gap is not stored (the node resends in
+// order). Any error rolls the whole delivery back.
+func (s *Store) Ingest(ctx context.Context, guard Guard, nodeID string, batches []Batch) (int64, error) {
+	if len(batches) > MaxBatches {
+		return 0, fmt.Errorf("%w: at most %d batches per delivery", ErrInvalid, MaxBatches)
+	}
+	for _, b := range batches {
+		if err := b.validate(); err != nil {
+			return 0, err
+		}
+	}
+	ordered := slices.Clone(batches)
+	slices.SortStableFunc(ordered, func(a, b Batch) int { return int(min(max(a.Seq-b.Seq, -1), 1)) })
+	var acked int64
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if guard != nil {
+			if err := guard(ctx, tx); err != nil {
+				return err
+			}
+		}
+		// One delivery of a node at a time: its progress row is the lock.
+		if _, err := tx.Exec(ctx, `INSERT INTO mimas.usage_progress (node_id) VALUES ($1) ON CONFLICT (node_id) DO NOTHING`, nodeID); err != nil {
+			return err
+		}
+		var epoch int64
+		if err := tx.QueryRow(ctx, `SELECT acked_seq, counter_epoch FROM mimas.usage_progress WHERE node_id = $1 FOR UPDATE`,
+			nodeID).Scan(&acked, &epoch); err != nil {
+			return err
+		}
+		chains := map[chainKey]counters{}
+		totals := map[string]counters{}
+		uncertain := map[string]bool{}
+		allowed := map[string]bool{}
+		for _, b := range ordered {
+			if b.Seq <= acked {
+				if err := sameAsStored(ctx, tx, nodeID, b); err != nil {
+					return err
+				}
+				continue
+			}
+			if b.Seq != acked+1 {
+				break // a gap: nothing after it is stored until the node resends in order
+			}
+			if b.CounterEpoch < epoch {
+				return fmt.Errorf("%w: counter epoch %d after epoch %d", ErrChain, b.CounterEpoch, epoch)
+			}
+			if !allowed[b.EntitlementID] {
+				var known bool
+				if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM mimas.access_entries a
+					JOIN mimas.engine_instances i ON i.id = a.engine_instance_id
+					WHERE i.node_id = $1 AND a.entitlement_id = $2)`, nodeID, b.EntitlementID).Scan(&known); err != nil {
+					return err
+				}
+				if !known {
+					return fmt.Errorf("%w: %s", ErrForeignRight, b.EntitlementID)
+				}
+				allowed[b.EntitlementID] = true
+			}
+			key := chainKey{b.CounterEpoch, b.EntitlementID}
+			last, seen := chains[key]
+			if !seen {
+				err := tx.QueryRow(ctx, `SELECT cum_up, cum_down FROM mimas.usage_chains
+					WHERE node_id = $1 AND counter_epoch = $2 AND entitlement_id = $3`, nodeID, b.CounterEpoch, b.EntitlementID).
+					Scan(&last.up, &last.down)
+				if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+					return err
+				}
+			}
+			if b.Up > math.MaxInt64-last.up || b.Down > math.MaxInt64-last.down ||
+				b.CumUp != last.up+b.Up || b.CumDown != last.down+b.Down {
+				return fmt.Errorf("%w: seq %d of %s in epoch %d", ErrChain, b.Seq, b.EntitlementID, b.CounterEpoch)
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO mimas.usage_batches (node_id, seq, counter_epoch, engine_run, entitlement_id,
+				kind, up, down, cum_up, cum_down) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+				nodeID, b.Seq, b.CounterEpoch, b.EngineRun, b.EntitlementID, b.Kind, b.Up, b.Down, b.CumUp, b.CumDown); err != nil {
+				return err
+			}
+			chains[key] = counters{b.CumUp, b.CumDown}
+			t := totals[b.EntitlementID]
+			totals[b.EntitlementID] = counters{t.up + b.Up, t.down + b.Down}
+			if b.Kind == KindLost {
+				uncertain[b.EntitlementID] = true
+			}
+			acked, epoch = b.Seq, b.CounterEpoch
+		}
+		for key, c := range chains {
+			if _, err := tx.Exec(ctx, `INSERT INTO mimas.usage_chains (node_id, counter_epoch, entitlement_id, cum_up, cum_down)
+				VALUES ($1, $2, $3, $4, $5) ON CONFLICT (node_id, counter_epoch, entitlement_id)
+				DO UPDATE SET cum_up = EXCLUDED.cum_up, cum_down = EXCLUDED.cum_down`, nodeID, key.epoch, key.right, c.up, c.down); err != nil {
+				return err
+			}
+		}
+		// The ledger rows of rights in one order, so deliveries of two
+		// nodes that touch the same rights wait for each other without a
+		// cycle.
+		rights := make([]string, 0, len(totals))
+		for right := range totals {
+			rights = append(rights, right)
+		}
+		slices.SortFunc(rights, strings.Compare)
+		for _, right := range rights {
+			t := totals[right]
+			var up, down int64
+			err := tx.QueryRow(ctx, `INSERT INTO mimas.quota_ledger (entitlement_id) VALUES ($1)
+				ON CONFLICT (entitlement_id) DO UPDATE SET updated_at = now() RETURNING up, down`, right).Scan(&up, &down)
+			if err != nil {
+				return err
+			}
+			if t.up > math.MaxInt64-up || t.down > math.MaxInt64-down {
+				return fmt.Errorf("%w: the usage of %s would overflow", ErrInvalid, right)
+			}
+			if _, err := tx.Exec(ctx, `UPDATE mimas.quota_ledger SET up = up + $2, down = down + $3,
+				uncertain = uncertain OR $4, updated_at = now() WHERE entitlement_id = $1`, right, t.up, t.down, uncertain[right]); err != nil {
+				return err
+			}
+		}
+		_, err := tx.Exec(ctx, `UPDATE mimas.usage_progress SET acked_seq = $2, counter_epoch = $3, updated_at = now() WHERE node_id = $1`,
+			nodeID, acked, epoch)
+		return err
+	})
+	if err != nil {
+		return 0, err
+	}
+	return acked, nil
+}
+
+// sameAsStored checks that a batch already stored came again unchanged.
+func sameAsStored(ctx context.Context, tx pgx.Tx, nodeID string, b Batch) error {
+	var stored Batch
+	err := tx.QueryRow(ctx, `SELECT seq, counter_epoch, engine_run, entitlement_id, kind, up, down, cum_up, cum_down
+		FROM mimas.usage_batches WHERE node_id = $1 AND seq = $2`, nodeID, b.Seq).
+		Scan(&stored.Seq, &stored.CounterEpoch, &stored.EngineRun, &stored.EntitlementID, &stored.Kind,
+			&stored.Up, &stored.Down, &stored.CumUp, &stored.CumDown)
+	if err != nil {
+		return err
+	}
+	if stored != b {
+		return fmt.Errorf("%w: seq %d", ErrConflict, b.Seq)
+	}
+	return nil
+}
+
+// Usage is the confirmed usage of a right; Uncertain marks an unknown tail.
+type Usage struct {
+	Up        int64 `json:"up"`
+	Down      int64 `json:"down"`
+	Uncertain bool  `json:"uncertain"`
+}
+
+// Of returns the usage of a right (zero if nothing was reported).
+func (s *Store) Of(ctx context.Context, entitlementID string) (Usage, error) {
+	var u Usage
+	if !uuidPattern.MatchString(entitlementID) {
+		return u, fmt.Errorf("%w: entitlement_id", ErrInvalid)
+	}
+	err := s.pool.QueryRow(ctx, `SELECT up, down, uncertain FROM mimas.quota_ledger WHERE entitlement_id = $1`, entitlementID).
+		Scan(&u.Up, &u.Down, &u.Uncertain)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Usage{}, nil
+	}
+	return u, err
+}
+
+// Acked returns the highest contiguous batch stored for a node.
+func (s *Store) Acked(ctx context.Context, nodeID string) (int64, error) {
+	var acked int64
+	err := s.pool.QueryRow(ctx, `SELECT acked_seq FROM mimas.usage_progress WHERE node_id = $1`, nodeID).Scan(&acked)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	}
+	return acked, err
+}

@@ -22,12 +22,13 @@ PKI, NODES, CONTROL = "panel/internal/pki", "panel/internal/nodes", "panel/inter
 CMD = "panel/internal/commands"
 ACCESS, STATE = "panel/internal/access", "panel/internal/accessstate"
 AGENT = "panel/internal/testagent"
+USAGE = "panel/internal/usage"
 MIGRATION4 = "../../migrations/00004_nodes.sql"  # relative to a package under panel/internal
 MIGRATION3 = "../../migrations/00003_entitlement_api.sql"  # relative to a package under panel/internal
 MIGRATION = "../../migrations/00001_identity.sql"  # relative to the schema package
 MAIN = "../cmd/mimas-panel/main.go"  # relative to the e2e package
 # These packages need PostgreSQL; without MIMAS_TEST_DATABASE_URL their cases are skipped, not caught.
-NEEDS_DATABASE = {SCHEMA, E2E, AUTH, API, ENT, NODES, CONTROL, CMD, STATE}
+NEEDS_DATABASE = {SCHEMA, E2E, AUTH, API, ENT, NODES, CONTROL, CMD, STATE, USAGE}
 CASES = [
     ("TTL is required without a default", CFG, "config.go", 'if s.AuthorizationLeaseTTL == "" {', "if false {",
      "TestAuthorizationLeaseTTLIsRequiredAndBounded"),
@@ -457,6 +458,48 @@ CASES = [
      "TestATemporaryRefusalIsVisibleAndAConflictIsNot"),
     ("the stream announces a new version", CONTROL, "stream.go", "if notified[name] == seq {", "if true {",
      "TestTheStreamAnnouncesANewVersion"),
+    # Step 7: usage ledger (ADR-0012, A0-06 semantics).
+    ("a delivery is bounded", USAGE, "store.go", "if len(batches) > MaxBatches {", "if false {",
+     "TestInvalidBatchesAreRefused"),
+    ("a lost record carries no bytes", USAGE, "store.go", "case b.Kind == KindLost && (b.Up != 0 || b.Down != 0):", "case false:",
+     "TestALostRecordMarksTheUsageUncertain"),
+    ("a stored seq must come again unchanged", USAGE, "store.go", "\tif stored != b {", "\tif false {",
+     "TestAStoredSeqWithOtherContentIsAConflict"),
+    ("stored batches are compared", USAGE, "store.go", "\t\t\tif b.Seq <= acked {", "\t\t\tif b.Seq <= acked && false {",
+     "TestAStoredSeqWithOtherContentIsAConflict"),
+    ("a gap stops the delivery", USAGE, "store.go", "\t\t\tif b.Seq != acked+1 {", "\t\t\tif false {",
+     "TestBatchesAreAppliedInOrderExactlyOnce"),
+    ("the counter epoch never goes back", USAGE, "store.go", "if b.CounterEpoch < epoch {", "if false {",
+     "TestTheCumulativeChainIsChecked"),
+    ("only rights of the node's access state", USAGE, "store.go", "\t\t\t\tif !known {", "\t\t\t\tif false {",
+     "TestOnlyRightsOfTheNodesAccessStateAreAccepted"),
+    ("the cumulative up chain", USAGE, "store.go", "b.CumUp != last.up+b.Up ||", "false ||", "TestTheCumulativeChainIsChecked"),
+    ("the cumulative down chain", USAGE, "store.go", "b.CumDown != last.down+b.Down {", "false {", "TestTheCumulativeChainIsChecked"),
+    ("the chain is stored", USAGE, "store.go", "DO UPDATE SET cum_up = EXCLUDED.cum_up, cum_down = EXCLUDED.cum_down`",
+     "DO NOTHING`", "TestBatchesAreAppliedInOrderExactlyOnce"),
+    ("a lost record marks the usage uncertain", USAGE, "store.go", "\t\t\tif b.Kind == KindLost {\n\t\t\t\tuncertain", "\t\t\tif false {\n\t\t\t\tuncertain",
+     "TestALostRecordMarksTheUsageUncertain"),
+    ("one delivery of a node at a time", USAGE, "store.go", "WHERE node_id = $1 FOR UPDATE`,", "WHERE node_id = $1`,",
+     "TestParallelDeliveriesOfOneNodeApplyOnce"),
+    ("ledger rows in one order", USAGE, "store.go", "slices.SortFunc(rights, strings.Compare)", "_ = strings.Compare",
+     "TestParallelDeliveriesOfTwoNodesCountEveryByteOnce"),
+    ("usage delivery runs the guard", CONTROL, "../usage/store.go", "\t\tif guard != nil {\n\t\t\tif err := guard(ctx, tx); err != nil {",
+     "\t\tif guard != nil && false {\n\t\t\tif err := guard(ctx, tx); err != nil {", "TestARequestRacingARevocationChangesNothing"),
+    ("usage delivery guarded", CONTROL, "usage.go", "h.usage.Ingest(r.Context(), h.guard(r), nodeID, in.Batches)",
+     "h.usage.Ingest(r.Context(), nil, nodeID, in.Batches)", "TestARequestRacingARevocationChangesNothing"),
+    ("the journal drops only acknowledged batches", CONTROL, "../testagent/journal.go", "return b.Seq <= out.AckedSeq })",
+     "return true })", "TestUsageSimulationCountsEveryByteOnce"),
+    ("a lost acknowledgement keeps the batches", CONTROL, "../testagent/journal.go", "\tif lose {\n\t\treturn 0, ErrAckLost\n\t}", "\t_ = lose",
+     "TestUsageReachesTheLedgerOnceDespiteALostAck"),
+    ("a restart gives lost records", AGENT, "journal.go", "j.issue(right, usage.KindLost, 0, 0, j.lastSeen[right])", "_ = right",
+     "TestARestartGivesEveryServedRightALostRecordAndANewEpoch"),
+    ("a restart starts a new epoch", AGENT, "journal.go", "\tj.epoch++\n", "", "TestARestartGivesEveryServedRightALostRecordAndANewEpoch"),
+    ("a regressed counter is an error", AGENT, "journal.go", "\t\tif cur[0] < prev[0] || cur[1] < prev[1] {\n\t\t\treturn fmt.Errorf(\"%w: %s\", ErrCounterRegressed, right)\n\t\t}\n\t\tnext[right]",
+     "\t\tif false {\n\t\t\treturn fmt.Errorf(\"%w: %s\", ErrCounterRegressed, right)\n\t\t}\n\t\tnext[right]", "TestACounterThatGoesDownOrVanishesIsAnError"),
+    ("a vanished counter is an error", AGENT, "journal.go", "\t\tif _, ok := counters[right]; !ok {", "\t\tif _, ok := counters[right]; ok && !ok {",
+     "TestACounterThatGoesDownOrVanishesIsAnError"),
+    ("a full queue refuses before reading", AGENT, "journal.go", "\tif len(j.pending) >= j.maxQueue {\n\t\treturn ErrBacklog\n\t}\n\trun, counters",
+     "\tif false {\n\t\treturn ErrBacklog\n\t}\n\trun, counters", "TestAFullQueueRefusesBeforeReading"),
 ]
 
 

@@ -21,6 +21,7 @@ ENT = "panel/internal/entitlements"
 PKI, NODES, CONTROL = "panel/internal/pki", "panel/internal/nodes", "panel/internal/control"
 CMD = "panel/internal/commands"
 ACCESS, STATE = "panel/internal/access", "panel/internal/accessstate"
+AGENT = "panel/internal/testagent"
 MIGRATION4 = "../../migrations/00004_nodes.sql"  # relative to a package under panel/internal
 MIGRATION3 = "../../migrations/00003_entitlement_api.sql"  # relative to a package under panel/internal
 MIGRATION = "../../migrations/00001_identity.sql"  # relative to the schema package
@@ -447,6 +448,13 @@ CASES = [
      "h.access.Applied(r.Context(), nil, nodeID,", "TestARequestRacingARevocationChangesNothing"),
     ("access state runs the guard", CONTROL, "../accessstate/store.go", "\treturn guard(ctx, tx)\n}",
      "\t_ = guard\n\treturn nil\n}", "TestARequestRacingARevocationChangesNothing"),
+    # Codex review of PR #27: the test agent confirms again what the panel
+    # has not recorded and does not hide a temporary refusal.
+    ("current confirms an unrecorded version", AGENT, "agent.go", "unrecorded := a.seq > a.recorded", "unrecorded := false && a.seq > a.recorded",
+     "TestReviewCurrentStateRetriesAnUnrecordedConfirmation"),
+    ("a temporary refusal is an error", AGENT, "agent.go",
+     'return fmt.Errorf("confirmation of version %d not recorded: %d %s", seq, status, out.Status)', "return nil",
+     "TestATemporaryRefusalIsVisibleAndAConflictIsNot"),
     ("the stream announces a new version", CONTROL, "stream.go", "if notified[name] == seq {", "if true {",
      "TestTheStreamAnnouncesANewVersion"),
 ]

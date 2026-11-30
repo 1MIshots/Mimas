@@ -48,6 +48,10 @@ type Agent struct {
 	modes    []string // what each pull answered, for tests
 	applied  []int64  // versions confirmed to the panel
 	refusals []string // errors the panel answered to confirmations
+	// recorded is the version the panel last recorded as applied; current
+	// means the sets match, not that the confirmation arrived (Codex review
+	// of PR #27), so a version above it is confirmed again.
+	recorded int64
 }
 
 // Enroll registers a node with its one-time token over TLS that trusts only
@@ -147,7 +151,10 @@ var ErrReconcile = errors.New("the panel requires reconciliation")
 // Sync pulls until the panel answers current: applies a snapshot or the
 // deltas, checks the hash after every version and confirms what it applied.
 // A delta that does not apply or whose hash differs leaves the agent at that
-// version with its own hash, so the next pull answers with a snapshot.
+// version with its own hash, so the next pull answers with a snapshot. On
+// current a version the panel has not recorded yet is confirmed again; a
+// confirmation the panel did not take for a temporary reason is an error,
+// and the next Sync retries it.
 func (a *Agent) Sync(ctx context.Context) error {
 	for range 50 {
 		a.mu.Lock()
@@ -168,6 +175,12 @@ func (a *Agent) Sync(ctx context.Context) error {
 		a.mu.Unlock()
 		switch r.Mode {
 		case "current":
+			a.mu.Lock()
+			unrecorded := a.seq > a.recorded
+			a.mu.Unlock()
+			if unrecorded {
+				return a.confirm(ctx)
+			}
 			return nil
 		case "snapshot":
 			if err := a.applySnapshot(r); err != nil {
@@ -252,12 +265,19 @@ func (a *Agent) confirm(ctx context.Context) error {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if status == 200 && out.Status == "recorded" {
+	switch {
+	case status == 200 && out.Status == "recorded":
 		a.applied = append(a.applied, seq)
-	} else {
+		a.recorded = max(a.recorded, seq)
+		return nil
+	case status == http.StatusConflict:
+		// hash_mismatch or stale: the panel answers the next pull with a
+		// snapshot; nothing to retry.
 		a.refusals = append(a.refusals, fmt.Sprintf("%d %s", status, out.Status))
+		return nil
+	default:
+		return fmt.Errorf("confirmation of version %d not recorded: %d %s", seq, status, out.Status)
 	}
-	return nil
 }
 
 // State returns the agent's version, hash and a copy of its set.

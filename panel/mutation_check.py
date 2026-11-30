@@ -370,7 +370,7 @@ CASES = [
      "WHERE node_id = $1 AND $2 <> '' AND revoked_at IS NULL AND not_after > clock_timestamp()", "TestGuardAdmitsOnlyTheCurrentCertificate"),
     ("guard refuses a revoked certificate", NODES, "store.go", "serial = $2 AND revoked_at IS NULL AND not_after > clock_timestamp()",
      "serial = $2 AND not_after > clock_timestamp()", "TestGuardAdmitsOnlyTheCurrentCertificate"),
-    ("heartbeat runs the guard", NODES, "store.go", "\t\tif guard != nil {\n\t\t\tif err := guard(ctx, tx); err != nil {",
+    ("heartbeat runs the guard", CONTROL, "../nodes/store.go", "\t\tif guard != nil {\n\t\t\tif err := guard(ctx, tx); err != nil {",
      "\t\tif guard != nil && false {\n\t\t\tif err := guard(ctx, tx); err != nil {", "TestARequestRacingARevocationChangesNothing"),
     ("queue changes run the guard", CONTROL, "../commands/store.go", "\treturn guard(ctx, tx)\n}",
      "\t_ = guard\n\treturn nil\n}", "TestARequestRacingARevocationChangesNothing"),

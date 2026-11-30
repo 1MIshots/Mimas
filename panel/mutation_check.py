@@ -482,7 +482,7 @@ CASES = [
     ("one delivery of a node at a time", USAGE, "store.go", "WHERE node_id = $1 FOR UPDATE`,", "WHERE node_id = $1`,",
      "TestParallelDeliveriesOfOneNodeApplyOnce"),
     ("ledger rows in one order", USAGE, "store.go", "slices.SortFunc(rights, strings.Compare)", "_ = strings.Compare",
-     "TestParallelDeliveriesOfTwoNodesCountEveryByteOnce"),
+     "TestLedgerRowsAreLockedInOneOrder"),
     # Codex review of PR #28.
     ("the delivery sum never wraps", USAGE, "store.go", "if b.Up > math.MaxInt64-t.up || b.Down > math.MaxInt64-t.down {",
      "if false {", "TestReviewDeliveryTotalCannotWrapAcrossEpochs"),

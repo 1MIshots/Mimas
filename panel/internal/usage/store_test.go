@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -356,5 +357,84 @@ func TestParallelDeliveriesOfOneNodeApplyOnce(t *testing.T) {
 	}
 	if u := usageOf(t, s, r); u != (Usage{Up: 11, Down: 11}) {
 		t.Fatalf("usage: %+v", u)
+	}
+}
+
+// The ledger rows of a delivery are locked in increasing right order: held
+// on the smallest one, the delivery holds none of the others. (Two
+// deliveries locking in different orders could wait for each other in a
+// cycle; the two-node test above shows that only when the timing happens.)
+func TestLedgerRowsAreLockedInOneOrder(t *testing.T) {
+	s, pool := fixture(t)
+	names := make([]string, 12)
+	for i := range names {
+		names[i] = fmt.Sprint("r", i)
+	}
+	ids := rights(t, pool, names...)
+	n := node(t, pool, "eu-1")
+	smallest := slices.Min(ids)
+	for _, id := range ids {
+		if _, err := pool.Exec(testCtx(t), `INSERT INTO mimas.quota_ledger (entitlement_id) VALUES ($1)`, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seq := int64(0)
+	for round := range 3 {
+		hold, err := pool.Begin(testCtx(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := hold.Exec(testCtx(t), `SELECT 1 FROM mimas.quota_ledger WHERE entitlement_id = $1 FOR UPDATE`, smallest); err != nil {
+			t.Fatal(err)
+		}
+		var batches []Batch
+		for _, id := range ids {
+			seq++
+			batches = append(batches, batch(seq, 1, id, KindUsage, 1, 1, int64(round+1), int64(round+1)))
+		}
+		done := make(chan error, 1)
+		go func() { _, err := s.Ingest(context.Background(), nil, n, batches); done <- err }()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			var waiting bool
+			if err := pool.QueryRow(testCtx(t), `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
+				AND wait_event_type = 'Lock' AND query LIKE '%quota_ledger%')`).Scan(&waiting); err != nil {
+				t.Fatal(err)
+			}
+			if waiting {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the delivery did not wait for the held ledger row")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		for _, id := range ids {
+			if id == smallest {
+				continue
+			}
+			probe, err := pool.Begin(testCtx(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = probe.Exec(testCtx(t), `SELECT 1 FROM mimas.quota_ledger WHERE entitlement_id = $1 FOR UPDATE NOWAIT`, id)
+			_ = probe.Rollback(testCtx(t))
+			if err != nil {
+				_ = hold.Rollback(testCtx(t))
+				<-done
+				t.Fatalf("round %d: waiting for the smallest right, the delivery already holds another ledger row: %v", round, err)
+			}
+		}
+		if err := hold.Commit(testCtx(t)); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range ids {
+		if u := usageOf(t, s, id); u.Up != 3 {
+			t.Fatalf("right %s: %+v", id, u)
+		}
 	}
 }

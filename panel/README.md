@@ -172,6 +172,11 @@ PUT /api/v1/entitlements/sub-42
   `state` — `applied`, `failed` или `needs_check`.
 - Состояние видно в `GET /api/v1/nodes/{id}/commands`; `blocked_reason`
   объясняет, почему доставка остановилась.
+- Основной транспорт — поток `POST /v1/stream` (только HTTP/2, NDJSON в обе
+  стороны): панель присылает `command`, `ack_result`, `heartbeat_receipt`,
+  `blocked`, `close`; нода — `ack` и `heartbeat` с `nonce`. Опрос остаётся
+  резервным путём с тем же контрактом. Молчание 30 с или отзыв удостоверения
+  закрывают поток.
 
 Проверить настройки без запуска:
 

@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -14,6 +15,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -168,7 +170,65 @@ func TestNodeEnrollmentWithTheRealBinary(t *testing.T) {
 	if states[0].(map[string]any)["state"] != "applied" || states[1].(map[string]any)["state"] != "delivered" {
 		t.Fatalf("command states after restart: %v", states)
 	}
+	// Step 5c: the same queue over the HTTP/2 stream of the real binary. The
+	// stream sends the unacknowledged second command and a new third one,
+	// takes their acknowledgements, and closes when the node is revoked.
+	c.must(201, "POST", "/api/v1/nodes/"+nodeID+"/commands", session, map[string]any{"kind": "ping", "payload": map[string]int{"n": 3}, "deadline_in": "10m"})
+	reader, writer := io.Pipe()
+	req, _ := http.NewRequest("POST", "https://"+controlListen+"/v1/stream", reader)
+	resp, err := nodeHTTP(&identity).Do(req)
+	if err != nil || resp.StatusCode != 200 || resp.ProtoMajor != 2 {
+		t.Fatalf("stream: %v %v", resp, err)
+	}
+	lines := bufio.NewScanner(resp.Body)
+	nextLine := func() map[string]any {
+		if !lines.Scan() {
+			t.Fatalf("stream ended: %v", lines.Err())
+		}
+		var m map[string]any
+		if err := json.Unmarshal(lines.Bytes(), &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	// Both commands come at once (window 8); then both acknowledgements.
+	var streamed []map[string]any
+	for len(streamed) < 2 {
+		if m := nextLine(); m["type"] == "command" {
+			streamed = append(streamed, m)
+		}
+	}
+	for i, m := range streamed {
+		if m["seq"].(float64) != float64(i+2) {
+			t.Fatalf("stream command %d: %v", i, m)
+		}
+		ack, _ := json.Marshal(map[string]any{"type": "ack", "command_id": m["command_id"], "seq": i + 2, "state": "applied"})
+		if _, err := writer.Write(append(ack, 10)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for recorded := 0; recorded < 2; {
+		m := nextLine()
+		if m["type"] != "ack_result" {
+			continue
+		}
+		if m["status"] != "recorded" {
+			t.Fatalf("ack result on the stream: %v", m)
+		}
+		recorded++
+	}
+	states = c.must(200, "GET", "/api/v1/nodes/"+nodeID+"/commands", session, nil)["commands"].([]any)
+	for _, st := range states {
+		if st.(map[string]any)["state"] != "applied" {
+			t.Fatalf("command states after the stream: %v", states)
+		}
+	}
 	c.must(204, "DELETE", "/api/v1/nodes/"+nodeID+"/certificate", session, nil)
+	if m := nextLine(); m["type"] != "close" || m["reason"] != "unauthorized" {
+		t.Fatalf("open stream after revocation: %v", m)
+	}
+	_ = writer.Close()
+	resp.Body.Close()
 	if status, _ := post(nodeHTTP(&identity), "/v1/heartbeat", map[string]any{"protocol_version": 1, "agent_version": "0.1.0"}); status != 401 {
 		t.Fatalf("revoked node: %d", status)
 	}
@@ -194,5 +254,5 @@ func TestNodeEnrollmentWithTheRealBinary(t *testing.T) {
 	if strings.Contains(logs, strings.TrimSpace(string(keyPEM))) {
 		t.Fatal("the CA key appears in the output")
 	}
-	t.Logf("CA %s…; node enrolled once, hello and heartbeat over mutual TLS, command redelivered unchanged after restart, revocation held after restart", pin[:16])
+	t.Logf("CA %s…; node enrolled once, hello and heartbeat over mutual TLS, command redelivered unchanged after restart, stream delivery and acknowledgement, stream closed on revocation, revocation held after restart", pin[:16])
 }

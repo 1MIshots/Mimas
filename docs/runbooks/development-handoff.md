@@ -2,6 +2,7 @@
 
 ## Текущий срез
 
+- **A1 шаг 5c (ветка `feat/a1-stream`, поверх `feat/a1-commands`):** поток HTTP/2 (`panel/STREAM-REPORT.md`). `panel/internal/control/stream.go`, `PollExcept` в `panel/internal/commands`. Тестовое окружение `control` собирается как панель (`server.New` + `api.AccessLog`). Следующее — шаг 6.
 - **A1 шаг 5b (ветка `feat/a1-commands`, поверх `feat/a1-nodes`):** очередь команд (`panel/COMMANDS-REPORT.md`). Пакет `panel/internal/commands`, маршруты `/v1/commands/poll|ack` в `panel/internal/control`, `/api/v1/nodes/{id}/commands` в `panel/internal/api/nodes.go`, миграция `00005_commands.sql`. Следующее — 5c.
 - **A1 шаг 5a (ветка `feat/a1-nodes`, поверх `feat/a1-entitlements`):** ноды и управляющий endpoint (ADR-0019 proposed, `panel/NODES-REPORT.md`). Пакеты `panel/internal/pki`, `panel/internal/nodes`, `panel/internal/control`, маршруты `panel/internal/api/nodes.go`, миграция `00004_nodes.sql`, команда `init-ca`, блок `control` в настройках. Следующее — 5b.
 - **A1 шаг 4 (ветка `feat/a1-entitlements`, PR #23 в `main`; #21 и #22 слиты):** Entitlement API (ADR-0018 proposed, `panel/ENTITLEMENTS-REPORT.md`). Пакет `panel/internal/entitlements`, маршруты в `panel/internal/api/entitlements.go`, mock внешней панели — `panel/internal/api/mockpanel_test.go`, миграция `00003_entitlement_api.sql`. Следующее — шаг 5.

@@ -21,12 +21,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/1mishots/mimas/panel/internal/api"
 	"github.com/1mishots/mimas/panel/internal/commands"
 	"github.com/1mishots/mimas/panel/internal/db"
 	"github.com/1mishots/mimas/panel/internal/dbtest"
 	"github.com/1mishots/mimas/panel/internal/nodes"
 	"github.com/1mishots/mimas/panel/internal/pki"
 	"github.com/1mishots/mimas/panel/internal/schema"
+	"github.com/1mishots/mimas/panel/internal/server"
 )
 
 // ADR-0019 over real TLS 1.3: enrollment, mTLS identity from the certificate
@@ -66,6 +68,13 @@ func testCtx(t *testing.T) context.Context {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
+	return newEnvTiming(t, DefaultTiming)
+}
+
+// newEnvTiming serves the control handler with the production server
+// settings (server.New); adjust may change them for a test.
+func newEnvTiming(t *testing.T, timing Timing, adjust ...func(*http.Server)) *env {
+	t.Helper()
 	url := dbtest.FreshDatabase(t)
 	if _, err := schema.Migrate(testCtx(t), url); err != nil {
 		t.Fatal(err)
@@ -90,7 +99,12 @@ func newEnv(t *testing.T) *env {
 	}
 	logs := &logBuffer{}
 	cmds := commands.New(pool)
-	srv := &http.Server{Handler: Handler(store, cmds, slog.New(slog.NewJSONHandler(logs, nil))), ReadHeaderTimeout: 5 * time.Second}
+	logger := slog.New(slog.NewJSONHandler(logs, nil))
+	// The same wrapping as the panel: access log around the control handler.
+	srv := server.New(api.AccessLog(logger, NewHandler(store, cmds, logger, timing)))
+	for _, f := range adjust {
+		f(srv)
+	}
 	go func() { _ = srv.Serve(tls.NewListener(listener, cfg)) }()
 	t.Cleanup(func() { _ = srv.Close() })
 	return &env{t: t, addr: listener.Addr().String(), ca: ca, store: store, cmds: cmds, logs: logs}

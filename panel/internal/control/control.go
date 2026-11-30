@@ -55,15 +55,32 @@ type handler struct {
 	store  *nodes.Store
 	cmds   *commands.Store
 	logger *slog.Logger
+	timing Timing
 }
 
 // maxAcks bounds the acknowledgements in one request.
 const maxAcks = 4 * commands.Window
 
-// Handler returns the control endpoint routes.
+// Timing of the HTTP/2 stream (step 5c). The values are the A0-02
+// experiment parameters, not release budgets (ADR-0007).
+type Timing struct {
+	StreamTick    time.Duration // how often the stream re-checks the certificate and the queue
+	StreamSilence time.Duration // a node that sends nothing for this long is disconnected
+}
+
+// DefaultTiming is used by the panel.
+var DefaultTiming = Timing{StreamTick: time.Second, StreamSilence: 30 * time.Second}
+
+// Handler returns the control endpoint routes with DefaultTiming.
 func Handler(store *nodes.Store, cmds *commands.Store, logger *slog.Logger) http.Handler {
-	h := &handler{store: store, cmds: cmds, logger: logger}
+	return NewHandler(store, cmds, logger, DefaultTiming)
+}
+
+// NewHandler returns the control endpoint routes.
+func NewHandler(store *nodes.Store, cmds *commands.Store, logger *slog.Logger, timing Timing) http.Handler {
+	h := &handler{store: store, cmds: cmds, logger: logger, timing: timing}
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/stream", h.node(h.stream))
 	mux.HandleFunc("POST /v1/enroll", h.enroll)
 	mux.HandleFunc("POST /v1/hello", h.node(h.hello))
 	mux.HandleFunc("POST /v1/heartbeat", h.node(h.heartbeat))
@@ -255,8 +272,7 @@ func (h *handler) poll(w http.ResponseWriter, r *http.Request, nodeID string) {
 	}
 	out := make([]map[string]any, 0, len(delivered))
 	for _, c := range delivered {
-		out = append(out, map[string]any{"command_id": c.ID, "seq": c.Seq, "kind": c.Kind, "deadline": c.Deadline.UTC(),
-			"checksum": c.Checksum, "payload": c.Payload})
+		out = append(out, commandWire(c))
 	}
 	body := map[string]any{"commands": out, "blocked": nil}
 	if blocked != nil {
@@ -291,24 +307,39 @@ func (h *handler) ack(w http.ResponseWriter, r *http.Request, nodeID string) {
 	results := make([]map[string]any, 0, len(in.Acks))
 	for _, a := range in.Acks {
 		err := h.cmds.Ack(r.Context(), nodeID, commands.Ack{CommandID: a.CommandID, Seq: a.Seq, State: a.State, Reason: a.Reason})
-		status := "recorded"
-		switch {
-		case err == nil:
-		case errors.Is(err, commands.ErrInvalid):
-			status = "invalid"
-		case errors.Is(err, commands.ErrNotFound):
-			status = "not_found"
-		case errors.Is(err, commands.ErrForbidden):
-			status = "forbidden"
-		case errors.Is(err, commands.ErrNotDelivered):
-			status = "not_delivered"
-		case errors.Is(err, commands.ErrConflict):
-			status = "conflict"
-		default:
+		status, ok := ackStatus(err)
+		if !ok {
 			h.fail(w, "ack", err)
 			return
 		}
 		results = append(results, map[string]any{"command_id": a.CommandID, "status": status})
 	}
 	reply(w, http.StatusOK, map[string]any{"results": results})
+}
+
+// commandWire is a command as both transports send it: the same fields and
+// the same canonical payload bytes (ADR-0007: one contract).
+func commandWire(c commands.Command) map[string]any {
+	return map[string]any{"command_id": c.ID, "seq": c.Seq, "kind": c.Kind, "deadline": c.Deadline.UTC(),
+		"checksum": c.Checksum, "payload": c.Payload}
+}
+
+// ackStatus maps the result of recording one acknowledgement; ok is false
+// for an internal error.
+func ackStatus(err error) (string, bool) {
+	switch {
+	case err == nil:
+		return "recorded", true
+	case errors.Is(err, commands.ErrInvalid):
+		return "invalid", true
+	case errors.Is(err, commands.ErrNotFound):
+		return "not_found", true
+	case errors.Is(err, commands.ErrForbidden):
+		return "forbidden", true
+	case errors.Is(err, commands.ErrNotDelivered):
+		return "not_delivered", true
+	case errors.Is(err, commands.ErrConflict):
+		return "conflict", true
+	}
+	return "", false
 }

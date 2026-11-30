@@ -303,8 +303,8 @@ CASES = [
      "WHERE node_id = $1\n\t\t\tORDER BY seq", "TestOnlyAFinalAcknowledgementFinishesACommandAndOnlyOnce"),
     ("undeclared pending command blocks delivery", CMD, "store.go", "if !slices.Contains(kinds, c.Kind) {", "if false {",
      "TestAnUnsupportedPendingCommandBlocksTheQueueVisibly"),
-    ("nothing is sent past a blocked command", CMD, "store.go", "\t\t\t\tbreak\n\t\t\t}\n\t\t\tids = append(ids, c.ID)",
-     "\t\t\t\tcontinue\n\t\t\t}\n\t\t\tids = append(ids, c.ID)", "TestAnUnsupportedPendingCommandBlocksTheQueueVisibly"),
+    ("nothing is sent past a blocked command", CMD, "store.go", "\t\t\t\tbreak\n\t\t\t}\n\t\t\tif !slices.Contains(except, c.ID) {",
+     "\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif !slices.Contains(except, c.ID) {", "TestAnUnsupportedPendingCommandBlocksTheQueueVisibly"),
     ("acknowledgement states closed", CMD, "store.go",
      "if ack.State != StateApplied && ack.State != StateFailed && ack.State != StateNeedsCheck {", "if false {",
      "TestOnlyAFinalAcknowledgementFinishesACommandAndOnlyOnce"),
@@ -331,6 +331,32 @@ CASES = [
      "TestCanonicalPayloadRefusesInvalidUTF8"),
     ("poll locks the rows it delivers", CMD, "store.go", "ORDER BY seq LIMIT $2 FOR UPDATE`", "ORDER BY seq LIMIT $2`",
      "TestPollDoesNotFailWhenAnAckCommitsDuringDelivery"),
+    # Step 5c: HTTP/2 NDJSON stream over the same queue (ADR-0007).
+    ("stream needs HTTP/2", CONTROL, "stream.go", "if r.ProtoMajor != 2 {", "if false {", "TestStreamNeedsHTTP2"),
+    ("stream lifts the server read timeout", CONTROL, "stream.go", "_ = rc.SetReadDeadline(time.Time{})", "_ = rc",
+     "TestStreamOutlivesTheServerReadAndWriteTimeouts"),
+    ("each stream write has its own deadline", CONTROL, "stream.go", "_ = rc.SetWriteDeadline(time.Now().Add(writeTimeout))",
+     "_ = writeTimeout", "TestStreamOutlivesTheServerReadAndWriteTimeouts"),
+    ("stream re-checks the certificate", CONTROL, "stream.go", "if _, err := h.store.Authorize(ctx, cert); err != nil {",
+     "if err := error(nil); cert == nil && err != nil {", "TestRevocationClosesAnOpenStream"),
+    ("silent node disconnected", CONTROL, "stream.go", "if time.Since(lastHeard) > h.timing.StreamSilence {", "if time.Since(lastHeard) > h.timing.StreamSilence && false {",
+     "TestASilentNodeIsDisconnected"),
+    ("a message resets the silence timer", CONTROL, "stream.go", "\t\t\tlastHeard = time.Now()\n\t\t\tswitch m.Type {",
+     "\t\t\t_ = lastHeard\n\t\t\tswitch m.Type {", "TestStreamOutlivesTheServerReadAndWriteTimeouts"),
+    ("stream sends a command once", CONTROL, "stream.go", "sent = append(sent, c.ID)", "sent = append(sent[:0:0], sent...)",
+     "TestStreamDeliversCommandsAndAcceptsAcknowledgements"),
+    ("stream line size bounded", CONTROL, "stream.go", "bufio.NewReaderSize(r.Body, maxStreamLine)", "bufio.NewReaderSize(r.Body, 1<<20)",
+     "TestStreamRefusesBadAndOversizedLines"),
+    ("stream refuses unknown fields", CONTROL, "stream.go", "decoder.DisallowUnknownFields()", "_ = decoder",
+     "TestStreamRefusesBadAndOversizedLines"),
+    ("stream heartbeat needs a nonce", CONTROL, "stream.go", 'if m.Nonce == "" || len(m.Nonce) > maxNonce ||', "if len(m.Nonce) > maxNonce ||",
+     "TestStreamRefusesBadAndOversizedLines"),
+    ("stream keeps the payload bytes", CONTROL, "stream.go", "encoder.SetEscapeHTML(false)", "encoder.SetEscapeHTML(true)",
+     "TestStreamPayloadMatchesItsChecksum"),
+    ("access log keeps the writer reachable", API, "api.go", "func (s *statusRecorder) Unwrap() http.ResponseWriter",
+     "func (s *statusRecorder) unwrapHidden() http.ResponseWriter", "TestAccessLogKeepsFlushAndDeadlinesReachable"),
+    ("stream skips what it already sent", CMD, "store.go", "if !slices.Contains(except, c.ID) {", "if true || !slices.Contains(except, c.ID) {",
+     "TestPollExceptSkipsCommandsAlreadySentOnTheStream"),
 ]
 
 
@@ -346,7 +372,12 @@ def run(directory, package, pattern):
 def main():
     caught = skipped = 0
     has_database = bool(os.environ.get("MIMAS_TEST_DATABASE_URL"))
+    # MIMAS_MUTATION_FILTER=<text> runs only the cases whose name contains it
+    # (a quick check while writing new cases; CI always runs all of them).
+    only = os.environ.get("MIMAS_MUTATION_FILTER", "")
     for name, package, filename, original, replacement, pattern in CASES:
+        if only and only not in name:
+            continue
         if package in NEEDS_DATABASE and not has_database:
             skipped += 1
             print("SKIPPED (no database) " + name, flush=True)
@@ -370,7 +401,8 @@ def main():
                 raise SystemExit("SURVIVED or invalid: " + name + "\n" + output)
             caught += 1
             print("CAUGHT " + name, flush=True)
-    print(f"{caught}/{len(CASES)} panel mutations caught" + (f", {skipped} skipped without a database" if skipped else ""))
+    total = sum(1 for c in CASES if not only or only in c[0])
+    print(f"{caught}/{total} panel mutations caught" + (f", {skipped} skipped without a database" if skipped else ""))
     if os.environ.get("MIMAS_TEST_DATABASE_REQUIRED") == "1" and skipped:
         raise SystemExit("database mutations were skipped although a database is required")
 

@@ -338,6 +338,11 @@ func (s *statusRecorder) WriteHeader(code int) {
 	s.ResponseWriter.WriteHeader(code)
 }
 
+// Unwrap lets http.ResponseController reach Flush and deadlines of the real
+// writer: without it the HTTP/2 stream behind AccessLog closed at once
+// (found by the step 5c real-binary test).
+func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
+
 // AccessLog records method, path, status and duration only: never headers,
 // the query string or the body, which may carry credentials.
 func AccessLog(logger *slog.Logger, next http.Handler) http.Handler {

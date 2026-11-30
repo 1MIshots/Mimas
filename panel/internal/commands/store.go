@@ -184,6 +184,13 @@ func (s *Store) Enqueue(ctx context.Context, nodeID, kind string, payload json.R
 // command whose kind the node no longer declares; that command is marked as
 // blocked with a visible reason, and nothing after it is sent.
 func (s *Store) Poll(ctx context.Context, nodeID string) ([]Command, *Blocked, error) {
+	return s.PollExcept(ctx, nodeID, nil)
+}
+
+// PollExcept is Poll for a stream: commands already sent on the same
+// connection (except) are neither marked again nor returned, while the
+// window still counts every unfinished command.
+func (s *Store) PollExcept(ctx context.Context, nodeID string, except []string) ([]Command, *Blocked, error) {
 	var out []Command
 	var blocked *Blocked
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -217,7 +224,9 @@ func (s *Store) Poll(ctx context.Context, nodeID string) ([]Command, *Blocked, e
 				}
 				break
 			}
-			ids = append(ids, c.ID)
+			if !slices.Contains(except, c.ID) {
+				ids = append(ids, c.ID)
+			}
 		}
 		if len(ids) == 0 {
 			return nil

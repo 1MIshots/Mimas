@@ -52,7 +52,7 @@ func TestCommandsAreDeliveredAndAcknowledgedOverMutualTLS(t *testing.T) {
 	if status, out = e.post(c, "/v1/commands/poll", map[string]any{}); status != 200 || len(out["commands"].([]any)) != 0 {
 		t.Fatalf("poll after ack: %d %v", status, out)
 	}
-	stored, _ := e.cmds.List(testCtx(t), id)
+	stored, _ := e.cmds.List(testCtx(t), id, 0, 1000)
 	if stored[0].State != commands.StateApplied {
 		t.Fatalf("command after ack: %+v", stored[0])
 	}
@@ -78,7 +78,7 @@ func TestANodeCannotAcknowledgeAnotherNodesCommand(t *testing.T) {
 	if status, _ := e.post(e.client(&certB, 0), "/v1/commands/ack", map[string]any{"node_id": a, "acks": []map[string]any{}}); status != 403 {
 		t.Fatalf("ack claiming another node id: %d", status)
 	}
-	stored, _ := e.cmds.List(testCtx(t), a)
+	stored, _ := e.cmds.List(testCtx(t), a, 0, 1000)
 	if stored[0].State != commands.StateDelivered {
 		t.Fatalf("a's command after b's ack: %+v", stored[0])
 	}

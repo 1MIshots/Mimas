@@ -200,7 +200,7 @@ func TestEnrollThenHelloAndHeartbeatOverMutualTLS(t *testing.T) {
 	if status != 200 {
 		t.Fatalf("heartbeat: %d %v", status, out)
 	}
-	list, _ := e.store.List(testCtx(t))
+	list, _ := e.store.List(testCtx(t), "", 1000)
 	if len(list) != 1 || !list[0].Online || list[0].AgentVersion != "0.1.0" {
 		t.Fatalf("node after heartbeat: %+v", list)
 	}
@@ -272,7 +272,7 @@ func TestANodeCannotSpeakForAnother(t *testing.T) {
 			t.Fatalf("%s with another node id: %d", path, status)
 		}
 	}
-	list, _ := e.store.List(testCtx(t))
+	list, _ := e.store.List(testCtx(t), "", 1000)
 	for _, n := range list {
 		if n.LastSeenAt != nil {
 			t.Fatalf("a refused message marked %s as seen", n.Name)

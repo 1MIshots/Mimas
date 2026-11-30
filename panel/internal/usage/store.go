@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -78,9 +79,14 @@ func (b Batch) validate() error {
 // (nodes.Store.Guard); nil checks nothing.
 type Guard = func(ctx context.Context, tx pgx.Tx) error
 
-type Store struct{ pool *pgxpool.Pool }
+type Store struct {
+	pool *pgxpool.Pool
+	// StaleAfter: a node serving a right without a usage delivery for
+	// longer makes the right's usage stale (Report).
+	StaleAfter time.Duration
+}
 
-func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
+func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool, StaleAfter: DefaultStaleAfter} }
 
 type chainKey struct {
 	epoch int64
@@ -270,4 +276,86 @@ func (s *Store) Acked(ctx context.Context, nodeID string) (int64, error) {
 		return 0, nil
 	}
 	return acked, err
+}
+
+// Usage states for reading (Codex upstream review 2026-11-30, §8.1).
+const (
+	// StateNoReports: no node serving the right has delivered usage yet,
+	// and nothing is counted.
+	StateNoReports = "no_reports"
+	// StateConfirmed: every node serving the right delivered within
+	// StaleAfter; zero bytes is a confirmed zero.
+	StateConfirmed = "confirmed"
+	// StateStale: some node serving the right has not delivered within
+	// StaleAfter (or never); its usage since then is not known yet.
+	StateStale = "stale"
+	// StateUncertain: a lost record left a tail whose bytes are unknown.
+	StateUncertain = "uncertain"
+)
+
+// DefaultStaleAfter is how long a node may stay without delivering usage
+// (an empty delivery counts) before its data is called stale.
+const DefaultStaleAfter = 10 * time.Minute
+
+// Report is the usage of a right as read by the external panel: the
+// confirmed bytes and how far they can be trusted.
+type Report struct {
+	Usage
+	State        string     `json:"state"`
+	LastReportAt *time.Time `json:"last_report_at"` // the latest delivery of a node serving the right
+	StaleNodes   []string   `json:"stale_nodes"`    // nodes serving the right without a fresh delivery
+}
+
+// Report reads the usage of a right and its state. It only reads; the
+// ledger is not changed.
+func (s *Store) Report(ctx context.Context, entitlementID string) (Report, error) {
+	u, err := s.Of(ctx, entitlementID)
+	if err != nil {
+		return Report{}, err
+	}
+	r := Report{Usage: u, StaleNodes: []string{}}
+	var counted bool
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM mimas.quota_ledger WHERE entitlement_id = $1)`, entitlementID).
+		Scan(&counted); err != nil {
+		return Report{}, err
+	}
+	// The nodes whose Access State grants the right, and their last delivery.
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT i.node_id, p.updated_at, p.updated_at > now() - $2::interval
+		FROM mimas.access_entries a JOIN mimas.engine_instances i ON i.id = a.engine_instance_id
+		LEFT JOIN mimas.usage_progress p ON p.node_id = i.node_id
+		WHERE a.entitlement_id = $1 AND a.entry IS NOT NULL ORDER BY i.node_id`,
+		entitlementID, fmt.Sprintf("%d milliseconds", s.StaleAfter.Milliseconds()))
+	if err != nil {
+		return Report{}, err
+	}
+	delivered := false
+	var node string
+	var last *time.Time
+	var fresh *bool
+	if _, err := pgx.ForEachRow(rows, []any{&node, &last, &fresh}, func() error {
+		if last != nil {
+			delivered = true
+			if r.LastReportAt == nil || last.After(*r.LastReportAt) {
+				t := last.UTC()
+				r.LastReportAt = &t
+			}
+		}
+		if fresh == nil || !*fresh {
+			r.StaleNodes = append(r.StaleNodes, node)
+		}
+		return nil
+	}); err != nil {
+		return Report{}, err
+	}
+	switch {
+	case u.Uncertain:
+		r.State = StateUncertain
+	case !counted && !delivered:
+		r.State = StateNoReports
+	case len(r.StaleNodes) > 0:
+		r.State = StateStale
+	default:
+		r.State = StateConfirmed
+	}
+	return r, nil
 }

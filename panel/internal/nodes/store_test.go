@@ -267,21 +267,21 @@ func TestNodeNamesAreValidatedAndUnique(t *testing.T) {
 func TestHeartbeatMarksTheNodeOnlineForThirtySeconds(t *testing.T) {
 	s, pool := fixture(t)
 	n := node(t, s, "eu-1")
-	list, _ := s.List(testCtx(t))
+	list, _ := s.List(testCtx(t), "", 1000)
 	if len(list) != 1 || list[0].Online || list[0].LastSeenAt != nil {
 		t.Fatalf("new node: %+v", list)
 	}
 	if err := s.Heartbeat(testCtx(t), n.ID, "0.1.0", 1); err != nil {
 		t.Fatal(err)
 	}
-	list, _ = s.List(testCtx(t))
+	list, _ = s.List(testCtx(t), "", 1000)
 	if !list[0].Online || list[0].AgentVersion != "0.1.0" || list[0].ProtocolVersion != 1 {
 		t.Fatalf("after heartbeat: %+v", list[0])
 	}
 	if _, err := pool.Exec(testCtx(t), `UPDATE mimas.nodes SET last_seen_at = now() - interval '31 seconds'`); err != nil {
 		t.Fatal(err)
 	}
-	if list, _ = s.List(testCtx(t)); list[0].Online {
+	if list, _ = s.List(testCtx(t), "", 1000); list[0].Online {
 		t.Fatal("node online 31 s after its last heartbeat")
 	}
 	if err := s.Heartbeat(testCtx(t), n.ID, strings.Repeat("v", 65), 1); !errors.Is(err, ErrInvalid) {

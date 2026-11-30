@@ -116,7 +116,7 @@ func TestAClientThatStopsReadingIsCutOff(t *testing.T) {
 	}
 
 	// Nothing was acknowledged, so a new stream delivers the commands again.
-	stored, err := e.cmds.List(context.Background(), id)
+	stored, err := e.cmds.List(context.Background(), id, 0, 1000)
 	if err != nil {
 		t.Fatal(err)
 	}

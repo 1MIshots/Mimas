@@ -461,12 +461,26 @@ func (s *Service) CreateAPIToken(ctx context.Context, p Principal, req APITokenR
 }
 
 // ListAPITokens lists tokens without their secrets.
-func (s *Service) ListAPITokens(ctx context.Context, p Principal) ([]APITokenInfo, error) {
+// ListAPITokens returns at most limit tokens after the token after (from the
+// start when empty), in creation order (created_at, id).
+func (s *Service) ListAPITokens(ctx context.Context, p Principal, after string, limit int) ([]APITokenInfo, error) {
 	if p.Kind != KindSession {
 		return nil, ErrForbidden
 	}
+	if after != "" {
+		var known bool
+		if uuidPattern.MatchString(after) {
+			if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM mimas.api_tokens WHERE id = $1)`, after).Scan(&known); err != nil {
+				return nil, err
+			}
+		}
+		if !known {
+			return nil, fmt.Errorf("%w: after must be a token id", ErrInvalidPage)
+		}
+	}
 	rows, err := s.pool.Query(ctx, `SELECT id, name, scopes, created_at, expires_at, revoked_at, last_used_at
-		FROM mimas.api_tokens ORDER BY created_at, id`)
+		FROM mimas.api_tokens WHERE $1 = '' OR (created_at, id) > (SELECT created_at, id FROM mimas.api_tokens WHERE id::text = $1)
+		ORDER BY created_at, id LIMIT $2`, after, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -494,3 +508,6 @@ func (s *Service) RevokeAPIToken(ctx context.Context, p Principal, id string) er
 	}
 	return nil
 }
+
+// ErrInvalidPage: a token list cursor that names no token.
+var ErrInvalidPage = errors.New("invalid page request")

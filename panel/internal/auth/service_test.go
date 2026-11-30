@@ -322,7 +322,7 @@ func TestAPITokenScopesExpiryAndRevocation(t *testing.T) {
 	if err := s.RevokeAPIToken(testCtx(t), admin, "not-a-uuid"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("revoke malformed id: %v", err)
 	}
-	list, err := s.ListAPITokens(testCtx(t), admin)
+	list, err := s.ListAPITokens(testCtx(t), admin, "", 1000)
 	if err != nil || len(list) != 2 || list[0].RevokedAt == nil && list[1].RevokedAt == nil {
 		t.Fatalf("list: %+v %v", list, err)
 	}
@@ -340,7 +340,7 @@ func TestOnlyAnAdministratorSessionManagesAPITokens(t *testing.T) {
 	if _, err := s.CreateAPIToken(testCtx(t), api, APITokenRequest{Name: "escalate", Scopes: Scopes(), TTL: time.Hour, Integration: "billing"}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("API token created a token: %v", err)
 	}
-	if _, err := s.ListAPITokens(testCtx(t), api); !errors.Is(err, ErrForbidden) {
+	if _, err := s.ListAPITokens(testCtx(t), api, "", 1000); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("API token listed tokens: %v", err)
 	}
 	if err := s.RevokeAPIToken(testCtx(t), api, created.ID); !errors.Is(err, ErrForbidden) {

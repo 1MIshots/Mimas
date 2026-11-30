@@ -64,7 +64,7 @@ func (e *env) agent(name string) *testagent.Agent {
 func (e *env) inSync(a *testagent.Agent, want ...string) {
 	e.t.Helper()
 	seq, hash, set := a.State()
-	status, err := accessstate.New(e.pool).Status(testCtx(e.t), a.NodeID)
+	status, err := accessstate.New(e.pool).Status(testCtx(e.t), a.NodeID, "", 1000)
 	if err != nil || len(status) != 1 {
 		e.t.Fatalf("status: %v %v", status, err)
 	}

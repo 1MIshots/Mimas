@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/1mishots/mimas/panel/internal/auth"
 	"github.com/1mishots/mimas/panel/internal/commands"
 	"github.com/1mishots/mimas/panel/internal/nodes"
+	"github.com/1mishots/mimas/panel/internal/page"
 )
 
 var errControlOff = errors.New("the node control endpoint is not configured (settings: control)")
@@ -58,7 +60,12 @@ func (h *handler) createNode(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) listNodes(w http.ResponseWriter, r *http.Request) {
-	list, err := h.nodes.List(r.Context())
+	pg, err := page.Parse(r.URL.Query())
+	if err != nil {
+		h.fail(w, "list nodes", err)
+		return
+	}
+	list, err := h.nodes.List(r.Context(), pg.After, pg.Limit)
 	if err != nil {
 		h.fail(w, "list nodes", err)
 		return
@@ -67,7 +74,12 @@ func (h *handler) listNodes(w http.ResponseWriter, r *http.Request) {
 	for _, n := range list {
 		out = append(out, nodeJSON(n))
 	}
-	reply(w, http.StatusOK, map[string]any{"nodes": out, "ca_fingerprint": h.nodes.CAFingerprint()})
+	last := ""
+	if len(list) > 0 {
+		last = list[len(list)-1].Name
+	}
+	reply(w, http.StatusOK, map[string]any{"nodes": out, "ca_fingerprint": h.nodes.CAFingerprint(),
+		"next_after": page.Next(len(list), pg.Limit, last)})
 }
 
 func (h *handler) enrollmentToken(w http.ResponseWriter, r *http.Request) {
@@ -136,7 +148,20 @@ func (h *handler) enqueueCommand(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) listCommands(w http.ResponseWriter, r *http.Request) {
-	list, err := h.cmds.List(r.Context(), r.PathValue("id"))
+	pg, err := page.Parse(r.URL.Query())
+	var after int64
+	if err == nil && pg.After != "" {
+		// A negative number is refused by the store.
+		after, err = strconv.ParseInt(pg.After, 10, 64)
+		if err != nil {
+			err = fmt.Errorf("%w: after must be a command sequence number", page.ErrInvalid)
+		}
+	}
+	if err != nil {
+		h.fail(w, "list commands", err)
+		return
+	}
+	list, err := h.cmds.List(r.Context(), r.PathValue("id"), after, pg.Limit)
 	if err != nil {
 		h.fail(w, "list commands", err)
 		return
@@ -145,17 +170,34 @@ func (h *handler) listCommands(w http.ResponseWriter, r *http.Request) {
 	for _, c := range list {
 		out = append(out, commandJSON(c))
 	}
-	reply(w, http.StatusOK, map[string]any{"commands": out})
+	last := ""
+	if len(list) > 0 {
+		last = strconv.FormatInt(list[len(list)-1].Seq, 10)
+	}
+	reply(w, http.StatusOK, map[string]any{"commands": out, "next_after": page.Next(len(list), pg.Limit, last)})
 }
 
 // nodeAccess shows the Access State of a node's engine instances and the
 // state of every right on them (ADR-0011, ADR-0020): granted or denied since
 // a version, and whether the node confirmed that version.
 func (h *handler) nodeAccess(w http.ResponseWriter, r *http.Request) {
-	list, err := h.access.Status(r.Context(), r.PathValue("id"))
+	pg, err := page.Parse(r.URL.Query())
 	if err != nil {
 		h.fail(w, "node access", err)
 		return
 	}
-	reply(w, http.StatusOK, map[string]any{"instances": list})
+	list, err := h.access.Status(r.Context(), r.PathValue("id"), pg.After, pg.Limit)
+	if err != nil {
+		h.fail(w, "node access", err)
+		return
+	}
+	// One engine instance per node in A1: the rights of it are the page.
+	count, last := 0, ""
+	for _, inst := range list {
+		count += len(inst.Rights)
+		if n := len(inst.Rights); n > 0 {
+			last = inst.Rights[n-1].EntitlementID
+		}
+	}
+	reply(w, http.StatusOK, map[string]any{"instances": list, "next_after": page.Next(count, pg.Limit, last)})
 }

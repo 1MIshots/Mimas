@@ -154,7 +154,7 @@ func TestStreamDeliversCommandsAndAcceptsAcknowledgements(t *testing.T) {
 	s.send(map[string]any{"type": "heartbeat", "nonce": "n-1", "agent_version": "0.1.0", "protocol_version": 1})
 	s.next("heartbeat_receipt", 3*time.Second)
 	time.Sleep(5 * fastTiming.StreamTick) // several delivery cycles
-	list, _ := e.cmds.List(testCtx(t), id)
+	list, _ := e.cmds.List(testCtx(t), id, 0, 1000)
 	for _, c := range list {
 		if c.DeliveryCount != 1 {
 			t.Fatalf("seq %d delivered %d times on one stream", c.Seq, c.DeliveryCount)
@@ -212,7 +212,7 @@ func TestHeartbeatReceiptEchoesTheNonce(t *testing.T) {
 	if r := s.next("heartbeat_receipt", 3*time.Second); r["nonce"] != "abc-123" || r["server_time"] == nil {
 		t.Fatalf("receipt: %v", r)
 	}
-	list, _ := e.store.List(testCtx(t))
+	list, _ := e.store.List(testCtx(t), "", 1000)
 	if !list[0].Online || list[0].AgentVersion != "0.2.0" {
 		t.Fatalf("node after a stream heartbeat: %+v", list[0])
 	}
@@ -311,7 +311,7 @@ func TestStreamAcknowledgementOfAnotherNodesCommandIsForbidden(t *testing.T) {
 	if r := sb.next("ack_result", 3*time.Second); r["status"] != "forbidden" {
 		t.Fatalf("b acknowledged a's command: %v", r)
 	}
-	if list, _ := e.cmds.List(testCtx(t), a); list[0].State != commands.StateDelivered {
+	if list, _ := e.cmds.List(testCtx(t), a, 0, 1000); list[0].State != commands.StateDelivered {
 		t.Fatalf("a's command after b's ack: %+v", list[0])
 	}
 }

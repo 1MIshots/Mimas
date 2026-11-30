@@ -119,12 +119,17 @@ func (s *Store) CreateNode(ctx context.Context, name string) (Node, error) {
 }
 
 // List returns all nodes with their online state and current certificate.
-func (s *Store) List(ctx context.Context) ([]Node, error) {
+// List returns at most limit nodes after the name after (from the start
+// when empty), in name order.
+func (s *Store) List(ctx context.Context, after string, limit int) ([]Node, error) {
+	if after != "" && !namePattern.MatchString(after) {
+		return nil, fmt.Errorf("%w: after must be a node name", ErrInvalid)
+	}
 	rows, err := s.pool.Query(ctx, `SELECT n.id, n.name, n.created_at, n.last_seen_at,
 			coalesce(n.last_seen_at > now() - $1::interval, false), coalesce(n.agent_version, ''), coalesce(n.protocol_version, 0),
 			c.serial, c.issued_at, c.not_after
 		FROM mimas.nodes n LEFT JOIN mimas.node_certificates c ON c.node_id = n.id AND c.revoked_at IS NULL
-		ORDER BY n.name`, interval(onlineWindow))
+		WHERE $2 = '' OR n.name > $2 ORDER BY n.name LIMIT $3`, interval(onlineWindow), after, limit)
 	if err != nil {
 		return nil, err
 	}

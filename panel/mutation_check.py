@@ -24,6 +24,7 @@ ACCESS, STATE = "panel/internal/access", "panel/internal/accessstate"
 AGENT = "panel/internal/testagent"
 USAGE = "panel/internal/usage"
 LEASES = "panel/internal/leases"
+PAGE = "panel/internal/page"
 MIGRATION4 = "../../migrations/00004_nodes.sql"  # relative to a package under panel/internal
 MIGRATION3 = "../../migrations/00003_entitlement_api.sql"  # relative to a package under panel/internal
 MIGRATION = "../../migrations/00001_identity.sql"  # relative to the schema package
@@ -295,7 +296,7 @@ CASES = [
     # Step 5b: persistent command queue (ADR-0007, MIM-NODE-002/004).
     ("numbering locks the node", CMD, "store.go", "SELECT command_kinds FROM mimas.nodes WHERE id = $1 FOR UPDATE`",
      "SELECT command_kinds FROM mimas.nodes WHERE id = $1`", "TestEnqueueNumbersCommandsPerNodeWithoutGaps"),
-    ("numbers have no gaps", CMD, "store.go", "coalesce(max(seq), 0) + 1", "coalesce(max(seq), 0) + 2",
+    ("numbers have no gaps", CMD, "store.go", "SET command_seq = command_seq + 1 WHERE", "SET command_seq = command_seq + 2 WHERE",
      "TestEnqueueNumbersCommandsPerNodeWithoutGaps"),
     ("only declared kinds are queued", CMD, "store.go", "if !slices.Contains(kinds, kind) {", "if false {",
      "TestEnqueueRefusesWhatTheNodeDidNotDeclareWithoutTakingANumber"),
@@ -567,6 +568,50 @@ CASES = [
      "TestALeaseIsValidThenDueThenExpiredAndEndsTheRight"),
     ("the agent checks the epoch", AGENT, "lease.go", "\tif own := a.Epoch(); epoch != own {", "\tif own := a.Epoch(); epoch < own {",
      "TestAMessageAtAnotherEpochIsRefused"),
+    # Codex upstream review 2026-11-30: pages, usage states, queue bounds,
+    # monotonic command numbers.
+    ("a page has a maximum size", API, "../page/page.go", "if err != nil || n < 1 || n > MaxLimit {", "if err != nil || n < 1 {",
+     "TestUsersComeInPagesWithoutSilentTruncation"),
+    ("the default page is bounded", API, "../page/page.go", "r := Request{After: q.Get(\"after\"), Limit: DefaultLimit}",
+     "r := Request{After: q.Get(\"after\"), Limit: 1000}", "TestUsersComeInPagesWithoutSilentTruncation"),
+    ("only a full page has a next cursor", API, "../page/page.go", "if count < limit || count == 0 {", "if count == 0 {",
+     "TestNodesTokensCommandsAndRightsComeInPages"),
+    ("users continue after the cursor", API, "api.go", "WHERE $1 = '' OR handle > $1", "WHERE $1 = '' OR handle >= $1",
+     "TestUsersComeInPagesWithoutSilentTruncation"),
+    ("a user cursor is a handle", API, "api.go", "if err == nil && pg.After != \"\" && !handlePattern.MatchString(pg.After) {",
+     "if err == nil && pg.After != \"\" && false {", "TestUsersComeInPagesWithoutSilentTruncation"),
+    ("nodes continue after the cursor", API, "../nodes/store.go", "WHERE $2 = '' OR n.name > $2", "WHERE $2 = '' OR n.name >= $2",
+     "TestNodesTokensCommandsAndRightsComeInPages"),
+    ("commands continue after the cursor", API, "../commands/store.go", "AND seq > $2 ORDER BY seq LIMIT $3", "AND seq >= $2 ORDER BY seq LIMIT $3",
+     "TestNodesTokensCommandsAndRightsComeInPages"),
+    ("a command cursor is not negative", API, "../commands/store.go", "if after < 0 || limit < 1 {", "if limit < 1 {",
+     "TestNodesTokensCommandsAndRightsComeInPages"),
+    ("tokens continue after the cursor", API, "../auth/service.go", "(created_at, id) > (SELECT created_at, id FROM mimas.api_tokens WHERE id::text = $1)",
+     "(created_at, id) >= (SELECT created_at, id FROM mimas.api_tokens WHERE id::text = $1)", "TestNodesTokensCommandsAndRightsComeInPages"),
+    ("a token cursor names a token", API, "../auth/service.go", "\t\tif !known {\n\t\t\treturn nil, fmt.Errorf(\"%w: after must be a token id\", ErrInvalidPage)",
+     "\t\tif false {\n\t\t\treturn nil, fmt.Errorf(\"%w: after must be a token id\", ErrInvalidPage)", "TestNodesTokensCommandsAndRightsComeInPages"),
+    ("rights continue after the cursor", API, "../accessstate/store.go", "($2 = '' OR a.entitlement_id::text > $2)",
+     "($2 = '' OR a.entitlement_id::text >= $2)", "TestNodesTokensCommandsAndRightsComeInPages"),
+    ("the queue is bounded by count", CMD, "store.go", "if count >= MaxBacklog || bytes+int64(len(canonical)) > MaxBacklogBytes {",
+     "if bytes+int64(len(canonical)) > MaxBacklogBytes {", "TestTheBacklogIsBoundedByCount"),
+    ("the queue is bounded by bytes", CMD, "store.go", "if count >= MaxBacklog || bytes+int64(len(canonical)) > MaxBacklogBytes {",
+     "if count >= MaxBacklog {", "TestTheBacklogIsBoundedByPayloadBytes"),
+    ("only unfinished commands fill the queue", CMD, "store.go", "WHERE node_id = $1 AND finished_at IS NULL`, nodeID).Scan(&count, &bytes)",
+     "WHERE node_id = $1`, nodeID).Scan(&count, &bytes)", "TestTheBacklogIsBoundedByCount"),
+    ("numbers come from the node's counter", CMD, "store.go", "SET command_seq = command_seq + 1 WHERE id = $1 RETURNING command_seq",
+     "SET command_seq = (SELECT coalesce(max(seq), 0) + 1 FROM mimas.commands WHERE node_id = $1) WHERE id = $1 RETURNING command_seq",
+     "TestSequenceNumbersAreNeverReusedAfterHistoryRemoval"),
+    ("a full queue is answered 429", API, "api.go", "status, code, message = http.StatusTooManyRequests, \"queue_full\", err.Error()",
+     "status, code, message = http.StatusInternalServerError, \"queue_full\", err.Error()", "TestAFullCommandQueueIsRefused"),
+    ("an uncertain tail outranks the rest", USAGE, "store.go", "\tcase u.Uncertain:\n\t\tr.State = StateUncertain", "\tcase false:\n\t\tr.State = StateUncertain",
+     "TestUsageStatesAreToldApart"),
+    ("no reports is told apart", USAGE, "store.go", "\tcase !counted && !delivered:", "\tcase counted && delivered && false:",
+     "TestUsageStatesAreToldApart"),
+    ("stale data is told apart", USAGE, "store.go", "\tcase len(r.StaleNodes) > 0:", "\tcase false:", "TestUsageStatesAreToldApart"),
+    ("freshness has a limit", USAGE, "store.go", "p.updated_at > now() - $2::interval", "p.updated_at > now() - interval '100 years' OR $2 = ''",
+     "TestUsageStatesAreToldApart"),
+    ("a node that never reported is stale", USAGE, "store.go", "if fresh == nil || !*fresh {", "if fresh != nil && !*fresh {",
+     "TestUsageStatesAreToldApart"),
 ]
 
 

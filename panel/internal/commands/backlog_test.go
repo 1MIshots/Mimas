@@ -1,8 +1,10 @@
 package commands
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -94,5 +96,62 @@ func TestTheBacklogIsBoundedByPayloadBytes(t *testing.T) {
 	}
 	if _, err := s.Enqueue(testCtx(t), n, KindPing, json.RawMessage(`{"n":1}`), time.Hour); err != nil {
 		t.Fatalf("a small payload still fits: %v", err)
+	}
+}
+
+// Two commands queued at once at the limit: the node row lock makes the
+// count and the insert one step, so exactly one is queued. The test holds
+// the node row so that both are waiting before either counts.
+func TestTheBacklogLimitHoldsForConcurrentEnqueues(t *testing.T) {
+	s, pool := fixture(t)
+	n := node(t, s, pool, "a", KindPing)
+	defer func(old int) { MaxBacklog = old }(MaxBacklog)
+	MaxBacklog = 1
+	hold, err := pool.Begin(testCtx(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hold.Rollback(testCtx(t))
+	if _, err := hold.Exec(testCtx(t), `SELECT 1 FROM mimas.nodes WHERE id = $1 FOR UPDATE`, n); err != nil {
+		t.Fatal(err)
+	}
+	results := make(chan error, 2)
+	for i := range 2 {
+		go func() {
+			_, err := s.Enqueue(context.Background(), n, KindPing, json.RawMessage(fmt.Sprintf(`{"n":%d}`, i)), time.Hour)
+			results <- err
+		}()
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var waiting int
+		if err := pool.QueryRow(testCtx(t), `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()
+			AND wait_event_type = 'Lock'`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting >= 2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d enqueues waiting, want 2", waiting)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := hold.Commit(testCtx(t)); err != nil {
+		t.Fatal(err)
+	}
+	queued, refused := 0, 0
+	for range 2 {
+		switch err := <-results; {
+		case err == nil:
+			queued++
+		case errors.Is(err, ErrBacklog):
+			refused++
+		default:
+			t.Fatal(err)
+		}
+	}
+	if queued != 1 || refused != 1 {
+		t.Fatalf("at a limit of 1: %d queued, %d refused", queued, refused)
 	}
 }

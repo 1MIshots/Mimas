@@ -294,8 +294,8 @@ CASES = [
     ("control endpoint offers HTTP/2", CONTROL, "control.go", 'NextProtos:   []string{"h2", "http/1.1"},', 'NextProtos:   []string{"http/1.1"},',
      "TestControlEndpointNegotiatesHTTP2OnTheRealServePath"),
     # Step 5b: persistent command queue (ADR-0007, MIM-NODE-002/004).
-    ("numbering locks the node", CMD, "store.go", "SELECT command_kinds FROM mimas.nodes WHERE id = $1 FOR UPDATE`",
-     "SELECT command_kinds FROM mimas.nodes WHERE id = $1`", "TestEnqueueNumbersCommandsPerNodeWithoutGaps"),
+    ("the node lock makes the backlog check one step", CMD, "store.go", "SELECT command_kinds FROM mimas.nodes WHERE id = $1 FOR UPDATE`",
+     "SELECT command_kinds FROM mimas.nodes WHERE id = $1`", "TestTheBacklogLimitHoldsForConcurrentEnqueues"),
     ("numbers have no gaps", CMD, "store.go", "SET command_seq = command_seq + 1 WHERE", "SET command_seq = command_seq + 2 WHERE",
      "TestEnqueueNumbersCommandsPerNodeWithoutGaps"),
     ("only declared kinds are queued", CMD, "store.go", "if !slices.Contains(kinds, kind) {", "if false {",

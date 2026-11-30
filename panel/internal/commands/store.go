@@ -115,6 +115,23 @@ func scan(row pgx.Row) (Command, error) {
 // SetKinds records the kinds a node declared in its hello. Kinds outside
 // the closed list are ignored: an older panel does not know them.
 func (s *Store) SetKinds(ctx context.Context, nodeID string, declared []string) error {
+	return s.SetKindsAs(ctx, nil, nodeID, declared)
+}
+
+// Guard is a check run first inside a queue transaction on a node's behalf
+// (nodes.Store.Guard: the node's certificate is still current); nil checks
+// nothing.
+type Guard = func(ctx context.Context, tx pgx.Tx) error
+
+func check(ctx context.Context, tx pgx.Tx, guard Guard) error {
+	if guard == nil {
+		return nil
+	}
+	return guard(ctx, tx)
+}
+
+// SetKindsAs is SetKinds with guard run first in the same transaction.
+func (s *Store) SetKindsAs(ctx context.Context, guard Guard, nodeID string, declared []string) error {
 	if len(declared) > maxKinds {
 		return fmt.Errorf("%w: at most %d command kinds", ErrInvalid, maxKinds)
 	}
@@ -127,14 +144,19 @@ func (s *Store) SetKinds(ctx context.Context, nodeID string, declared []string) 
 			known = append(known, kind)
 		}
 	}
-	tag, err := s.pool.Exec(ctx, `UPDATE mimas.nodes SET command_kinds = $2 WHERE id = $1`, nodeID, known)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := check(ctx, tx, guard); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE mimas.nodes SET command_kinds = $2 WHERE id = $1`, nodeID, known)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
 }
 
 // Enqueue adds a command for a node that declared its kind. A refused
@@ -191,10 +213,27 @@ func (s *Store) Poll(ctx context.Context, nodeID string) ([]Command, *Blocked, e
 // connection (except) are neither marked again nor returned, while the
 // window still counts every unfinished command.
 func (s *Store) PollExcept(ctx context.Context, nodeID string, except []string) ([]Command, *Blocked, error) {
-	var out []Command
-	var blocked *Blocked
+	d, err := s.Deliver(ctx, nil, nodeID, except)
+	return d.Commands, d.Blocked, err
+}
+
+// Delivery is the result of one delivery.
+type Delivery struct {
+	Commands []Command // sent now, in sequence order
+	Blocked  *Blocked  // the command delivery stopped at, if any
+	// Open lists the unfinished commands of the window up to a blocked one,
+	// sent now or before: a stream keeps only these of what it has sent.
+	Open []string
+}
+
+// Deliver is PollExcept with guard run first in the same transaction.
+func (s *Store) Deliver(ctx context.Context, guard Guard, nodeID string, except []string) (Delivery, error) {
+	var d Delivery
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		out, blocked = nil, nil
+		d = Delivery{}
+		if err := check(ctx, tx, guard); err != nil {
+			return err
+		}
 		var kinds []string
 		if err := tx.QueryRow(ctx, `SELECT command_kinds FROM mimas.nodes WHERE id = $1`, nodeID).Scan(&kinds); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -218,12 +257,13 @@ func (s *Store) PollExcept(ctx context.Context, nodeID string, except []string) 
 		var ids []string
 		for _, c := range pending {
 			if !slices.Contains(kinds, c.Kind) {
-				blocked = &Blocked{Seq: c.Seq, Reason: fmt.Sprintf("the node does not declare the command kind %q", c.Kind)}
-				if _, err := tx.Exec(ctx, `UPDATE mimas.commands SET blocked_reason = $2 WHERE id = $1`, c.ID, blocked.Reason); err != nil {
+				d.Blocked = &Blocked{Seq: c.Seq, Reason: fmt.Sprintf("the node does not declare the command kind %q", c.Kind)}
+				if _, err := tx.Exec(ctx, `UPDATE mimas.commands SET blocked_reason = $2 WHERE id = $1`, c.ID, d.Blocked.Reason); err != nil {
 					return err
 				}
 				break
 			}
+			d.Open = append(d.Open, c.ID)
 			if !slices.Contains(except, c.ID) {
 				ids = append(ids, c.ID)
 			}
@@ -236,20 +276,28 @@ func (s *Store) PollExcept(ctx context.Context, nodeID string, except []string) 
 		if err != nil {
 			return err
 		}
-		out, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (Command, error) { return scan(row) })
+		d.Commands, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (Command, error) { return scan(row) })
 		if err != nil {
 			return err
 		}
-		slices.SortFunc(out, func(a, b Command) int { return int(a.Seq - b.Seq) })
+		slices.SortFunc(d.Commands, func(a, b Command) int { return int(a.Seq - b.Seq) })
 		return nil
 	})
-	return out, blocked, err
+	if err != nil {
+		return Delivery{}, err
+	}
+	return d, nil
 }
 
 // Ack records a node's final result. Repeating the same result is harmless;
 // a different result for a finished command, a result for a command never
 // delivered or for another node's command is refused and changes nothing.
 func (s *Store) Ack(ctx context.Context, nodeID string, ack Ack) error {
+	return s.AckAs(ctx, nil, nodeID, ack)
+}
+
+// AckAs is Ack with guard run first in the same transaction.
+func (s *Store) AckAs(ctx context.Context, guard Guard, nodeID string, ack Ack) error {
 	if ack.State != StateApplied && ack.State != StateFailed && ack.State != StateNeedsCheck {
 		return fmt.Errorf("%w: state must be applied, failed or needs_check", ErrInvalid)
 	}
@@ -260,6 +308,9 @@ func (s *Store) Ack(ctx context.Context, nodeID string, ack Ack) error {
 		return ErrNotFound
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := check(ctx, tx, guard); err != nil {
+			return err
+		}
 		var owner, state string
 		var seq int64
 		err := tx.QueryRow(ctx, `SELECT node_id, seq, state FROM mimas.commands WHERE id = $1 FOR UPDATE`, ack.CommandID).Scan(&owner, &seq, &state)

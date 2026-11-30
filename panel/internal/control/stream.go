@@ -51,27 +51,35 @@ func (h *handler) stream(w http.ResponseWriter, r *http.Request, nodeID string) 
 		reply(w, http.StatusHTTPVersionNotSupported, map[string]string{"error": "http2_required"})
 		return
 	}
-	cert := r.TLS.VerifiedChains[0][0]
+	// Every change made for a message of this stream re-checks the
+	// certificate in its own transaction: a revocation that has committed
+	// stops the next change, not only the next delivery.
+	guard := h.guard(r)
 	ctx := r.Context()
 	rc := http.NewResponseController(w)
+	encoder := json.NewEncoder(w)
+	encoder.SetEscapeHTML(false) // command payloads keep their checksummed bytes
 	// The server's read and write timeouts bound ordinary requests; a stream
-	// is bounded by the silence limit and a deadline on each write instead
-	// (every write below sets its own).
+	// is bounded by the silence limit and by a deadline on each write and
+	// flush, lifted once it succeeds (Codex review of PR #26: a deadline
+	// left behind reset an idle, healthy stream). A client that stops
+	// reading blocks the write on flow control until the deadline.
+	write := func(v any) bool {
+		_ = rc.SetWriteDeadline(time.Now().Add(h.timing.StreamWrite))
+		if v != nil && encoder.Encode(v) != nil {
+			return false
+		}
+		if rc.Flush() != nil {
+			return false
+		}
+		return rc.SetWriteDeadline(time.Time{}) == nil
+	}
 	_ = rc.SetReadDeadline(time.Time{})
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
-	if rc.Flush() != nil {
+	if !write(nil) { // the headers
 		return
-	}
-	encoder := json.NewEncoder(w)
-	encoder.SetEscapeHTML(false) // command payloads keep their checksummed bytes
-	write := func(v any) bool {
-		_ = rc.SetWriteDeadline(time.Now().Add(writeTimeout))
-		if encoder.Encode(v) != nil {
-			return false
-		}
-		return rc.Flush() == nil
 	}
 	end := func(reason string) { write(map[string]any{"type": "close", "reason": reason}) }
 
@@ -103,23 +111,28 @@ func (h *handler) stream(w http.ResponseWriter, r *http.Request, nodeID string) 
 		}
 	}()
 
+	// sent holds the commands sent on this stream that are still open; it
+	// is cut to the open window on every delivery, so it stays within
+	// commands.Window however long the stream lives.
 	var sent []string
 	lastBlocked := int64(-1)
-	// deliver re-checks the certificate against the database, then sends
-	// what the queue has that this stream has not sent yet.
+	// refused turns an error of a guarded change into the close reason.
+	refused := func(operation string, err error) string {
+		if errors.Is(err, nodes.ErrUnauthorized) {
+			return "unauthorized"
+		}
+		h.logger.Error("stream "+operation+" failed", "node_id", nodeID)
+		return "internal_error"
+	}
+	// deliver re-checks the certificate in the delivery transaction, then
+	// sends what the queue has that this stream has not sent yet.
 	deliver := func() (string, bool) {
-		if _, err := h.store.Authorize(ctx, cert); err != nil {
-			if errors.Is(err, nodes.ErrUnauthorized) {
-				return "unauthorized", true
-			}
-			h.logger.Error("stream authorize failed", "node_id", nodeID)
-			return "internal_error", true
-		}
-		delivered, blocked, err := h.cmds.PollExcept(ctx, nodeID, sent)
+		d, err := h.cmds.Deliver(ctx, guard, nodeID, sent)
 		if err != nil {
-			h.logger.Error("stream delivery failed", "node_id", nodeID)
-			return "internal_error", true
+			return refused("delivery", err), true
 		}
+		sent = slices.DeleteFunc(sent, func(id string) bool { return !slices.Contains(d.Open, id) })
+		delivered, blocked := d.Commands, d.Blocked
 		for _, c := range delivered {
 			line := commandWire(c)
 			line["type"] = "command"
@@ -171,17 +184,22 @@ func (h *handler) stream(w http.ResponseWriter, r *http.Request, nodeID string) 
 					end("bad_message")
 					return
 				}
-				if err := h.store.Heartbeat(ctx, nodeID, m.AgentVersion, m.ProtocolVersion); err != nil {
-					end("bad_message")
+				if err := h.store.HeartbeatAs(ctx, guard, nodeID, m.AgentVersion, m.ProtocolVersion); err != nil {
+					if errors.Is(err, nodes.ErrUnauthorized) {
+						end("unauthorized")
+					} else {
+						end("bad_message")
+					}
 					return
 				}
 				if !write(map[string]any{"type": "heartbeat_receipt", "nonce": m.Nonce, "server_time": time.Now().UTC()}) {
 					return
 				}
 			case "ack":
-				status, ok := ackStatus(h.cmds.Ack(ctx, nodeID, ackOf(m)))
+				err := h.cmds.AckAs(ctx, guard, nodeID, ackOf(m))
+				status, ok := ackStatus(err)
 				if !ok {
-					end("internal_error")
+					end(refused("ack", err))
 					return
 				}
 				if !write(map[string]any{"type": "ack_result", "command_id": m.CommandID, "status": status}) {

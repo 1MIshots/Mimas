@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -356,5 +357,37 @@ func TestPollExceptSkipsCommandsAlreadySentOnTheStream(t *testing.T) {
 		if c.DeliveryCount != 1 {
 			t.Fatalf("seq %d delivered %d times on one stream", c.Seq, c.DeliveryCount)
 		}
+	}
+}
+
+// Codex review of PR #26: a stream kept every command it ever sent. Open
+// tells it which of them are still unfinished in the window (up to a
+// blocked command), so it can keep only those.
+func TestDeliveryListsTheOpenWindow(t *testing.T) {
+	s, pool := fixture(t)
+	n := node(t, s, pool, "a", KindPing)
+	var all []Command
+	for i := 1; i <= Window+2; i++ {
+		all = append(all, ping(t, s, n, i))
+	}
+	d, err := s.Deliver(testCtx(t), nil, n, nil)
+	if err != nil || len(d.Open) != Window || d.Open[0] != all[0].ID || d.Open[Window-1] != all[Window-1].ID {
+		t.Fatalf("open window: %v %v", d.Open, err)
+	}
+	if err := s.Ack(testCtx(t), n, Ack{CommandID: all[0].ID, Seq: 1, State: StateApplied}); err != nil {
+		t.Fatal(err)
+	}
+	d, err = s.Deliver(testCtx(t), nil, n, []string{all[0].ID, all[1].ID})
+	if err != nil || len(d.Open) != Window || d.Open[0] != all[1].ID || slices.Contains(d.Open, all[0].ID) {
+		t.Fatalf("after an ack the finished command is still open: %v %v", d.Open, err)
+	}
+	// Delivery stops at a command of a kind the node no longer declares;
+	// nothing after it is open.
+	if err := s.SetKinds(testCtx(t), n, nil); err != nil {
+		t.Fatal(err)
+	}
+	d, err = s.Deliver(testCtx(t), nil, n, nil)
+	if err != nil || len(d.Open) != 0 || d.Blocked == nil || d.Blocked.Seq != 2 {
+		t.Fatalf("blocked delivery: open %v blocked %+v %v", d.Open, d.Blocked, err)
 	}
 }

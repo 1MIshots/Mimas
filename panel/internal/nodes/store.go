@@ -236,6 +236,34 @@ func (s *Store) Authorize(ctx context.Context, cert *x509.Certificate) (string, 
 }
 
 // RevokeCertificate revokes the node's current certificate at once.
+// Guard re-checks, inside a transaction that changes something on a node's
+// behalf, that cert is still the node's current certificate. It locks the
+// certificate row (FOR SHARE): a revocation that committed earlier is seen,
+// one in progress is waited for and then seen, and one that starts later
+// waits until the change commits. Expiry is judged after any wait
+// (clock_timestamp, not the transaction start). Codex review of PR #26: a
+// check made before the change left a window in which a revoked node's
+// message was still applied.
+func (s *Store) Guard(cert *x509.Certificate) Guard {
+	return func(ctx context.Context, tx pgx.Tx) error {
+		nodeID, err := pki.NodeIDFromCert(cert)
+		if err != nil {
+			return ErrUnauthorized
+		}
+		var held bool
+		err = tx.QueryRow(ctx, `SELECT true FROM mimas.node_certificates
+			WHERE node_id = $1 AND serial = $2 AND revoked_at IS NULL AND not_after > clock_timestamp() FOR SHARE`,
+			nodeID, pki.Serial(cert)).Scan(&held)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrUnauthorized
+		}
+		return err
+	}
+}
+
+// Guard is a check run first inside a transaction; nil checks nothing.
+type Guard = func(ctx context.Context, tx pgx.Tx) error
+
 func (s *Store) RevokeCertificate(ctx context.Context, nodeID string) error {
 	if !uuidPattern.MatchString(nodeID) {
 		return ErrNotFound
@@ -253,16 +281,28 @@ func (s *Store) RevokeCertificate(ctx context.Context, nodeID string) error {
 
 // Heartbeat records that an authorized node is alive.
 func (s *Store) Heartbeat(ctx context.Context, nodeID, agentVersion string, protocolVersion int) error {
+	return s.HeartbeatAs(ctx, nil, nodeID, agentVersion, protocolVersion)
+}
+
+// HeartbeatAs is Heartbeat with guard run first in the same transaction.
+func (s *Store) HeartbeatAs(ctx context.Context, guard Guard, nodeID, agentVersion string, protocolVersion int) error {
 	if agentVersion == "" || len(agentVersion) > maxAgentVersionSz || protocolVersion < 1 {
 		return fmt.Errorf("%w: agent_version must be 1-%d bytes and protocol_version positive", ErrInvalid, maxAgentVersionSz)
 	}
-	tag, err := s.pool.Exec(ctx, `UPDATE mimas.nodes SET last_seen_at = now(), agent_version = $2, protocol_version = $3 WHERE id = $1`,
-		nodeID, agentVersion, protocolVersion)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if guard != nil {
+			if err := guard(ctx, tx); err != nil {
+				return err
+			}
+		}
+		tag, err := tx.Exec(ctx, `UPDATE mimas.nodes SET last_seen_at = now(), agent_version = $2, protocol_version = $3 WHERE id = $1`,
+			nodeID, agentVersion, protocolVersion)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
 }

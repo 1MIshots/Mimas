@@ -21,6 +21,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/1mishots/mimas/panel/internal/api"
 	"github.com/1mishots/mimas/panel/internal/commands"
 	"github.com/1mishots/mimas/panel/internal/db"
@@ -58,6 +60,7 @@ type env struct {
 	store *nodes.Store
 	cmds  *commands.Store
 	logs  *logBuffer
+	pool  *pgxpool.Pool
 }
 
 func testCtx(t *testing.T) context.Context {
@@ -107,7 +110,7 @@ func newEnvTiming(t *testing.T, timing Timing, adjust ...func(*http.Server)) *en
 	}
 	go func() { _ = srv.Serve(tls.NewListener(listener, cfg)) }()
 	t.Cleanup(func() { _ = srv.Close() })
-	return &env{t: t, addr: listener.Addr().String(), ca: ca, store: store, cmds: cmds, logs: logs}
+	return &env{t: t, addr: listener.Addr().String(), ca: ca, store: store, cmds: cmds, logs: logs, pool: pool}
 }
 
 // client trusts only the panel CA; cert, when set, is the node's identity.

@@ -21,12 +21,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/1mishots/mimas/panel/internal/api"
 	"github.com/1mishots/mimas/panel/internal/commands"
 	"github.com/1mishots/mimas/panel/internal/db"
 	"github.com/1mishots/mimas/panel/internal/dbtest"
 	"github.com/1mishots/mimas/panel/internal/nodes"
 	"github.com/1mishots/mimas/panel/internal/pki"
 	"github.com/1mishots/mimas/panel/internal/schema"
+	"github.com/1mishots/mimas/panel/internal/server"
 )
 
 // ADR-0019 over real TLS 1.3: enrollment, mTLS identity from the certificate
@@ -56,6 +60,7 @@ type env struct {
 	store *nodes.Store
 	cmds  *commands.Store
 	logs  *logBuffer
+	pool  *pgxpool.Pool
 }
 
 func testCtx(t *testing.T) context.Context {
@@ -65,6 +70,13 @@ func testCtx(t *testing.T) context.Context {
 }
 
 func newEnv(t *testing.T) *env {
+	t.Helper()
+	return newEnvTiming(t, DefaultTiming)
+}
+
+// newEnvTiming serves the control handler with the production server
+// settings (server.New); adjust may change them for a test.
+func newEnvTiming(t *testing.T, timing Timing, adjust ...func(*http.Server)) *env {
 	t.Helper()
 	url := dbtest.FreshDatabase(t)
 	if _, err := schema.Migrate(testCtx(t), url); err != nil {
@@ -90,10 +102,15 @@ func newEnv(t *testing.T) *env {
 	}
 	logs := &logBuffer{}
 	cmds := commands.New(pool)
-	srv := &http.Server{Handler: Handler(store, cmds, slog.New(slog.NewJSONHandler(logs, nil))), ReadHeaderTimeout: 5 * time.Second}
+	logger := slog.New(slog.NewJSONHandler(logs, nil))
+	// The same wrapping as the panel: access log around the control handler.
+	srv := server.New(api.AccessLog(logger, NewHandler(store, cmds, logger, timing)))
+	for _, f := range adjust {
+		f(srv)
+	}
 	go func() { _ = srv.Serve(tls.NewListener(listener, cfg)) }()
 	t.Cleanup(func() { _ = srv.Close() })
-	return &env{t: t, addr: listener.Addr().String(), ca: ca, store: store, cmds: cmds, logs: logs}
+	return &env{t: t, addr: listener.Addr().String(), ca: ca, store: store, cmds: cmds, logs: logs, pool: pool}
 }
 
 // client trusts only the panel CA; cert, when set, is the node's identity.
@@ -205,6 +222,11 @@ func TestEveryRequestNeedsTheCurrentCertificate(t *testing.T) {
 	}
 	if status, _ := e.post(c, "/v1/heartbeat", body); status != 401 {
 		t.Fatalf("revoked certificate on an open connection: %d", status)
+	}
+	// A stream is refused before it opens, not opened and then closed: the
+	// in-transaction guard (Codex review of PR #26) would only close it.
+	if status, _ := e.post(c, "/v1/stream", ""); status != 401 {
+		t.Fatalf("revoked certificate opening a stream: %d", status)
 	}
 	fresh, _ := e.enroll(id)
 	if status, _ := e.post(c, "/v1/heartbeat", body); status != 401 {

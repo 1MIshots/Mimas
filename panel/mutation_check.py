@@ -247,7 +247,8 @@ CASES = [
      "TestEnrollmentTokenExpiresAndHasABoundedLifetime"),
     ("re-enrollment revokes the old certificate", NODES, "store.go", "WHERE node_id = $1 AND revoked_at IS NULL`, nodeID); err != nil {",
      "WHERE false AND node_id = $1 AND revoked_at IS NULL`, nodeID); err != nil {", "TestReEnrollmentRevokesThePreviousCertificate"),
-    ("authorize by serial", NODES, "store.go", "WHERE node_id = $1 AND serial = $2 AND revoked_at IS NULL", "WHERE node_id = $1 AND $2 <> '' AND revoked_at IS NULL",
+    ("authorize by serial", NODES, "store.go", "WHERE node_id = $1 AND serial = $2 AND revoked_at IS NULL AND not_after > now())",
+     "WHERE node_id = $1 AND $2 <> '' AND revoked_at IS NULL AND not_after > now())",
      "TestReEnrollmentRevokesThePreviousCertificate"),
     ("authorize refuses a revoked certificate", NODES, "store.go", "AND serial = $2 AND revoked_at IS NULL AND not_after > now())",
      "AND serial = $2 AND not_after > now())", "TestAuthorizeChecksRevocationExpiryAndTheNodeOnEveryCall"),
@@ -303,8 +304,8 @@ CASES = [
      "WHERE node_id = $1\n\t\t\tORDER BY seq", "TestOnlyAFinalAcknowledgementFinishesACommandAndOnlyOnce"),
     ("undeclared pending command blocks delivery", CMD, "store.go", "if !slices.Contains(kinds, c.Kind) {", "if false {",
      "TestAnUnsupportedPendingCommandBlocksTheQueueVisibly"),
-    ("nothing is sent past a blocked command", CMD, "store.go", "\t\t\t\tbreak\n\t\t\t}\n\t\t\tids = append(ids, c.ID)",
-     "\t\t\t\tcontinue\n\t\t\t}\n\t\t\tids = append(ids, c.ID)", "TestAnUnsupportedPendingCommandBlocksTheQueueVisibly"),
+    ("nothing is sent past a blocked command", CMD, "store.go", "\t\t\t\tbreak\n\t\t\t}\n\t\t\td.Open = append(d.Open, c.ID)\n",
+     "\t\t\t\tcontinue\n\t\t\t}\n\t\t\td.Open = append(d.Open, c.ID)\n", "TestAnUnsupportedPendingCommandBlocksTheQueueVisibly"),
     ("acknowledgement states closed", CMD, "store.go",
      "if ack.State != StateApplied && ack.State != StateFailed && ack.State != StateNeedsCheck {", "if false {",
      "TestOnlyAFinalAcknowledgementFinishesACommandAndOnlyOnce"),
@@ -318,7 +319,7 @@ CASES = [
      "TestOnlyAFinalAcknowledgementFinishesACommandAndOnlyOnce"),
     ("acknowledgements bounded in size", CMD, "store.go", "if len([]rune(ack.Reason)) > maxReasonChars {", "if false {",
      "TestOnlyAFinalAcknowledgementFinishesACommandAndOnlyOnce"),
-    ("hello replaces the declared kinds", CONTROL, "control.go", "if err := h.cmds.SetKinds(r.Context(), nodeID, in.CommandKinds); err != nil {",
+    ("hello replaces the declared kinds", CONTROL, "control.go", "if err := h.cmds.SetKindsAs(r.Context(), h.guard(r), nodeID, in.CommandKinds); err != nil {",
      "if err := error(nil); err != nil {", "TestHelloWithoutAKindBlocksItsCommandsVisibly"),
     # Codex review of PR #25: payload bytes on the wire, Poll/ACK race.
     ("control replies keep the payload bytes", CONTROL, "control.go", "encoder.SetEscapeHTML(false)", "encoder.SetEscapeHTML(true)",
@@ -331,6 +332,71 @@ CASES = [
      "TestCanonicalPayloadRefusesInvalidUTF8"),
     ("poll locks the rows it delivers", CMD, "store.go", "ORDER BY seq LIMIT $2 FOR UPDATE`", "ORDER BY seq LIMIT $2`",
      "TestPollDoesNotFailWhenAnAckCommitsDuringDelivery"),
+    # Step 5c: HTTP/2 NDJSON stream over the same queue (ADR-0007).
+    ("stream needs HTTP/2", CONTROL, "stream.go", "if r.ProtoMajor != 2 {", "if false {", "TestStreamNeedsHTTP2"),
+    ("stream lifts the server read timeout", CONTROL, "stream.go", "_ = rc.SetReadDeadline(time.Time{})", "_ = rc",
+     "TestStreamOutlivesTheServerReadAndWriteTimeouts"),
+    ("each stream write has its own deadline", CONTROL, "stream.go", "_ = rc.SetWriteDeadline(time.Now().Add(h.timing.StreamWrite))",
+     "_ = h.timing.StreamWrite", "TestAClientThatStopsReadingIsCutOff"),
+    ("stream re-checks the certificate", CONTROL, "stream.go", "d, err := h.cmds.Deliver(ctx, guard, nodeID, sent)",
+     "d, err := h.cmds.Deliver(ctx, nil, nodeID, sent)", "TestRevocationClosesAnOpenStream"),
+    ("silent node disconnected", CONTROL, "stream.go", "if time.Since(lastHeard) > h.timing.StreamSilence {", "if time.Since(lastHeard) > h.timing.StreamSilence && false {",
+     "TestASilentNodeIsDisconnected"),
+    ("a message resets the silence timer", CONTROL, "stream.go", "\t\t\tlastHeard = time.Now()\n\t\t\tswitch m.Type {",
+     "\t\t\t_ = lastHeard\n\t\t\tswitch m.Type {", "TestStreamOutlivesTheServerReadAndWriteTimeouts"),
+    ("stream sends a command once", CONTROL, "stream.go", "sent = append(sent, c.ID)", "sent = append(sent[:0:0], sent...)",
+     "TestStreamDeliversCommandsAndAcceptsAcknowledgements"),
+    ("stream line size bounded", CONTROL, "stream.go", "bufio.NewReaderSize(r.Body, maxStreamLine)", "bufio.NewReaderSize(r.Body, 1<<20)",
+     "TestStreamRefusesBadAndOversizedLines"),
+    ("stream refuses unknown fields", CONTROL, "stream.go", "decoder.DisallowUnknownFields()", "_ = decoder",
+     "TestStreamRefusesBadAndOversizedLines"),
+    ("stream heartbeat needs a nonce", CONTROL, "stream.go", 'if m.Nonce == "" || len(m.Nonce) > maxNonce ||', "if len(m.Nonce) > maxNonce ||",
+     "TestStreamRefusesBadAndOversizedLines"),
+    ("stream keeps the payload bytes", CONTROL, "stream.go", "encoder.SetEscapeHTML(false)", "encoder.SetEscapeHTML(true)",
+     "TestStreamPayloadMatchesItsChecksum"),
+    ("access log keeps the writer reachable", API, "api.go", "func (s *statusRecorder) Unwrap() http.ResponseWriter",
+     "func (s *statusRecorder) unwrapHidden() http.ResponseWriter", "TestAccessLogKeepsFlushAndDeadlinesReachable"),
+    ("stream skips what it already sent", CMD, "store.go", "if !slices.Contains(except, c.ID) {", "if true || !slices.Contains(except, c.ID) {",
+     "TestPollExceptSkipsCommandsAlreadySentOnTheStream"),
+    # Codex review of PR #26: the certificate is re-checked inside the
+    # transaction of every change made for a node; a write deadline is lifted
+    # after a successful write; the stream keeps only open commands as sent.
+    ("guard locks the certificate row", NODES, "store.go", "revoked_at IS NULL FOR SHARE`,",
+     "revoked_at IS NULL`,", "TestGuardWaitsForARevocationInProgress"),
+    ("guard judges expiry after the wait", NODES, "store.go", "SELECT $1::timestamptz > clock_timestamp()",
+     "SELECT $1::timestamptz > now()", "TestGuardJudgesExpiryAfterTheLockWait|TestReviewGuardRefusesCertificateExpiredDuringLockWait"),
+    ("guard refuses an expired certificate", NODES, "store.go", "if !current {\n\t\t\treturn ErrUnauthorized\n\t\t}\n\t\treturn nil",
+     "if !current && false {\n\t\t\treturn ErrUnauthorized\n\t\t}\n\t\treturn nil", "TestGuardAdmitsOnlyTheCurrentCertificate"),
+    ("guard checks the serial", NODES, "store.go", "WHERE node_id = $1 AND serial = $2 AND revoked_at IS NULL FOR SHARE",
+     "WHERE node_id = $1 AND $2 <> '' AND revoked_at IS NULL FOR SHARE", "TestGuardAdmitsOnlyTheCurrentCertificate"),
+    ("guard refuses a revoked certificate", NODES, "store.go", "serial = $2 AND revoked_at IS NULL FOR SHARE",
+     "serial = $2 FOR SHARE", "TestGuardAdmitsOnlyTheCurrentCertificate"),
+    ("heartbeat runs the guard", CONTROL, "../nodes/store.go", "\t\tif guard != nil {\n\t\t\tif err := guard(ctx, tx); err != nil {",
+     "\t\tif guard != nil && false {\n\t\t\tif err := guard(ctx, tx); err != nil {", "TestARequestRacingARevocationChangesNothing"),
+    ("queue changes run the guard", CONTROL, "../commands/store.go", "\treturn guard(ctx, tx)\n}",
+     "\t_ = guard\n\treturn nil\n}", "TestARequestRacingARevocationChangesNothing"),
+    ("hello heartbeat guarded", CONTROL, "control.go", "h.store.HeartbeatAs(r.Context(), h.guard(r), nodeID, in.AgentVersion, chosen)",
+     "h.store.HeartbeatAs(r.Context(), nil, nodeID, in.AgentVersion, chosen)", "TestARequestRacingARevocationChangesNothing"),
+    ("heartbeat guarded", CONTROL, "control.go", "h.store.HeartbeatAs(r.Context(), h.guard(r), nodeID, in.AgentVersion, in.ProtocolVersion)",
+     "h.store.HeartbeatAs(r.Context(), nil, nodeID, in.AgentVersion, in.ProtocolVersion)", "TestARequestRacingARevocationChangesNothing"),
+    ("poll guarded", CONTROL, "control.go", "h.cmds.Deliver(r.Context(), h.guard(r), nodeID, nil)",
+     "h.cmds.Deliver(r.Context(), nil, nodeID, nil)", "TestARequestRacingARevocationChangesNothing"),
+    ("ack guarded", CONTROL, "control.go", "h.cmds.AckAs(r.Context(), h.guard(r), nodeID, commands.Ack{",
+     "h.cmds.AckAs(r.Context(), nil, nodeID, commands.Ack{", "TestARequestRacingARevocationChangesNothing"),
+    ("stream ack guarded", CONTROL, "stream.go", "h.cmds.AckAs(ctx, guard, nodeID, ackOf(m))", "h.cmds.AckAs(ctx, nil, nodeID, ackOf(m))",
+     "TestReviewRevokedStreamCannotFinalizeACommand"),
+    ("stream heartbeat guarded", CONTROL, "stream.go", "h.store.HeartbeatAs(ctx, guard, nodeID, m.AgentVersion, m.ProtocolVersion)",
+     "h.store.HeartbeatAs(ctx, nil, nodeID, m.AgentVersion, m.ProtocolVersion)", "TestStreamHeartbeatAfterRevocationIsRefused"),
+    ("a successful write lifts its deadline", CONTROL, "stream.go", "return rc.SetWriteDeadline(time.Time{}) == nil",
+     "return true", "TestAnIdleStreamOutlivesTheWriteDeadline|TestReviewSuccessfulWriteDoesNotShortenStreamSilence"),
+    ("the header flush has a write deadline", CONTROL, "stream.go", "if !write(nil) { // the headers",
+     "if rc.Flush() != nil { // the headers", "TestAnIdleStreamOutlivesTheWriteDeadline"),
+    ("a zero write timeout means the default", CONTROL, "control.go", "if timing.StreamWrite <= 0 {", "if false {",
+     "TestReviewRevokedStreamCannotFinalizeACommand"),
+    ("delivery reports the open window", CMD, "store.go", "\t\t\td.Open = append(d.Open, c.ID)\n", "",
+     "TestDeliveryListsTheOpenWindow"),
+    ("stream keeps sent commands that are open", CONTROL, "stream.go", "return !slices.Contains(d.Open, id)",
+     "return slices.Contains(d.Open, id)", "TestStreamDeliversCommandsAndAcceptsAcknowledgements"),
 ]
 
 
@@ -346,7 +412,12 @@ def run(directory, package, pattern):
 def main():
     caught = skipped = 0
     has_database = bool(os.environ.get("MIMAS_TEST_DATABASE_URL"))
+    # MIMAS_MUTATION_FILTER=<text> runs only the cases whose name contains it
+    # (a quick check while writing new cases; CI always runs all of them).
+    only = os.environ.get("MIMAS_MUTATION_FILTER", "")
     for name, package, filename, original, replacement, pattern in CASES:
+        if only and only not in name:
+            continue
         if package in NEEDS_DATABASE and not has_database:
             skipped += 1
             print("SKIPPED (no database) " + name, flush=True)
@@ -370,7 +441,8 @@ def main():
                 raise SystemExit("SURVIVED or invalid: " + name + "\n" + output)
             caught += 1
             print("CAUGHT " + name, flush=True)
-    print(f"{caught}/{len(CASES)} panel mutations caught" + (f", {skipped} skipped without a database" if skipped else ""))
+    total = sum(1 for c in CASES if not only or only in c[0])
+    print(f"{caught}/{total} panel mutations caught" + (f", {skipped} skipped without a database" if skipped else ""))
     if os.environ.get("MIMAS_TEST_DATABASE_REQUIRED") == "1" and skipped:
         raise SystemExit("database mutations were skipped although a database is required")
 

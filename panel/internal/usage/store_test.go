@@ -289,33 +289,70 @@ func TestParallelDeliveriesOfTwoNodesCountEveryByteOnce(t *testing.T) {
 	}
 }
 
-// The same delivery of one node many times at once (resent while the first
-// is still in flight): one applies it, the others see it stored.
+// The same delivery of one node twice at once (resent while the first is
+// still in flight). The first is held inside its transaction on the right's
+// ledger row; the second starts while the first has not committed: it must
+// wait for the node's progress row and then see the batches stored, not
+// insert them again.
 func TestParallelDeliveriesOfOneNodeApplyOnce(t *testing.T) {
 	s, pool := fixture(t)
 	r := rights(t, pool, "alice")[0]
 	n := node(t, pool, "eu-1")
 	batches := []Batch{batch(1, 1, r, KindUsage, 10, 10, 10, 10), batch(2, 1, r, KindUsage, 1, 1, 11, 11)}
-	// The node's progress row exists already, as after its first delivery:
-	// creating it would serialize the deliveries by itself.
+	// The node's progress row and the right's ledger row exist, as after
+	// earlier deliveries.
 	if _, err := s.Ingest(testCtx(t), nil, n, nil); err != nil {
 		t.Fatal(err)
 	}
-	var wg sync.WaitGroup
-	errs := make(chan error, 16)
-	for range 16 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if acked, err := s.Ingest(context.Background(), nil, n, batches); err != nil || acked != 2 {
-				errs <- fmt.Errorf("acked %d: %w", acked, err)
-			}
-		}()
-	}
-	wg.Wait()
-	close(errs)
-	for err := range errs {
+	if _, err := pool.Exec(testCtx(t), `INSERT INTO mimas.quota_ledger (entitlement_id) VALUES ($1)`, r); err != nil {
 		t.Fatal(err)
+	}
+	hold, err := pool.Begin(testCtx(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hold.Rollback(context.Background())
+	if _, err := hold.Exec(testCtx(t), `SELECT 1 FROM mimas.quota_ledger WHERE entitlement_id = $1 FOR UPDATE`, r); err != nil {
+		t.Fatal(err)
+	}
+	type result struct {
+		acked int64
+		err   error
+	}
+	first, second := make(chan result, 1), make(chan result, 1)
+	deliver := func(out chan result) {
+		acked, err := s.Ingest(context.Background(), nil, n, batches)
+		out <- result{acked, err}
+	}
+	waiting := func(want int) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			var count int
+			if err := pool.QueryRow(testCtx(t), `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()
+				AND wait_event_type = 'Lock'`).Scan(&count); err != nil {
+				t.Fatal(err)
+			}
+			if count >= want {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%d deliveries waiting for a lock, want %d", count, want)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	go deliver(first)
+	waiting(1) // the first wrote its batches and waits for the ledger row
+	go deliver(second)
+	waiting(2) // the second waits too: for the progress row (or, without it, for the batch rows)
+	if err := hold.Commit(testCtx(t)); err != nil {
+		t.Fatal(err)
+	}
+	for _, ch := range []chan result{first, second} {
+		if res := <-ch; res.err != nil || res.acked != 2 {
+			t.Fatalf("a delivery: acked %d, %v", res.acked, res.err)
+		}
 	}
 	if u := usageOf(t, s, r); u != (Usage{Up: 11, Down: 11}) {
 		t.Fatalf("usage: %+v", u)

@@ -131,10 +131,13 @@ func TestUsageSimulationCountsEveryByteOnce(t *testing.T) {
 	}
 	// What the faults amounted to over all seeds: a run without them would
 	// prove nothing.
-	var lostAcks, gaps, restarts, tailRights int
+	var ran, lostAcks, gaps, restarts, tailRights int
 	defer func() {
+		if ran == 0 {
+			return // every seed was skipped (no database)
+		}
 		t.Logf("%d seeds: %d lost acknowledgements, %d deliveries with a gap, %d engine restarts, %d rights with an unknown tail",
-			seeds, lostAcks, gaps, restarts, tailRights)
+			ran, lostAcks, gaps, restarts, tailRights)
 		if lostAcks == 0 || gaps == 0 || restarts == 0 || tailRights == 0 {
 			t.Errorf("the simulation did not exercise every fault")
 		}
@@ -142,6 +145,7 @@ func TestUsageSimulationCountsEveryByteOnce(t *testing.T) {
 	for seed := range seeds {
 		t.Run(fmt.Sprint("seed-", seed), func(t *testing.T) {
 			e := newEnv(t)
+			ran++
 			rights := []string{e.grant("a", "active", 1), e.grant("b", "active", 1), e.grant("c", "active", 1)}
 			a := e.agent("eu-1")
 			rng := rand.New(rand.NewPCG(uint64(seed), 7))

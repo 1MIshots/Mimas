@@ -1,0 +1,62 @@
+package api
+
+import (
+	"log/slog"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/1mishots/mimas/panel/internal/auth"
+)
+
+// ADR-0019: only an administrator session manages nodes and their tokens.
+
+func TestAdministratorManagesNodesAndEnrollmentTokens(t *testing.T) {
+	e := newEnv(t)
+	e.setUp()
+	session := e.login()
+	r := e.expect(e.do("POST", "/api/v1/nodes", session, map[string]string{"name": "eu-1"}), 201, "create node")
+	id := r.body["id"].(string)
+	e.expect(e.do("POST", "/api/v1/nodes", session, map[string]string{"name": "eu-1"}), 409, "duplicate name")
+	e.expect(e.do("POST", "/api/v1/nodes", session, map[string]string{"name": "EU 1"}), 400, "bad name")
+	r = e.expect(e.do("POST", "/api/v1/nodes/"+id+"/enrollment-tokens", session, map[string]string{"expires_in": "1h"}), 201, "token")
+	token := r.body["token"].(string)
+	if !strings.HasPrefix(token, "mimas_enroll_") || len(r.body["ca_fingerprint"].(string)) != 64 || r.header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("token reply: %s", r.raw)
+	}
+	e.expect(e.do("POST", "/api/v1/nodes/"+id+"/enrollment-tokens", session, map[string]string{"expires_in": "48h"}), 400, "too long token")
+	e.expect(e.do("POST", "/api/v1/nodes/00000000-0000-0000-0000-000000000000/enrollment-tokens", session, map[string]string{"expires_in": "1h"}), 404, "unknown node")
+	r = e.expect(e.do("GET", "/api/v1/nodes", session, nil), 200, "list")
+	if strings.Contains(r.raw, token) || !strings.Contains(r.raw, `"name":"eu-1"`) {
+		t.Fatalf("list: %s", r.raw)
+	}
+	e.expect(e.do("DELETE", "/api/v1/nodes/"+id+"/certificate", session, nil), 204, "revoke")
+	e.expect(e.do("DELETE", "/api/v1/nodes/not-a-node/certificate", session, nil), 404, "revoke unknown")
+	if logs := e.logs.String(); strings.Contains(logs, token) || strings.Contains(logs, token[len("mimas_enroll_"):]) {
+		t.Fatal("enrollment token in the log")
+	}
+}
+
+func TestAPITokensCannotManageNodes(t *testing.T) {
+	e := newEnv(t)
+	e.setUp()
+	session := e.login()
+	_, token := e.apiToken(session, auth.Scopes()...)
+	e.expect(e.do("POST", "/api/v1/nodes", token, map[string]string{"name": "eu-1"}), 403, "API token creates a node")
+	e.expect(e.do("GET", "/api/v1/nodes", token, nil), 403, "API token lists nodes")
+}
+
+func TestNodeRoutesAnswer503WithoutAControlEndpoint(t *testing.T) {
+	e := newEnv(t)
+	e.setUp()
+	session := e.login()
+	logger := slog.New(slog.NewTextHandler(e.logs, nil))
+	svc, err := auth.NewService(e.pool, auth.Hasher{Iterations: 1000}, auth.DefaultPolicy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(New(svc, e.pool, nil, logger))
+	defer srv.Close()
+	e.url = srv.URL
+	e.expect(e.do("GET", "/api/v1/nodes", session, nil), 503, "no control endpoint")
+}

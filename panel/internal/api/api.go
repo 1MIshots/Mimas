@@ -27,6 +27,7 @@ import (
 
 	"github.com/1mishots/mimas/panel/internal/auth"
 	"github.com/1mishots/mimas/panel/internal/entitlements"
+	"github.com/1mishots/mimas/panel/internal/nodes"
 )
 
 const maxBodyBytes = 16 << 10
@@ -35,12 +36,13 @@ type handler struct {
 	svc    *auth.Service
 	pool   *pgxpool.Pool
 	rights *entitlements.Store
+	nodes  *nodes.Store // nil when the control endpoint is not configured
 	logger *slog.Logger
 }
 
 // New returns the /api/v1 handler.
-func New(svc *auth.Service, pool *pgxpool.Pool, logger *slog.Logger) http.Handler {
-	h := &handler{svc: svc, pool: pool, rights: entitlements.New(pool), logger: logger}
+func New(svc *auth.Service, pool *pgxpool.Pool, nodeStore *nodes.Store, logger *slog.Logger) http.Handler {
+	h := &handler{svc: svc, pool: pool, rights: entitlements.New(pool), nodes: nodeStore, logger: logger}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v1/setup", h.setup)
 	mux.HandleFunc("POST /api/v1/sessions", h.login)
@@ -53,6 +55,10 @@ func New(svc *auth.Service, pool *pgxpool.Pool, logger *slog.Logger) http.Handle
 	mux.HandleFunc("PUT /api/v1/entitlements/{external_id}", h.authenticated(h.requireScope(auth.ScopeEntitlementsWrite, h.integration(h.putEntitlement))))
 	mux.HandleFunc("GET /api/v1/entitlements/{external_id}", h.authenticated(h.requireScope(auth.ScopeEntitlementsRead, h.integration(h.getEntitlement))))
 	mux.HandleFunc("GET /api/v1/entitlements", h.authenticated(h.requireScope(auth.ScopeEntitlementsRead, h.integration(h.listEntitlements))))
+	mux.HandleFunc("POST /api/v1/nodes", h.authenticated(h.administrator(h.createNode)))
+	mux.HandleFunc("GET /api/v1/nodes", h.authenticated(h.administrator(h.listNodes)))
+	mux.HandleFunc("POST /api/v1/nodes/{id}/enrollment-tokens", h.authenticated(h.administrator(h.enrollmentToken)))
+	mux.HandleFunc("DELETE /api/v1/nodes/{id}/certificate", h.authenticated(h.administrator(h.revokeNodeCertificate)))
 	return mux
 }
 
@@ -280,6 +286,14 @@ func (h *handler) fail(w http.ResponseWriter, operation string, err error) {
 		status, code, message = http.StatusConflict, "event_id_reused", err.Error()
 	case errors.Is(err, entitlements.ErrNotFound):
 		status, code, message = http.StatusNotFound, "not_found", err.Error()
+	case errors.Is(err, nodes.ErrInvalid):
+		status, code, message = http.StatusBadRequest, "bad_request", err.Error()
+	case errors.Is(err, nodes.ErrExists):
+		status, code, message = http.StatusConflict, "exists", err.Error()
+	case errors.Is(err, nodes.ErrNotFound):
+		status, code, message = http.StatusNotFound, "not_found", err.Error()
+	case errors.Is(err, errControlOff):
+		status, code, message = http.StatusServiceUnavailable, "control_not_configured", err.Error()
 	case errors.Is(err, auth.ErrAlreadySetUp):
 		status, code, message = http.StatusConflict, "already_set_up", err.Error()
 	default:

@@ -174,3 +174,37 @@ func TestMissingConfigFileIsAnError(t *testing.T) {
 		t.Fatalf("missing config = %v", err)
 	}
 }
+
+// ADR-0019: the control endpoint block is optional; when present, every
+// field is required.
+func TestControlSettingsAreOptionalButComplete(t *testing.T) {
+	path, _ := valid(t, "6h")
+	cfg, err := Load(path)
+	if err != nil || cfg.Control != nil {
+		t.Fatalf("without a control block: %+v %v", cfg.Control, err)
+	}
+	dir := t.TempDir()
+	secret := write(t, dir, "database-url", dsn+"\n", 0o600)
+	full := `"listen":"0.0.0.0:8443","ca_key_file":"/etc/mimas/keys/node-ca.key","ca_cert_file":"/etc/mimas/node-ca.crt","server_names":["panel.example"]`
+	load := func(control string) (Config, error) {
+		body := fmt.Sprintf(`{"listen":"127.0.0.1:8080","database_url_file":%q,"authorization_lease_ttl":"6h","control":{%s}}`, secret, control)
+		return Load(write(t, dir, "panel.json", body, 0o600))
+	}
+	cfg, err = load(full)
+	if err != nil || cfg.Control == nil || cfg.Control.Listen != "0.0.0.0:8443" || len(cfg.Control.ServerNames) != 1 {
+		t.Fatalf("full control block: %+v %v", cfg.Control, err)
+	}
+	for name, control := range map[string]string{
+		"no listen":       strings.Replace(full, `"listen":"0.0.0.0:8443",`, "", 1),
+		"bad listen":      strings.Replace(full, "0.0.0.0:8443", "8443", 1),
+		"no key":          strings.Replace(full, `"ca_key_file":"/etc/mimas/keys/node-ca.key",`, "", 1),
+		"no certificate":  strings.Replace(full, `"ca_cert_file":"/etc/mimas/node-ca.crt",`, "", 1),
+		"no server names": strings.Replace(full, `["panel.example"]`, `[]`, 1),
+		"empty name":      strings.Replace(full, `["panel.example"]`, `[""]`, 1),
+		"unknown field":   full + `,"insecure":true`,
+	} {
+		if _, err := load(control); err == nil {
+			t.Fatalf("%s accepted", name)
+		}
+	}
+}

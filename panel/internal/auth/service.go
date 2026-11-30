@@ -240,9 +240,20 @@ func (s *Service) CompleteSetup(ctx context.Context, setupToken, username, passw
 	}
 	admin := Admin{Username: username}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// Lock the token row, then check and spend it with the real clock:
+		// now() is the transaction start, and a condition checked before a
+		// lock wait is not re-checked when the other transaction leaves the
+		// row unchanged (same class as the Codex finding on PR #24).
 		var tokenID string
-		err := tx.QueryRow(ctx, `UPDATE mimas.setup_tokens SET used_at = now()
-			WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now() RETURNING id`, digest(setupToken)).Scan(&tokenID)
+		err := tx.QueryRow(ctx, `SELECT id FROM mimas.setup_tokens WHERE token_hash = $1 FOR UPDATE`, digest(setupToken)).Scan(&tokenID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrInvalidSetupToken
+		}
+		if err != nil {
+			return err
+		}
+		err = tx.QueryRow(ctx, `UPDATE mimas.setup_tokens SET used_at = clock_timestamp()
+			WHERE id = $1 AND used_at IS NULL AND expires_at > clock_timestamp() RETURNING id`, tokenID).Scan(&tokenID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrInvalidSetupToken
 		}

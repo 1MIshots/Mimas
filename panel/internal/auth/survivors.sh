@@ -8,7 +8,7 @@
 set -euo pipefail
 root=$(pwd)
 tests='^(TestSetup.*|TestParallelSetup.*|TestWrongSetupToken.*)$'
-for mutation in 's/AND used_at IS NULL AND expires_at > now() RETURNING id/AND expires_at > now() RETURNING id/'; do
+for mutation in 's/AND used_at IS NULL AND expires_at > clock_timestamp() RETURNING id/AND expires_at > clock_timestamp() RETURNING id/'; do
 	work=$(mktemp -d)
 	cp "$root/go.mod" "$root/go.sum" "$work/"
 	cp -r "$root/panel" "$work/panel"

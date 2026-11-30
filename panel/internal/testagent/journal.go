@@ -24,8 +24,12 @@ import (
 var (
 	ErrCounterRegressed = errors.New("an engine counter went down within one run")
 	ErrCounterMissing   = errors.New("a known engine counter is missing within one run")
-	ErrBacklog          = errors.New("the usage queue is full; bytes stay in the engine counters")
-	ErrNotServed        = errors.New("the right is not served by this engine run")
+	ErrBacklog          = errors.New("the usage queue has no room for this record; bytes stay in the engine counters")
+	// ErrQueueTooSmall: even an empty queue cannot hold one reading. The
+	// queue must hold at least one batch per served right (the real agent
+	// sizes it from its Access State); readings are never split.
+	ErrQueueTooSmall = errors.New("the usage queue is smaller than one reading")
+	ErrNotServed     = errors.New("the right is not served by this engine run")
 )
 
 // Engine is a double of the engine's per-right counters: cumulative within
@@ -55,7 +59,11 @@ type journal struct {
 	epoch    int64
 	run      string
 	served   map[string]bool
-	lastSeen map[string][2]int64
+	lastSeen map[string][2]int64 // the last reading of every right the run serves
+	// finals holds the final cumulative counters of rights removed from
+	// this run: the engine may keep such a counter (Xray keeps cumulative
+	// stats after removal, A0-01) or drop it.
+	finals   map[string][2]int64
 	nextSeq  int64
 	pending  []usage.Batch
 	maxQueue int
@@ -71,12 +79,17 @@ func (j *journal) issue(right, kind string, up, down int64, cum [2]int64) usage.
 
 // StartEngine records a new engine run before it starts: every right the
 // previous run served gets a lost record, and a new counter epoch begins.
-// The engine double's counters start from zero.
-func (a *Agent) StartEngine(run string, rights []string) {
+// The engine double's counters start from zero. When the queue has no room
+// for the lost records the run does not start (ErrBacklog): they must be
+// recorded first, and a stopped engine moves no bytes.
+func (a *Agent) StartEngine(run string, rights []string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	j := &a.journal
 	if j.run != "" {
+		if len(j.pending)+len(j.served) > j.maxQueue {
+			return fmt.Errorf("%w: %d lost records", ErrBacklog, len(j.served))
+		}
 		for _, right := range slices.Sorted(maps.Keys(j.served)) {
 			j.issue(right, usage.KindLost, 0, 0, j.lastSeen[right])
 		}
@@ -88,21 +101,24 @@ func (a *Agent) StartEngine(run string, rights []string) {
 		j.served[right] = true
 	}
 	j.lastSeen = map[string][2]int64{}
+	j.finals = map[string][2]int64{}
 	a.Engine.mu.Lock()
 	a.Engine.run, a.Engine.counters = run, map[string][2]int64{}
 	a.Engine.mu.Unlock()
+	return nil
 }
 
 // Collect reads the engine counters without reset and records the bytes
 // since the last reading as batches. A counter that went down or vanished
-// within the run is an error, not zero; a full queue refuses before reading.
+// within the run is an error, not zero. A reading is recorded whole or not
+// at all: when its batches do not fit the free room of the queue it is
+// refused (ErrBacklog) and the bytes stay in the engine counters for a later
+// reading (Codex review of PR #28). A right removed with a final reading is
+// skipped while its counter stays at the final value or is gone.
 func (a *Agent) Collect() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	j := &a.journal
-	if len(j.pending) >= j.maxQueue {
-		return ErrBacklog
-	}
 	run, counters := a.Engine.read()
 	if run != j.run {
 		return fmt.Errorf("reading of engine run %q, journal at %q", run, j.run)
@@ -121,6 +137,9 @@ func (a *Agent) Collect() error {
 	var changes []change
 	for _, right := range slices.Sorted(maps.Keys(counters)) {
 		if !j.served[right] {
+			if final, ok := j.finals[right]; ok && counters[right] == final {
+				continue // the counter kept after the final reading
+			}
 			return fmt.Errorf("%w: %s", ErrNotServed, right)
 		}
 		cur, prev := counters[right], next[right]
@@ -131,6 +150,12 @@ func (a *Agent) Collect() error {
 		if cur != prev {
 			changes = append(changes, change{right, cur[0] - prev[0], cur[1] - prev[1], cur})
 		}
+	}
+	if free := j.maxQueue - len(j.pending); len(changes) > free {
+		if len(j.pending) == 0 {
+			return fmt.Errorf("%w: %w: %d rights changed, the queue holds %d", ErrBacklog, ErrQueueTooSmall, len(changes), j.maxQueue)
+		}
+		return fmt.Errorf("%w: %d batches, %d free", ErrBacklog, len(changes), free)
 	}
 	// The new last reading and its batches are recorded together, before
 	// anything is sent.
@@ -158,9 +183,10 @@ func (a *Agent) Finalize(right string) error {
 	if cur[0] < prev[0] || cur[1] < prev[1] {
 		return fmt.Errorf("%w: %s", ErrCounterRegressed, right)
 	}
-	j.lastSeen[right] = cur
 	j.issue(right, usage.KindFinal, cur[0]-prev[0], cur[1]-prev[1], cur)
 	delete(j.served, right)
+	delete(j.lastSeen, right)
+	j.finals[right] = cur
 	return nil
 }
 

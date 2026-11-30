@@ -483,6 +483,19 @@ CASES = [
      "TestParallelDeliveriesOfOneNodeApplyOnce"),
     ("ledger rows in one order", USAGE, "store.go", "slices.SortFunc(rights, strings.Compare)", "_ = strings.Compare",
      "TestParallelDeliveriesOfTwoNodesCountEveryByteOnce"),
+    # Codex review of PR #28.
+    ("the delivery sum never wraps", USAGE, "store.go", "if b.Up > math.MaxInt64-t.up || b.Down > math.MaxInt64-t.down {",
+     "if false {", "TestReviewDeliveryTotalCannotWrapAcrossEpochs"),
+    ("a finalized counter kept by the engine is skipped", AGENT, "journal.go", "ok && counters[right] == final {", "ok && len(final) == 0 {",
+     "TestReviewFinalizingOneRightDoesNotStopOtherCounters"),
+    ("a finalized right that moves bytes is an error", AGENT, "journal.go", "ok && counters[right] == final {", "ok && len(final) == 2 {",
+     "TestFinalizeRecordsTheLastReadingAndStopsServing"),
+    ("a final reading leaves the last reading", AGENT, "journal.go", "\tdelete(j.lastSeen, right)\n", "",
+     "TestAFinalizedRightNeitherBlocksNorRepeats"),
+    ("a reading must fit the free room", AGENT, "journal.go", "len(changes) > free {", "len(changes) > free+len(changes) {",
+     "TestReviewCollectRespectsRemainingQueueCapacity|TestAReadingThatDoesNotFitIsRefusedWhole"),
+    ("a restart needs room for its lost records", AGENT, "journal.go", "if len(j.pending)+len(j.served) > j.maxQueue {", "if false {",
+     "TestARestartWaitsForRoomForTheLostRecords"),
     ("usage delivery runs the guard", CONTROL, "../usage/store.go", "\t\tif guard != nil {\n\t\t\tif err := guard(ctx, tx); err != nil {",
      "\t\tif guard != nil && false {\n\t\t\tif err := guard(ctx, tx); err != nil {", "TestARequestRacingARevocationChangesNothing"),
     ("usage delivery guarded", CONTROL, "usage.go", "h.usage.Ingest(r.Context(), h.guard(r), nodeID, in.Batches)",
@@ -498,8 +511,6 @@ CASES = [
      "\t\tif false {\n\t\t\treturn fmt.Errorf(\"%w: %s\", ErrCounterRegressed, right)\n\t\t}\n\t\tnext[right]", "TestACounterThatGoesDownOrVanishesIsAnError"),
     ("a vanished counter is an error", AGENT, "journal.go", "\t\tif _, ok := counters[right]; !ok {", "\t\tif _, ok := counters[right]; ok && !ok {",
      "TestACounterThatGoesDownOrVanishesIsAnError"),
-    ("a full queue refuses before reading", AGENT, "journal.go", "\tif len(j.pending) >= j.maxQueue {\n\t\treturn ErrBacklog\n\t}\n\trun, counters",
-     "\tif false {\n\t\treturn ErrBacklog\n\t}\n\trun, counters", "TestAFullQueueRefusesBeforeReading"),
 ]
 
 

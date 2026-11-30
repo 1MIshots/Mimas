@@ -170,7 +170,14 @@ func (s *Store) Ingest(ctx context.Context, guard Guard, nodeID string, batches 
 				return err
 			}
 			chains[key] = counters{b.CumUp, b.CumDown}
+			// The sum over the delivery is checked before every addition:
+			// batches of different counter epochs each continue their own
+			// chain, yet their sum can still pass the int64 range (Codex
+			// review of PR #28).
 			t := totals[b.EntitlementID]
+			if b.Up > math.MaxInt64-t.up || b.Down > math.MaxInt64-t.down {
+				return fmt.Errorf("%w: the usage of %s in one delivery would overflow", ErrInvalid, b.EntitlementID)
+			}
 			totals[b.EntitlementID] = counters{t.up + b.Up, t.down + b.Down}
 			if b.Kind == KindLost {
 				uncertain[b.EntitlementID] = true

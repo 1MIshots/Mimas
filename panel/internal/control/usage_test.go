@@ -43,7 +43,9 @@ func TestUsageReachesTheLedgerOnceDespiteALostAck(t *testing.T) {
 	e := newEnv(t)
 	alice, bob := e.grant("alice", "active", 1), e.grant("bob", "active", 1)
 	a := e.agent("eu-1")
-	a.StartEngine("run-1", []string{alice, bob})
+	if err := a.StartEngine("run-1", []string{alice, bob}); err != nil {
+		t.Fatal(err)
+	}
 	a.Engine.Traffic(alice, 100, 1000)
 	a.Engine.Traffic(bob, 7, 70)
 	if err := a.Collect(); err != nil {
@@ -71,13 +73,17 @@ func TestAnEngineRestartMarksTheUnknownTail(t *testing.T) {
 	e := newEnv(t)
 	alice := e.grant("alice", "active", 1)
 	a := e.agent("eu-1")
-	a.StartEngine("run-1", []string{alice})
+	if err := a.StartEngine("run-1", []string{alice}); err != nil {
+		t.Fatal(err)
+	}
 	a.Engine.Traffic(alice, 10, 10)
 	if err := a.Collect(); err != nil {
 		t.Fatal(err)
 	}
 	a.Engine.Traffic(alice, 5, 5) // never read: the run dies
-	a.StartEngine("run-2", []string{alice})
+	if err := a.StartEngine("run-2", []string{alice}); err != nil {
+		t.Fatal(err)
+	}
 	a.Engine.Traffic(alice, 1, 2)
 	if err := a.Collect(); err != nil {
 		t.Fatal(err)
@@ -153,7 +159,9 @@ func TestUsageSimulationCountsEveryByteOnce(t *testing.T) {
 			tail := map[string][2]int64{}
 			unread := map[string][2]int64{} // moved in the current run since the last reading
 			run := 1
-			a.StartEngine("run-1", rights)
+			if err := a.StartEngine("run-1", rights); err != nil {
+				t.Fatal(err)
+			}
 			for range steps {
 				switch op := rng.IntN(10); {
 				case op < 4:
@@ -200,7 +208,9 @@ func TestUsageSimulationCountsEveryByteOnce(t *testing.T) {
 					unread = map[string][2]int64{}
 					run++
 					restarts++
-					a.StartEngine(fmt.Sprint("run-", run), rights)
+					if err := a.StartEngine(fmt.Sprint("run-", run), rights); err != nil {
+						t.Fatal(err)
+					}
 				}
 			}
 			if err := a.Collect(); err != nil {

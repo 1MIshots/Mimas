@@ -144,7 +144,9 @@ func TestAccessStateReachesTheTestAgent(t *testing.T) {
 	// ledger; a lost acknowledgement before the panel restarts is repaired
 	// by resending after it, without doubling.
 	aliceID, carolID := after["alice"]["entitlement_id"].(string), after["carol"]["entitlement_id"].(string)
-	agent.StartEngine("run-1", []string{aliceID, carolID})
+	if err := agent.StartEngine("run-1", []string{aliceID, carolID}); err != nil {
+		t.Fatal(err)
+	}
 	agent.Engine.Traffic(aliceID, 1000, 20000)
 	agent.Engine.Traffic(carolID, 30, 400)
 	if err := agent.Collect(); err != nil {
@@ -184,7 +186,9 @@ func TestAccessStateReachesTheTestAgent(t *testing.T) {
 	// The engine dies with bytes after the last reading: carol's tail is
 	// unknown, so her usage is uncertain.
 	agent.Engine.Traffic(carolID, 9, 9)
-	agent.StartEngine("run-2", []string{aliceID, carolID})
+	if err := agent.StartEngine("run-2", []string{aliceID, carolID}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := agent.Deliver(ctx, nil); err != nil {
 		t.Fatal(err)
 	}

@@ -21,7 +21,9 @@ func newJournalAgent() *Agent {
 
 func TestCollectRecordsDeltasFromTheLastReading(t *testing.T) {
 	a := newJournalAgent()
-	a.StartEngine("run-1", []string{rightA, rightB})
+	if err := a.StartEngine("run-1", []string{rightA, rightB}); err != nil {
+		t.Fatal(err)
+	}
 	a.Engine.Traffic(rightA, 10, 100)
 	if err := a.Collect(); err != nil {
 		t.Fatal(err)
@@ -45,12 +47,16 @@ func TestCollectRecordsDeltasFromTheLastReading(t *testing.T) {
 
 func TestARestartGivesEveryServedRightALostRecordAndANewEpoch(t *testing.T) {
 	a := newJournalAgent()
-	a.StartEngine("run-1", []string{rightA, rightB})
+	if err := a.StartEngine("run-1", []string{rightA, rightB}); err != nil {
+		t.Fatal(err)
+	}
 	a.Engine.Traffic(rightA, 10, 10)
 	if err := a.Collect(); err != nil {
 		t.Fatal(err)
 	}
-	a.StartEngine("run-2", []string{rightA})
+	if err := a.StartEngine("run-2", []string{rightA}); err != nil {
+		t.Fatal(err)
+	}
 	a.Engine.Traffic(rightA, 1, 1)
 	if err := a.Collect(); err != nil {
 		t.Fatal(err)
@@ -71,7 +77,9 @@ func TestARestartGivesEveryServedRightALostRecordAndANewEpoch(t *testing.T) {
 
 func TestACounterThatGoesDownOrVanishesIsAnError(t *testing.T) {
 	a := newJournalAgent()
-	a.StartEngine("run-1", []string{rightA, rightB})
+	if err := a.StartEngine("run-1", []string{rightA, rightB}); err != nil {
+		t.Fatal(err)
+	}
 	a.Engine.Traffic(rightA, 10, 10)
 	if err := a.Collect(); err != nil {
 		t.Fatal(err)
@@ -92,7 +100,9 @@ func TestACounterThatGoesDownOrVanishesIsAnError(t *testing.T) {
 func TestAFullQueueRefusesBeforeReading(t *testing.T) {
 	a := newJournalAgent()
 	a.SetUsageQueueLimit(1)
-	a.StartEngine("run-1", []string{rightA})
+	if err := a.StartEngine("run-1", []string{rightA}); err != nil {
+		t.Fatal(err)
+	}
 	a.Engine.Traffic(rightA, 1, 1)
 	if err := a.Collect(); err != nil {
 		t.Fatal(err)
@@ -113,7 +123,9 @@ func TestAFullQueueRefusesBeforeReading(t *testing.T) {
 
 func TestFinalizeRecordsTheLastReadingAndStopsServing(t *testing.T) {
 	a := newJournalAgent()
-	a.StartEngine("run-1", []string{rightA})
+	if err := a.StartEngine("run-1", []string{rightA}); err != nil {
+		t.Fatal(err)
+	}
 	a.Engine.Traffic(rightA, 3, 4)
 	if err := a.Finalize(rightA); err != nil {
 		t.Fatal(err)
@@ -127,5 +139,118 @@ func TestFinalizeRecordsTheLastReadingAndStopsServing(t *testing.T) {
 	a.Engine.Traffic(rightA, 1, 1) // a removed right moving bytes is a fault of the engine
 	if err := a.Collect(); !errors.Is(err, ErrNotServed) {
 		t.Fatalf("bytes of a right no longer served: %v", err)
+	}
+}
+
+// A right removed with a final reading: its counter may stay at the final
+// value or vanish; either way the other rights are read on, and the final
+// bytes are not counted again (Codex review of PR #28).
+func TestAFinalizedRightNeitherBlocksNorRepeats(t *testing.T) {
+	a := newJournalAgent()
+	if err := a.StartEngine("run-1", []string{rightA, rightB}); err != nil {
+		t.Fatal(err)
+	}
+	a.Engine.Traffic(rightA, 4, 4)
+	if err := a.Collect(); err != nil { // A has a last reading before its final one
+		t.Fatal(err)
+	}
+	a.Engine.Traffic(rightA, 6, 6)
+	a.Engine.Traffic(rightB, 1, 1)
+	if err := a.Finalize(rightA); err != nil {
+		t.Fatal(err)
+	}
+	a.Engine.Traffic(rightB, 2, 2)
+	if err := a.Collect(); err != nil {
+		t.Fatalf("counter kept at the final value: %v", err)
+	}
+	delete(a.Engine.counters, rightA) // the engine dropped it
+	a.Engine.Traffic(rightB, 4, 4)
+	if err := a.Collect(); err != nil {
+		t.Fatalf("counter dropped after the final reading: %v", err)
+	}
+	var upA, upB int64
+	for _, b := range a.Pending() {
+		if b.EntitlementID == rightA {
+			upA += b.Up
+		} else {
+			upB += b.Up
+		}
+	}
+	if upA != 10 || upB != 7 {
+		t.Fatalf("counted A %d (want 10, once), B %d (want 7)", upA, upB)
+	}
+	// An active right's missing counter is still an error.
+	delete(a.Engine.counters, rightB)
+	if err := a.Collect(); !errors.Is(err, ErrCounterMissing) {
+		t.Fatalf("missing counter of an active right: %v", err)
+	}
+}
+
+// A reading is recorded whole or not at all; refused, its bytes come with a
+// later reading once there is room.
+func TestAReadingThatDoesNotFitIsRefusedWhole(t *testing.T) {
+	a := newJournalAgent()
+	a.SetUsageQueueLimit(3)
+	if err := a.StartEngine("run-1", []string{rightA, rightB}); err != nil {
+		t.Fatal(err)
+	}
+	a.Engine.Traffic(rightA, 1, 1)
+	if err := a.Collect(); err != nil {
+		t.Fatal(err)
+	}
+	a.Engine.Traffic(rightA, 1, 1)
+	if err := a.Collect(); err != nil {
+		t.Fatal(err)
+	}
+	a.Engine.Traffic(rightA, 5, 5)
+	a.Engine.Traffic(rightB, 7, 7)
+	if err := a.Collect(); !errors.Is(err, ErrBacklog) || errors.Is(err, ErrQueueTooSmall) {
+		t.Fatalf("two batches, one free: %v", err)
+	}
+	if len(a.Pending()) != 2 {
+		t.Fatalf("a refused reading changed the queue: %d", len(a.Pending()))
+	}
+	a.journal.pending = nil // delivered
+	if err := a.Collect(); err != nil {
+		t.Fatal(err)
+	}
+	p := a.Pending()
+	if len(p) != 2 || p[0].Up != 5 || p[0].CumUp != 7 || p[1].Up != 7 {
+		t.Fatalf("the refused bytes in the next reading: %+v", p)
+	}
+	// More changed rights than the whole queue: refused, and said so.
+	a.SetUsageQueueLimit(1)
+	a.journal.pending = nil
+	a.Engine.Traffic(rightA, 1, 1)
+	a.Engine.Traffic(rightB, 1, 1)
+	if err := a.Collect(); !errors.Is(err, ErrBacklog) || !errors.Is(err, ErrQueueTooSmall) {
+		t.Fatalf("a reading larger than the queue: %v", err)
+	}
+}
+
+// The lost records of a restart need room too; without it the new run does
+// not start.
+func TestARestartWaitsForRoomForTheLostRecords(t *testing.T) {
+	a := newJournalAgent()
+	a.SetUsageQueueLimit(2)
+	if err := a.StartEngine("run-1", []string{rightA, rightB}); err != nil {
+		t.Fatal(err)
+	}
+	a.Engine.Traffic(rightA, 1, 1)
+	if err := a.Collect(); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.StartEngine("run-2", []string{rightA, rightB}); !errors.Is(err, ErrBacklog) {
+		t.Fatalf("two lost records, one free: %v", err)
+	}
+	if a.journal.run != "run-1" || a.Engine.run != "run-1" || len(a.Pending()) != 1 {
+		t.Fatalf("a refused restart changed the state: run %q/%q, %d pending", a.journal.run, a.Engine.run, len(a.Pending()))
+	}
+	a.journal.pending = nil
+	if err := a.StartEngine("run-2", []string{rightA, rightB}); err != nil {
+		t.Fatal(err)
+	}
+	if p := a.Pending(); len(p) != 2 || p[0].Kind != usage.KindLost {
+		t.Fatalf("lost records: %+v", p)
 	}
 }

@@ -26,6 +26,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/1mishots/mimas/panel/internal/auth"
+	"github.com/1mishots/mimas/panel/internal/entitlements"
 )
 
 const maxBodyBytes = 16 << 10
@@ -33,12 +34,13 @@ const maxBodyBytes = 16 << 10
 type handler struct {
 	svc    *auth.Service
 	pool   *pgxpool.Pool
+	rights *entitlements.Store
 	logger *slog.Logger
 }
 
 // New returns the /api/v1 handler.
 func New(svc *auth.Service, pool *pgxpool.Pool, logger *slog.Logger) http.Handler {
-	h := &handler{svc: svc, pool: pool, logger: logger}
+	h := &handler{svc: svc, pool: pool, rights: entitlements.New(pool), logger: logger}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v1/setup", h.setup)
 	mux.HandleFunc("POST /api/v1/sessions", h.login)
@@ -48,6 +50,9 @@ func New(svc *auth.Service, pool *pgxpool.Pool, logger *slog.Logger) http.Handle
 	mux.HandleFunc("GET /api/v1/api-tokens", h.authenticated(h.listTokens))
 	mux.HandleFunc("DELETE /api/v1/api-tokens/{id}", h.authenticated(h.revokeToken))
 	mux.HandleFunc("GET /api/v1/users", h.authenticated(h.requireScope(auth.ScopeUsersRead, h.listUsers)))
+	mux.HandleFunc("PUT /api/v1/entitlements/{external_id}", h.authenticated(h.requireScope(auth.ScopeEntitlementsWrite, h.integration(h.putEntitlement))))
+	mux.HandleFunc("GET /api/v1/entitlements/{external_id}", h.authenticated(h.requireScope(auth.ScopeEntitlementsRead, h.integration(h.getEntitlement))))
+	mux.HandleFunc("GET /api/v1/entitlements", h.authenticated(h.requireScope(auth.ScopeEntitlementsRead, h.integration(h.listEntitlements))))
 	return mux
 }
 
@@ -165,15 +170,17 @@ func (h *handler) whoami(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"kind": "session", "admin_id": p.AdminID, "username": p.Username, "scopes": auth.Scopes()}
 	if p.Kind == auth.KindAPI {
 		out["kind"], out["token_id"], out["token_name"], out["scopes"] = "api_token", p.CredentialID, p.Name, p.Scopes
+		out["integration"] = p.Integration
 	}
 	reply(w, http.StatusOK, out)
 }
 
 func (h *handler) createToken(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Name      string   `json:"name"`
-		Scopes    []string `json:"scopes"`
-		ExpiresIn string   `json:"expires_in"`
+		Name        string   `json:"name"`
+		Scopes      []string `json:"scopes"`
+		ExpiresIn   string   `json:"expires_in"`
+		Integration string   `json:"integration"`
 	}
 	if err := decode(w, r, &in); err != nil {
 		h.fail(w, "create token", err)
@@ -184,14 +191,14 @@ func (h *handler) createToken(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "create token", fmt.Errorf("%w: expires_in must be a duration such as 720h", auth.ErrInvalidRequest))
 		return
 	}
-	created, err := h.svc.CreateAPIToken(r.Context(), principal(r), in.Name, in.Scopes, ttl)
+	created, err := h.svc.CreateAPIToken(r.Context(), principal(r), auth.APITokenRequest{Name: in.Name, Scopes: in.Scopes, TTL: ttl, Integration: in.Integration})
 	if err != nil {
 		h.fail(w, "create token", err)
 		return
 	}
 	h.logger.Info("API token created", "token_id", created.ID, "scopes", strings.Join(created.Scopes, ","), "by", principal(r).Username)
 	reply(w, http.StatusCreated, map[string]any{"id": created.ID, "token": created.Token, "name": created.Name,
-		"scopes": created.Scopes, "expires_at": created.ExpiresAt.UTC()})
+		"scopes": created.Scopes, "integration": created.Integration, "expires_at": created.ExpiresAt.UTC()})
 }
 
 func (h *handler) listTokens(w http.ResponseWriter, r *http.Request) {
@@ -266,6 +273,12 @@ func (h *handler) fail(w http.ResponseWriter, operation string, err error) {
 	case errors.Is(err, auth.ErrForbidden):
 		status, code, message = http.StatusForbidden, "forbidden", err.Error()
 	case errors.Is(err, auth.ErrNotFound):
+		status, code, message = http.StatusNotFound, "not_found", err.Error()
+	case errors.Is(err, entitlements.ErrInvalid):
+		status, code, message = http.StatusBadRequest, "bad_request", err.Error()
+	case errors.Is(err, entitlements.ErrEventReused):
+		status, code, message = http.StatusConflict, "event_id_reused", err.Error()
+	case errors.Is(err, entitlements.ErrNotFound):
 		status, code, message = http.StatusNotFound, "not_found", err.Error()
 	case errors.Is(err, auth.ErrAlreadySetUp):
 		status, code, message = http.StatusConflict, "already_set_up", err.Error()

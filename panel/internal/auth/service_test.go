@@ -290,7 +290,7 @@ func TestAPITokenScopesExpiryAndRevocation(t *testing.T) {
 	s, pool := fixture(t)
 	setUp(t, s)
 	_, admin := login(t, s)
-	created, err := s.CreateAPIToken(testCtx(t), admin, "billing", []string{ScopeUsersRead}, 24*time.Hour)
+	created, err := s.CreateAPIToken(testCtx(t), admin, APITokenRequest{Name: "billing", Scopes: []string{ScopeUsersRead}, TTL: 24 * time.Hour})
 	if err != nil || !strings.HasPrefix(created.Token, string(KindAPI)) {
 		t.Fatalf("create: %+v %v", created, err)
 	}
@@ -311,7 +311,7 @@ func TestAPITokenScopesExpiryAndRevocation(t *testing.T) {
 		t.Fatalf("second revoke: %v", err)
 	}
 
-	expiring, _ := s.CreateAPIToken(testCtx(t), admin, "expiring", []string{ScopeUsersRead}, time.Hour)
+	expiring, _ := s.CreateAPIToken(testCtx(t), admin, APITokenRequest{Name: "expiring", Scopes: []string{ScopeUsersRead}, TTL: time.Hour})
 	exec(t, pool, `UPDATE mimas.api_tokens SET created_at = now() - interval '2 hours', expires_at = now() - interval '1 second' WHERE id = $1`, expiring.ID)
 	if _, err := s.Authenticate(testCtx(t), expiring.Token); !errors.Is(err, ErrUnauthenticated) {
 		t.Fatalf("expired token: %v", err)
@@ -332,12 +332,12 @@ func TestOnlyAnAdministratorSessionManagesAPITokens(t *testing.T) {
 	s, _ := fixture(t)
 	setUp(t, s)
 	_, admin := login(t, s)
-	created, _ := s.CreateAPIToken(testCtx(t), admin, "all", Scopes(), time.Hour)
+	created, _ := s.CreateAPIToken(testCtx(t), admin, APITokenRequest{Name: "all", Scopes: Scopes(), TTL: time.Hour, Integration: "billing"})
 	api, err := s.Authenticate(testCtx(t), created.Token)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateAPIToken(testCtx(t), api, "escalate", Scopes(), time.Hour); !errors.Is(err, ErrForbidden) {
+	if _, err := s.CreateAPIToken(testCtx(t), api, APITokenRequest{Name: "escalate", Scopes: Scopes(), TTL: time.Hour, Integration: "billing"}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("API token created a token: %v", err)
 	}
 	if _, err := s.ListAPITokens(testCtx(t), api); !errors.Is(err, ErrForbidden) {
@@ -356,20 +356,26 @@ func TestAPITokenRequestIsValidated(t *testing.T) {
 	setUp(t, s)
 	_, admin := login(t, s)
 	cases := []struct {
-		name   string
-		scopes []string
-		ttl    time.Duration
+		name        string
+		scopes      []string
+		ttl         time.Duration
+		integration string
 	}{
-		{"", []string{ScopeUsersRead}, time.Hour},
-		{strings.Repeat("n", 101), []string{ScopeUsersRead}, time.Hour},
-		{"x", nil, time.Hour},
-		{"x", []string{"admin"}, time.Hour},
-		{"x", []string{ScopeUsersRead, ScopeUsersRead}, time.Hour},
-		{"x", []string{ScopeUsersRead}, 0},
-		{"x", []string{ScopeUsersRead}, 367 * 24 * time.Hour},
+		{"", []string{ScopeUsersRead}, time.Hour, ""},
+		{strings.Repeat("n", 101), []string{ScopeUsersRead}, time.Hour, ""},
+		{"x", nil, time.Hour, ""},
+		{"x", []string{"admin"}, time.Hour, ""},
+		{"x", []string{ScopeUsersRead, ScopeUsersRead}, time.Hour, ""},
+		{"x", []string{ScopeUsersRead}, 0, ""},
+		{"x", []string{ScopeUsersRead}, 367 * 24 * time.Hour, ""},
+		// ADR-0018: a token for rights names the integration it writes for.
+		{"x", []string{ScopeEntitlementsWrite}, time.Hour, ""},
+		{"x", []string{ScopeEntitlementsRead}, time.Hour, ""},
+		{"x", []string{ScopeEntitlementsWrite}, time.Hour, "Billing"},
+		{"x", []string{ScopeEntitlementsWrite}, time.Hour, strings.Repeat("b", 65)},
 	}
 	for _, c := range cases {
-		if _, err := s.CreateAPIToken(testCtx(t), admin, c.name, c.scopes, c.ttl); !errors.Is(err, ErrInvalidRequest) {
+		if _, err := s.CreateAPIToken(testCtx(t), admin, APITokenRequest{Name: c.name, Scopes: c.scopes, TTL: c.ttl, Integration: c.integration}); !errors.Is(err, ErrInvalidRequest) {
 			t.Fatalf("%q %v %v accepted: %v", c.name, c.scopes, c.ttl, err)
 		}
 	}
@@ -535,7 +541,7 @@ func TestDatabaseHoldsNoPlaintextSecrets(t *testing.T) {
 		t.Fatal(err)
 	}
 	sessionToken, admin := login(t, s)
-	api, _ := s.CreateAPIToken(testCtx(t), admin, "billing", []string{ScopeUsersRead}, time.Hour)
+	api, _ := s.CreateAPIToken(testCtx(t), admin, APITokenRequest{Name: "billing", Scopes: []string{ScopeUsersRead}, TTL: time.Hour})
 	_, _ = s.Login(testCtx(t), "admin", "a wrong password here")
 	rows, err := pool.Query(testCtx(t), `SELECT row_to_json(t)::text FROM mimas.admins t
 		UNION ALL SELECT row_to_json(t)::text FROM mimas.setup_tokens t
@@ -654,5 +660,28 @@ func TestSetupTokenExpiringBetweenPreCheckAndTransactionIsRefused(t *testing.T) 
 	}
 	if n := count(t, pool, `SELECT count(*) FROM mimas.panel_setup`); n != 0 {
 		t.Fatal("setup recorded as completed with an expired token")
+	}
+}
+
+func TestRightsTokenCarriesItsIntegration(t *testing.T) {
+	s, pool := fixture(t)
+	setUp(t, s)
+	_, admin := login(t, s)
+	created, err := s.CreateAPIToken(testCtx(t), admin, APITokenRequest{Name: "panel", Scopes: []string{ScopeEntitlementsWrite}, TTL: time.Hour, Integration: "billing"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.Authenticate(testCtx(t), created.Token)
+	if err != nil || p.Integration != "billing" {
+		t.Fatalf("integration of the token: %+v %v", p, err)
+	}
+	if _, admin2 := login(t, s); admin2.Integration != "" {
+		t.Fatal("an administrator session acts for an integration")
+	}
+	// The database refuses a rights token without an integration on its own.
+	_, err = pool.Exec(testCtx(t), `INSERT INTO mimas.api_tokens (name, token_hash, scopes, created_by, expires_at)
+		SELECT 'x', $1, ARRAY['entitlements:write'], id, now() + interval '1 hour' FROM mimas.admins`, make([]byte, 32))
+	if sqlState(err) != "23514" {
+		t.Fatalf("rights token without integration accepted by the database: %v", err)
 	}
 }

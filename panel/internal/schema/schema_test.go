@@ -191,3 +191,35 @@ func TestUpgradeFromVersionOneKeepsData(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// ADR-0018: a v2 token with rights scopes but no integration is revoked by
+// the upgrade, so it can never act on another integration's rights.
+func TestUpgradeRevokesRightsTokensWithoutAnIntegration(t *testing.T) {
+	url := dbtest.FreshDatabase(t)
+	if err := upToForTests(ctx(t), url, 2); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.Open(ctx(t), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := pool.Exec(ctx(t), `WITH a AS (INSERT INTO mimas.admins (username, password_hash) VALUES ('admin', 'pbkdf2-sha256$x') RETURNING id)
+		INSERT INTO mimas.api_tokens (name, token_hash, scopes, created_by, expires_at)
+		SELECT n, decode(repeat(h, 32), 'hex'), s, a.id, now() + interval '1 day'
+		FROM a, (VALUES ('rights', '01', ARRAY['entitlements:write']), ('users', '02', ARRAY['users:read'])) AS v(n, h, s)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Migrate(ctx(t), url); err != nil {
+		t.Fatal(err)
+	}
+	var rightsRevoked, usersRevoked bool
+	if err := pool.QueryRow(ctx(t), `SELECT
+		(SELECT revoked_at IS NOT NULL FROM mimas.api_tokens WHERE name = 'rights'),
+		(SELECT revoked_at IS NOT NULL FROM mimas.api_tokens WHERE name = 'users')`).Scan(&rightsRevoked, &usersRevoked); err != nil {
+		t.Fatal(err)
+	}
+	if !rightsRevoked || usersRevoked {
+		t.Fatalf("after upgrade: rights token revoked %v, users token revoked %v", rightsRevoked, usersRevoked)
+	}
+}

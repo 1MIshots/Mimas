@@ -266,15 +266,12 @@ func (h *handler) hello(w http.ResponseWriter, r *http.Request, nodeID string) {
 		reply(w, http.StatusUpgradeRequired, map[string]any{"error": "unsupported_protocol", "supported": supported})
 		return
 	}
-	// ADR-0014: the node's control epoch is recorded first; at another
-	// epoch than the panel's it is answered with a conflict, and every later
-	// request is refused until the epochs agree.
-	epoch, err := h.store.ReportEpoch(r.Context(), r.TLS.VerifiedChains[0][0], in.ControlEpoch)
+	// ADR-0014: the node's control epoch and heartbeat are recorded in one
+	// transaction; at another epoch than the panel's the hello is answered
+	// with a conflict, and every later request is refused until the epochs
+	// agree.
+	epoch, err := h.store.Hello(r.Context(), r.TLS.VerifiedChains[0][0], in.ControlEpoch, in.AgentVersion, chosen)
 	if err != nil {
-		h.fail(w, "hello", err)
-		return
-	}
-	if err := h.store.HeartbeatAs(r.Context(), h.guard(r), nodeID, in.AgentVersion, chosen); err != nil {
 		h.fail(w, "hello", err)
 		return
 	}

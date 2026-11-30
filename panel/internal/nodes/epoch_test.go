@@ -22,7 +22,7 @@ func TestANodeIsServedOnlyAtThePanelsEpoch(t *testing.T) {
 		t.Fatalf("same epoch: %v", err)
 	}
 	// The node reports a higher epoch: recorded, and every change refused.
-	if panel, err := s.ReportEpoch(testCtx(t), cert, 2); !errors.Is(err, ErrEpochAhead) || panel != 1 {
+	if panel, err := s.Hello(testCtx(t), cert, 2, "0.1.0", 1); !errors.Is(err, ErrEpochAhead) || panel != 1 {
 		t.Fatalf("report a higher epoch: %d %v", panel, err)
 	}
 	if err := guarded(testCtx(t), pool, s.Guard(cert)); !errors.Is(err, ErrEpochAhead) {
@@ -38,20 +38,23 @@ func TestANodeIsServedOnlyAtThePanelsEpoch(t *testing.T) {
 	if err := guarded(testCtx(t), pool, s.Guard(cert)); !errors.Is(err, ErrEpochBehind) {
 		t.Fatalf("a node behind the panel served: %v", err)
 	}
-	if _, err := s.ReportEpoch(testCtx(t), cert, 3); err != nil {
+	if _, err := s.Hello(testCtx(t), cert, 3, "0.1.0", 1); err != nil {
 		t.Fatalf("report the panel's epoch: %v", err)
 	}
 	if err := guarded(testCtx(t), pool, s.Guard(cert)); err != nil {
 		t.Fatalf("epochs agree again: %v", err)
 	}
-	if _, err := s.ReportEpoch(testCtx(t), cert, 0); !errors.Is(err, ErrInvalid) {
+	if _, err := s.Hello(testCtx(t), cert, 0, "0.1.0", 1); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("epoch 0: %v", err)
+	}
+	if _, err := s.Hello(testCtx(t), cert, 3, "", 1); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("no agent version: %v", err)
 	}
 	// A revoked certificate cannot report an epoch.
 	if err := s.RevokeCertificate(testCtx(t), n.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ReportEpoch(testCtx(t), cert, 3); !errors.Is(err, ErrUnauthorized) {
+	if _, err := s.Hello(testCtx(t), cert, 3, "0.1.0", 1); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("revoked certificate reports an epoch: %v", err)
 	}
 }

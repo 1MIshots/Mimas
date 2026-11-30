@@ -370,13 +370,19 @@ func (s *Store) Epoch(ctx context.Context) (int64, error) {
 	return epoch, err
 }
 
-// ReportEpoch records the control epoch a node reports in its hello (its
-// certificate checked in the same transaction) and compares it with the
-// panel's: another epoch is recorded too, so that every later request of
-// the node is refused until the epochs agree.
-func (s *Store) ReportEpoch(ctx context.Context, cert *x509.Certificate, epoch int64) (int64, error) {
-	if epoch < 1 {
+// Hello records a node's hello in one transaction, with its certificate
+// checked in it: the control epoch the node reports (ADR-0014) and its
+// agent and protocol versions. Another epoch than the panel's is recorded
+// too, so that every later request of the node is refused until the epochs
+// agree; it is returned as ErrEpochAhead or ErrEpochBehind with the
+// panel's epoch. One transaction: a revocation cannot commit between the
+// epoch and the heartbeat (a separate heartbeat would need its own check).
+func (s *Store) Hello(ctx context.Context, cert *x509.Certificate, epoch int64, agentVersion string, protocolVersion int) (int64, error) {
+	switch {
+	case epoch < 1:
 		return 0, fmt.Errorf("%w: control_epoch must be positive", ErrInvalid)
+	case agentVersion == "" || len(agentVersion) > maxAgentVersionSz || protocolVersion < 1:
+		return 0, fmt.Errorf("%w: agent_version must be 1-%d bytes and protocol_version positive", ErrInvalid, maxAgentVersionSz)
 	}
 	nodeID, err := pki.NodeIDFromCert(cert)
 	if err != nil {
@@ -390,7 +396,8 @@ func (s *Store) ReportEpoch(ctx context.Context, cert *x509.Certificate, epoch i
 		if err := tx.QueryRow(ctx, `SELECT epoch FROM mimas.control_epoch`).Scan(&panel); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `UPDATE mimas.nodes SET control_epoch = $2 WHERE id = $1`, nodeID, epoch)
+		_, err := tx.Exec(ctx, `UPDATE mimas.nodes SET control_epoch = $2, last_seen_at = now(), agent_version = $3,
+			protocol_version = $4 WHERE id = $1`, nodeID, epoch, agentVersion, protocolVersion)
 		return err
 	})
 	if err != nil {

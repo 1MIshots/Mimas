@@ -288,9 +288,9 @@ func locate(ctx context.Context, tx pgx.Tx, nodeID, name, mode string) (state, e
 
 // hashAt is the panel's hash of version seq, if it still knows it.
 func hashAt(ctx context.Context, tx pgx.Tx, st state, seq int64) (string, bool, error) {
+	// A version older than the base has no delta row any more (deleted in
+	// the transaction that moved the base): the lookup below says unknown.
 	switch {
-	case seq < st.base:
-		return "", false, nil
 	case seq == st.base:
 		return st.baseHash, true, nil
 	case seq == st.seq:

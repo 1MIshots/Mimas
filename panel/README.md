@@ -177,6 +177,11 @@ PUT /api/v1/entitlements/sub-42
   `blocked`, `close`; нода — `ack` и `heartbeat` с `nonce`. Опрос остаётся
   резервным путём с тем же контрактом. Молчание 30 с или отзыв удостоверения
   закрывают поток.
+- Access State (ADR-0020): нода забирает набор прав по версии —
+  `POST /v1/access/pull` `{engine_instance, seq, hash}` (ответ `current`,
+  `deltas` или `snapshot`) — и подтверждает применённую версию
+  `POST /v1/access/applied`. Поток объявляет новую версию строкой `access`.
+  Состояние для администратора — `GET /api/v1/nodes/{id}/access`.
 
 Проверить настройки без запуска:
 

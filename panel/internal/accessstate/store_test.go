@@ -132,6 +132,7 @@ func TestEveryChangeIsOneVersionWithOneDelta(t *testing.T) {
 	empty, _ := snapshotSet(t, s, n)
 	a := right(t, pool, "a", "active", 1)
 	right(t, pool, "a", "active", 2)
+	right(t, pool, "a", "active", 2)    // the same entry again: no version
 	right(t, pool, "b", "suspended", 1) // never in the set: no version
 	right(t, pool, "a", "revoked", 3)
 	right(t, pool, "a", "revoked", 4) // still out: no version

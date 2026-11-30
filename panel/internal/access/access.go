@@ -61,8 +61,9 @@ func (e Entry) Validate() error {
 		return fmt.Errorf("%w: quota_bytes must not be negative", ErrInvalid)
 	}
 	if e.ValidUntil != nil {
-		t, err := time.Parse(TimeLayout, *e.ValidUntil)
-		if err != nil || t.Format(TimeLayout) != *e.ValidUntil {
+		// The layout has exactly six fraction digits and a literal Z, so a
+		// value that parses is in canonical form.
+		if _, err := time.Parse(TimeLayout, *e.ValidUntil); err != nil {
 			return fmt.Errorf("%w: valid_until must be UTC with microseconds (%s)", ErrInvalid, TimeLayout)
 		}
 	}

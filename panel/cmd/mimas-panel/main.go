@@ -39,6 +39,7 @@ import (
 	"github.com/1mishots/mimas/panel/internal/control"
 	"github.com/1mishots/mimas/panel/internal/db"
 	"github.com/1mishots/mimas/panel/internal/httpapi"
+	"github.com/1mishots/mimas/panel/internal/leases"
 	"github.com/1mishots/mimas/panel/internal/nodes"
 	"github.com/1mishots/mimas/panel/internal/pki"
 	"github.com/1mishots/mimas/panel/internal/schema"
@@ -224,7 +225,8 @@ func serve(ctx context.Context, cfg config.Config) error {
 			return errors.New("cannot listen on the configured control address")
 		}
 		controlListener = tls.NewListener(plain, tlsConfig)
-		controlServer = server.New(api.AccessLog(logger, control.Handler(nodeStore, commands.New(pool), accessstate.New(pool), usage.New(pool), logger)))
+		controlServer = server.New(api.AccessLog(logger, control.Handler(control.Stores{Nodes: nodeStore, Commands: commands.New(pool), Access: accessstate.New(pool),
+			Usage: usage.New(pool), Leases: leases.New(pool, cfg.AuthorizationLeaseTTL)}, logger)))
 		slog.Info("node control endpoint listening", "address", plain.Addr().String(), "ca_fingerprint", ca.Fingerprint())
 	}
 	health := httpapi.NewHealth(pool, 2*time.Second)

@@ -23,12 +23,13 @@ CMD = "panel/internal/commands"
 ACCESS, STATE = "panel/internal/access", "panel/internal/accessstate"
 AGENT = "panel/internal/testagent"
 USAGE = "panel/internal/usage"
+LEASES = "panel/internal/leases"
 MIGRATION4 = "../../migrations/00004_nodes.sql"  # relative to a package under panel/internal
 MIGRATION3 = "../../migrations/00003_entitlement_api.sql"  # relative to a package under panel/internal
 MIGRATION = "../../migrations/00001_identity.sql"  # relative to the schema package
 MAIN = "../cmd/mimas-panel/main.go"  # relative to the e2e package
 # These packages need PostgreSQL; without MIMAS_TEST_DATABASE_URL their cases are skipped, not caught.
-NEEDS_DATABASE = {SCHEMA, E2E, AUTH, API, ENT, NODES, CONTROL, CMD, STATE, USAGE}
+NEEDS_DATABASE = {SCHEMA, E2E, AUTH, API, ENT, NODES, CONTROL, CMD, STATE, USAGE, LEASES}
 CASES = [
     ("TTL is required without a default", CFG, "config.go", 'if s.AuthorizationLeaseTTL == "" {', "if false {",
      "TestAuthorizationLeaseTTLIsRequiredAndBounded"),
@@ -511,6 +512,59 @@ CASES = [
      "\t\tif false {\n\t\t\treturn fmt.Errorf(\"%w: %s\", ErrCounterRegressed, right)\n\t\t}\n\t\tnext[right]", "TestACounterThatGoesDownOrVanishesIsAnError"),
     ("a vanished counter is an error", AGENT, "journal.go", "\t\tif _, ok := counters[right]; !ok {", "\t\tif _, ok := counters[right]; ok && !ok {",
      "TestACounterThatGoesDownOrVanishesIsAnError"),
+    # Step 8: AuthorizationLease and the control epoch (ADR-0013, ADR-0014).
+    ("a revoked right gets no lease", LEASES, "store.go", "\t\t\tcase state == \"revoked\":", "\t\t\tcase false:",
+     "TestALeaseOnlyForAnActiveRightOfTheAccessStateAtItsVersion"),
+    ("a suspended right gets no lease", LEASES, "store.go", "\t\t\tcase state != \"active\":", "\t\t\tcase false:",
+     "TestALeaseOnlyForAnActiveRightOfTheAccessStateAtItsVersion"),
+    ("a stale version gets no lease", LEASES, "store.go", "\t\t\tcase r.Version != version:", "\t\t\tcase false:",
+     "TestALeaseOnlyForAnActiveRightOfTheAccessStateAtItsVersion"),
+    ("a right outside the access state gets no lease", LEASES, "store.go", "\t\t\tcase !granted:", "\t\t\tcase false:",
+     "TestALeaseOnlyForAnActiveRightOfTheAccessStateAtItsVersion"),
+    ("an expired right gets no lease", LEASES, "store.go", "\t\t\tcase validUntil != nil && !validUntil.After(now):", "\t\t\tcase false:",
+     "TestALeaseOnlyForAnActiveRightOfTheAccessStateAtItsVersion"),
+    ("a lease ends with its right", LEASES, "store.go", "if validUntil != nil && validUntil.Before(expires) {", "if false {",
+     "TestALeaseOnlyForAnActiveRightOfTheAccessStateAtItsVersion"),
+    ("the lifetime is the configured TTL", LEASES, "store.go", "expires := now.Add(s.ttl)", "expires := now.Add(time.Hour)",
+     "TestTheLifetimeIsTheConfiguredTTL"),
+    ("a lease waits for a revocation in progress", LEASES, "store.go", "FROM mimas.entitlements e WHERE e.id = $1 FOR SHARE OF e`",
+     "FROM mimas.entitlements e WHERE e.id = $1`", "TestALeaseWaitsForARevocationInProgress"),
+    ("validity judged after the wait", LEASES, "store.go", "tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now)",
+     "tx.QueryRow(ctx, `SELECT now()`).Scan(&now)", "TestValidityIsJudgedAfterTheLockWait"),
+    ("a delivery of leases is bounded", LEASES, "store.go", "if len(requests) > MaxRequests {", "if false {",
+     "TestInvalidRequestsAreRefused"),
+    ("a node at another epoch is not served", NODES, "store.go", "\t\treturn compareEpochs(node, panel)\n", "\t\treturn nil\n",
+     "TestANodeIsServedOnlyAtThePanelsEpoch"),
+    ("a node ahead of the panel", NODES, "store.go", "\tcase node > panel:", "\tcase false:", "TestANodeIsServedOnlyAtThePanelsEpoch"),
+    ("a node behind the panel", NODES, "store.go", "\tcase node < panel:", "\tcase false:", "TestANodeIsServedOnlyAtThePanelsEpoch"),
+    ("enrollment sets the panel's epoch", NODES, "store.go",
+     "_, err = tx.Exec(ctx, `UPDATE mimas.nodes SET control_epoch = (SELECT epoch FROM mimas.control_epoch) WHERE id = $1`, nodeID)",
+     "_ = nodeID", "TestANodeIsServedOnlyAtThePanelsEpoch"),
+    ("hello records the reported epoch", CONTROL, "control.go", "epoch, err := h.store.ReportEpoch(r.Context(), r.TLS.VerifiedChains[0][0], in.ControlEpoch)",
+     "epoch, err := h.store.Epoch(r.Context())", "TestANodeAtAnotherEpochIsRefusedEverything"),
+    ("leases guarded", CONTROL, "leases.go", "h.leases.Issue(r.Context(), h.guard(r), nodeID,", "h.leases.Issue(r.Context(), nil, nodeID,",
+     "TestARequestRacingARevocationChangesNothing|TestANodeAtAnotherEpochIsRefusedEverything"),
+    ("leases run the guard", CONTROL, "../leases/store.go", "\t\tif guard != nil {\n\t\t\tif err := guard(ctx, tx); err != nil {",
+     "\t\tif guard != nil && false {\n\t\t\tif err := guard(ctx, tx); err != nil {", "TestARequestRacingARevocationChangesNothing"),
+    ("the stream closes at another epoch", CONTROL, "stream.go",
+     "\t\tif errors.Is(err, nodes.ErrEpochAhead) || errors.Is(err, nodes.ErrEpochBehind) {\n\t\t\treturn epochError(err)",
+     "\t\tif false {\n\t\t\treturn epochError(err)", "TestANodeAtAnotherEpochIsRefusedEverything"),
+    ("the agent measures a lease from receipt", AGENT, "lease.go", "remaining := l.ttl - now.Sub(l.received)", "remaining := l.ttl",
+     "TestTheLifetimeFromReceiptGovernsALaterDeadline"),
+    ("the panel's deadline shortens a lease", AGENT, "lease.go", "if byDeadline := l.expires.Sub(now); byDeadline < remaining {",
+     "if byDeadline := l.expires.Sub(now); byDeadline < 0 {", "TestThePanelsDeadlineOnlyShortensALease"),
+    ("renewal from half of the lifetime", AGENT, "lease.go", "\tcase remaining <= l.ttl/2:", "\tcase remaining <= l.ttl/4:",
+     "TestALeaseIsValidThenDueThenExpiredAndEndsTheRight"),
+    ("the agent refuses a lease beyond TTL plus skew", AGENT, "lease.go", "case l.ExpiresAt.After(now.Add(ttl + MaxClockSkew)):", "case false:",
+     "TestALeaseBeyondTTLPlusSkewOrAlreadyOverIsRefused"),
+    ("the agent refuses an ended lease", AGENT, "lease.go", "case !l.ExpiresAt.After(now):", "case false:",
+     "TestALeaseBeyondTTLPlusSkewOrAlreadyOverIsRefused"),
+    ("a refusal drops the lease", AGENT, "lease.go", "\t\tdelete(a.leases, d.EntitlementID)\n", "\t\t_ = d\n",
+     "TestARefusalDropsTheLease"),
+    ("expiry ends the right", AGENT, "lease.go", "if state != LeaseNone && state != LeaseExpired {", "if true {",
+     "TestALeaseIsValidThenDueThenExpiredAndEndsTheRight"),
+    ("the agent checks the epoch", AGENT, "lease.go", "\tif own := a.Epoch(); epoch != own {", "\tif own := a.Epoch(); epoch < own {",
+     "TestAMessageAtAnotherEpochIsRefused"),
 ]
 
 

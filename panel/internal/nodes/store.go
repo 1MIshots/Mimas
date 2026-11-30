@@ -39,6 +39,13 @@ var (
 	ErrInvalidToken = errors.New("enrollment token is invalid, used or expired")
 	ErrInvalidCSR   = errors.New("certificate request is invalid")
 	ErrUnauthorized = errors.New("node certificate is not the current one, revoked or expired")
+	// ErrEpochAhead: the node reports a control epoch above the panel's; the
+	// panel may have been restored from an old copy (ADR-0014). Nothing is
+	// handed out.
+	ErrEpochAhead = errors.New("the node is at a higher control epoch than the panel")
+	// ErrEpochBehind: the node is below the panel's epoch and needs an
+	// EpochAdvance signed with the offline recovery key (not part of A1).
+	ErrEpochBehind = errors.New("the node is at a lower control epoch than the panel")
 )
 
 var (
@@ -208,6 +215,11 @@ func (s *Store) Enroll(ctx context.Context, token string, csrDER []byte) (*x509.
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO mimas.node_certificates (node_id, serial, cert_sha256, enrollment_token_id, not_after)
 			VALUES ($1, $2, $3, $4, $5)`, nodeID, pki.Serial(cert), certDigest[:], tokenID, cert.NotAfter)
+		if err != nil {
+			return err
+		}
+		// The node starts at the panel's control epoch (ADR-0014).
+		_, err = tx.Exec(ctx, `UPDATE mimas.nodes SET control_epoch = (SELECT epoch FROM mimas.control_epoch) WHERE id = $1`, nodeID)
 		return err
 	})
 	if err != nil {
@@ -248,7 +260,37 @@ func (s *Store) Authorize(ctx context.Context, cert *x509.Certificate) (string, 
 // review of PR #27): PostgreSQL re-evaluates the WHERE of a locking read
 // only when the awaited row was updated, so a time condition there could be
 // judged before a wait on a row that was merely locked.
+//
+// Guard also serves a node only at the panel's control epoch (ADR-0014):
+// a node that reported another epoch gets ErrEpochAhead or ErrEpochBehind.
 func (s *Store) Guard(cert *x509.Certificate) Guard {
+	current := s.certificateGuard(cert)
+	return func(ctx context.Context, tx pgx.Tx) error {
+		if err := current(ctx, tx); err != nil {
+			return err
+		}
+		nodeID, _ := pki.NodeIDFromCert(cert)
+		var node, panel int64
+		if err := tx.QueryRow(ctx, `SELECT n.control_epoch, e.epoch FROM mimas.nodes n CROSS JOIN mimas.control_epoch e
+			WHERE n.id = $1`, nodeID).Scan(&node, &panel); err != nil {
+			return err
+		}
+		return compareEpochs(node, panel)
+	}
+}
+
+func compareEpochs(node, panel int64) error {
+	switch {
+	case node > panel:
+		return fmt.Errorf("%w: node %d, panel %d", ErrEpochAhead, node, panel)
+	case node < panel:
+		return fmt.Errorf("%w: node %d, panel %d", ErrEpochBehind, node, panel)
+	}
+	return nil
+}
+
+// certificateGuard checks only that cert is the node's current certificate.
+func (s *Store) certificateGuard(cert *x509.Certificate) Guard {
 	return func(ctx context.Context, tx pgx.Tx) error {
 		nodeID, err := pki.NodeIDFromCert(cert)
 		if err != nil {
@@ -319,4 +361,40 @@ func (s *Store) HeartbeatAs(ctx context.Context, guard Guard, nodeID, agentVersi
 		}
 		return nil
 	})
+}
+
+// Epoch returns the panel's control epoch.
+func (s *Store) Epoch(ctx context.Context) (int64, error) {
+	var epoch int64
+	err := s.pool.QueryRow(ctx, `SELECT epoch FROM mimas.control_epoch`).Scan(&epoch)
+	return epoch, err
+}
+
+// ReportEpoch records the control epoch a node reports in its hello (its
+// certificate checked in the same transaction) and compares it with the
+// panel's: another epoch is recorded too, so that every later request of
+// the node is refused until the epochs agree.
+func (s *Store) ReportEpoch(ctx context.Context, cert *x509.Certificate, epoch int64) (int64, error) {
+	if epoch < 1 {
+		return 0, fmt.Errorf("%w: control_epoch must be positive", ErrInvalid)
+	}
+	nodeID, err := pki.NodeIDFromCert(cert)
+	if err != nil {
+		return 0, ErrUnauthorized
+	}
+	var panel int64
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := s.certificateGuard(cert)(ctx, tx); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `SELECT epoch FROM mimas.control_epoch`).Scan(&panel); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE mimas.nodes SET control_epoch = $2 WHERE id = $1`, nodeID, epoch)
+		return err
+	})
+	if err != nil {
+		return 0, err
+	}
+	return panel, compareEpochs(epoch, panel)
 }

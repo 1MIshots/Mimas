@@ -113,7 +113,7 @@ func (e *env) streamingNode(name string) (string, tls.Certificate) {
 	e.t.Helper()
 	id := e.node(name)
 	cert, _ := e.enroll(id)
-	if status, out := e.post(e.client(&cert, 0), "/v1/hello", map[string]any{"protocol_versions": []int{1}, "agent_version": "0.1.0",
+	if status, out := e.post(e.client(&cert, 0), "/v1/hello", map[string]any{"control_epoch": 1, "protocol_versions": []int{1}, "agent_version": "0.1.0",
 		"command_kinds": []string{"ping"}}); status != 200 {
 		e.t.Fatalf("hello: %d %v", status, out)
 	}

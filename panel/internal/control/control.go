@@ -24,6 +24,7 @@ import (
 
 	"github.com/1mishots/mimas/panel/internal/accessstate"
 	"github.com/1mishots/mimas/panel/internal/commands"
+	"github.com/1mishots/mimas/panel/internal/leases"
 	"github.com/1mishots/mimas/panel/internal/nodes"
 	"github.com/1mishots/mimas/panel/internal/pki"
 	"github.com/1mishots/mimas/panel/internal/usage"
@@ -58,6 +59,7 @@ type handler struct {
 	cmds   *commands.Store
 	access *accessstate.Store
 	usage  *usage.Store
+	leases *leases.Store
 	logger *slog.Logger
 	timing Timing
 }
@@ -77,17 +79,25 @@ type Timing struct {
 var DefaultTiming = Timing{StreamTick: time.Second, StreamSilence: 30 * time.Second, StreamWrite: writeTimeout}
 
 // Handler returns the control endpoint routes with DefaultTiming.
-func Handler(store *nodes.Store, cmds *commands.Store, access *accessstate.Store, ledger *usage.Store, logger *slog.Logger) http.Handler {
-	return NewHandler(store, cmds, access, ledger, logger, DefaultTiming)
+// Stores are what the control endpoint works with.
+type Stores struct {
+	Nodes    *nodes.Store
+	Commands *commands.Store
+	Access   *accessstate.Store
+	Usage    *usage.Store
+	Leases   *leases.Store
+}
+
+func Handler(s Stores, logger *slog.Logger) http.Handler {
+	return NewHandler(s, logger, DefaultTiming)
 }
 
 // NewHandler returns the control endpoint routes.
-func NewHandler(store *nodes.Store, cmds *commands.Store, access *accessstate.Store, ledger *usage.Store, logger *slog.Logger,
-	timing Timing) http.Handler {
+func NewHandler(s Stores, logger *slog.Logger, timing Timing) http.Handler {
 	if timing.StreamWrite <= 0 {
 		timing.StreamWrite = writeTimeout
 	}
-	h := &handler{store: store, cmds: cmds, access: access, usage: ledger, logger: logger, timing: timing}
+	h := &handler{store: s.Nodes, cmds: s.Commands, access: s.Access, usage: s.Usage, leases: s.Leases, logger: logger, timing: timing}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/stream", h.node(h.stream))
 	mux.HandleFunc("POST /v1/enroll", h.enroll)
@@ -98,6 +108,7 @@ func NewHandler(store *nodes.Store, cmds *commands.Store, access *accessstate.St
 	mux.HandleFunc("POST /v1/access/pull", h.node(h.accessPull))
 	mux.HandleFunc("POST /v1/access/applied", h.node(h.accessApplied))
 	mux.HandleFunc("POST /v1/usage", h.node(h.deliverUsage))
+	mux.HandleFunc("POST /v1/leases", h.node(h.issueLeases))
 	return mux
 }
 
@@ -138,7 +149,7 @@ func (h *handler) fail(w http.ResponseWriter, operation string, err error) {
 	case errors.As(err, &tooLarge):
 		reply(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "too_large"})
 	case errors.Is(err, errBadJSON), errors.Is(err, nodes.ErrInvalidCSR), errors.Is(err, nodes.ErrInvalid), errors.Is(err, commands.ErrInvalid),
-		errors.Is(err, accessstate.ErrInvalid), errors.Is(err, usage.ErrInvalid):
+		errors.Is(err, accessstate.ErrInvalid), errors.Is(err, usage.ErrInvalid), errors.Is(err, leases.ErrInvalid):
 		reply(w, http.StatusBadRequest, map[string]string{"error": "bad_request", "message": err.Error()})
 	case errors.Is(err, accessstate.ErrNotFound):
 		reply(w, http.StatusNotFound, map[string]string{"error": "not_found", "message": "say hello first"})
@@ -151,6 +162,10 @@ func (h *handler) fail(w http.ResponseWriter, operation string, err error) {
 		reply(w, http.StatusUnauthorized, map[string]string{"error": "invalid_token"})
 	case errors.Is(err, nodes.ErrUnauthorized):
 		reply(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+	case errors.Is(err, nodes.ErrEpochAhead), errors.Is(err, nodes.ErrEpochBehind):
+		// ADR-0014: a node at another control epoch is not served.
+		h.logger.Warn("node at another control epoch", "operation", operation)
+		reply(w, http.StatusConflict, map[string]string{"error": epochError(err)})
 	default:
 		var pg *pgconn.PgError
 		sqlstate := ""
@@ -183,7 +198,12 @@ func (h *handler) enroll(w http.ResponseWriter, r *http.Request) {
 	}
 	nodeID, _ := pki.NodeIDFromCert(cert)
 	h.logger.Info("node enrolled", "node_id", nodeID, "serial", pki.Serial(cert))
-	reply(w, http.StatusOK, map[string]any{"node_id": nodeID, "ca_fingerprint": h.store.CAFingerprint(),
+	epoch, err := h.store.Epoch(r.Context())
+	if err != nil {
+		h.fail(w, "enroll", err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"node_id": nodeID, "control_epoch": epoch, "ca_fingerprint": h.store.CAFingerprint(),
 		"certificate": string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw})), "not_after": cert.NotAfter.UTC()})
 }
 
@@ -227,6 +247,7 @@ func (h *handler) hello(w http.ResponseWriter, r *http.Request, nodeID string) {
 		ProtocolVersions []int    `json:"protocol_versions"`
 		AgentVersion     string   `json:"agent_version"`
 		CommandKinds     []string `json:"command_kinds"`
+		ControlEpoch     int64    `json:"control_epoch"`
 	}
 	if err := decode(w, r, &in); err != nil {
 		h.fail(w, "hello", err)
@@ -245,6 +266,14 @@ func (h *handler) hello(w http.ResponseWriter, r *http.Request, nodeID string) {
 		reply(w, http.StatusUpgradeRequired, map[string]any{"error": "unsupported_protocol", "supported": supported})
 		return
 	}
+	// ADR-0014: the node's control epoch is recorded first; at another
+	// epoch than the panel's it is answered with a conflict, and every later
+	// request is refused until the epochs agree.
+	epoch, err := h.store.ReportEpoch(r.Context(), r.TLS.VerifiedChains[0][0], in.ControlEpoch)
+	if err != nil {
+		h.fail(w, "hello", err)
+		return
+	}
 	if err := h.store.HeartbeatAs(r.Context(), h.guard(r), nodeID, in.AgentVersion, chosen); err != nil {
 		h.fail(w, "hello", err)
 		return
@@ -260,7 +289,8 @@ func (h *handler) hello(w http.ResponseWriter, r *http.Request, nodeID string) {
 		h.fail(w, "hello", err)
 		return
 	}
-	reply(w, http.StatusOK, map[string]any{"node_id": nodeID, "protocol_version": chosen, "command_kinds": commands.Kinds()})
+	reply(w, http.StatusOK, map[string]any{"node_id": nodeID, "protocol_version": chosen, "command_kinds": commands.Kinds(),
+		"control_epoch": epoch})
 }
 
 func (h *handler) heartbeat(w http.ResponseWriter, r *http.Request, nodeID string) {
@@ -307,7 +337,12 @@ func (h *handler) poll(w http.ResponseWriter, r *http.Request, nodeID string) {
 	for _, c := range d.Commands {
 		out = append(out, commandWire(c))
 	}
-	body := map[string]any{"commands": out, "blocked": nil}
+	epoch, err := h.store.Epoch(r.Context())
+	if err != nil {
+		h.fail(w, "poll", err)
+		return
+	}
+	body := map[string]any{"control_epoch": epoch, "commands": out, "blocked": nil}
 	if d.Blocked != nil {
 		body["blocked"] = map[string]any{"seq": d.Blocked.Seq, "reason": d.Blocked.Reason}
 	}
@@ -375,4 +410,12 @@ func ackStatus(err error) (string, bool) {
 		return "conflict", true
 	}
 	return "", false
+}
+
+// epochError names a control epoch conflict for the node.
+func epochError(err error) string {
+	if errors.Is(err, nodes.ErrEpochAhead) {
+		return "epoch_ahead"
+	}
+	return "epoch_behind"
 }

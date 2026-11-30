@@ -124,6 +124,9 @@ func (h *handler) stream(w http.ResponseWriter, r *http.Request, nodeID string) 
 		if errors.Is(err, nodes.ErrUnauthorized) {
 			return "unauthorized"
 		}
+		if errors.Is(err, nodes.ErrEpochAhead) || errors.Is(err, nodes.ErrEpochBehind) {
+			return epochError(err)
+		}
 		h.logger.Error("stream "+operation+" failed", "node_id", nodeID)
 		return "internal_error"
 	}
@@ -139,6 +142,7 @@ func (h *handler) stream(w http.ResponseWriter, r *http.Request, nodeID string) 
 		for _, c := range delivered {
 			line := commandWire(c)
 			line["type"] = "command"
+			line["control_epoch"] = d.Epoch
 			if !write(line) {
 				return "", false
 			}

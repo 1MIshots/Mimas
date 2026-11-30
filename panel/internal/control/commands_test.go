@@ -17,7 +17,7 @@ func TestCommandsAreDeliveredAndAcknowledgedOverMutualTLS(t *testing.T) {
 	id := e.node("eu-1")
 	cert, _ := e.enroll(id)
 	c := e.client(&cert, 0)
-	if status, out := e.post(c, "/v1/hello", map[string]any{"protocol_versions": []int{1}, "agent_version": "0.1.0", "command_kinds": []string{"ping"}}); status != 200 {
+	if status, out := e.post(c, "/v1/hello", map[string]any{"control_epoch": 1, "protocol_versions": []int{1}, "agent_version": "0.1.0", "command_kinds": []string{"ping"}}); status != 200 {
 		t.Fatalf("hello: %d %v", status, out)
 	}
 	queued, err := e.cmds.Enqueue(testCtx(t), id, commands.KindPing, json.RawMessage(`{"n":1}`), time.Hour)
@@ -64,7 +64,7 @@ func TestANodeCannotAcknowledgeAnotherNodesCommand(t *testing.T) {
 	certA, _ := e.enroll(a)
 	certB, _ := e.enroll(b)
 	for _, cert := range []*tls.Certificate{&certA, &certB} {
-		e.post(e.client(cert, 0), "/v1/hello", map[string]any{"protocol_versions": []int{1}, "agent_version": "0.1.0", "command_kinds": []string{"ping"}})
+		e.post(e.client(cert, 0), "/v1/hello", map[string]any{"control_epoch": 1, "protocol_versions": []int{1}, "agent_version": "0.1.0", "command_kinds": []string{"ping"}})
 	}
 	cmd, _ := e.cmds.Enqueue(testCtx(t), a, commands.KindPing, json.RawMessage(`{}`), time.Hour)
 	e.post(e.client(&certA, 0), "/v1/commands/poll", map[string]any{})
@@ -89,12 +89,12 @@ func TestHelloWithoutAKindBlocksItsCommandsVisibly(t *testing.T) {
 	id := e.node("eu-1")
 	cert, _ := e.enroll(id)
 	c := e.client(&cert, 0)
-	e.post(c, "/v1/hello", map[string]any{"protocol_versions": []int{1}, "agent_version": "0.2.0", "command_kinds": []string{"ping"}})
+	e.post(c, "/v1/hello", map[string]any{"control_epoch": 1, "protocol_versions": []int{1}, "agent_version": "0.2.0", "command_kinds": []string{"ping"}})
 	if _, err := e.cmds.Enqueue(testCtx(t), id, commands.KindPing, json.RawMessage(`{}`), time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	// The node comes back with an older agent that does not know ping (N-1).
-	e.post(c, "/v1/hello", map[string]any{"protocol_versions": []int{1}, "agent_version": "0.1.0", "command_kinds": []string{}})
+	e.post(c, "/v1/hello", map[string]any{"control_epoch": 1, "protocol_versions": []int{1}, "agent_version": "0.1.0", "command_kinds": []string{}})
 	status, out := e.post(c, "/v1/commands/poll", map[string]any{})
 	blocked, _ := out["blocked"].(map[string]any)
 	if status != 200 || len(out["commands"].([]any)) != 0 || blocked == nil || blocked["seq"].(float64) != 1 {

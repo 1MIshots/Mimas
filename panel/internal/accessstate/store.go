@@ -259,6 +259,7 @@ const (
 
 // Reply is the answer to a node at version Seq with hash Hash.
 type Reply struct {
+	Epoch   int64             `json:"control_epoch"` // ADR-0014, read in the same transaction
 	Mode    string            `json:"mode"`
 	Seq     int64             `json:"seq"`
 	Hash    string            `json:"hash"`
@@ -331,6 +332,9 @@ func (s *Store) Pull(ctx context.Context, guard Guard, nodeID, name string, seq 
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		r = Reply{}
 		if err := check(ctx, tx, guard); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `SELECT epoch FROM mimas.control_epoch`).Scan(&r.Epoch); err != nil {
 			return err
 		}
 		st, err := locate(ctx, tx, nodeID, name, "SHARE")
@@ -448,6 +452,9 @@ type Right struct {
 	State         string `json:"state"` // granted | denied
 	Since         int64  `json:"since_seq"`
 	Confirmed     bool   `json:"confirmed"`
+	// LeaseExpiresAt is the end of the last AuthorizationLease issued to
+	// the node for the right (ADR-0013), if any.
+	LeaseExpiresAt *time.Time `json:"lease_expires_at"`
 }
 
 // Status returns the instances of a node and the state of every right that
@@ -485,7 +492,10 @@ func (s *Store) Status(ctx context.Context, nodeID string) ([]InstanceStatus, er
 	out := make([]InstanceStatus, 0, len(list))
 	for _, x := range list {
 		rows, err := s.pool.Query(ctx, `SELECT a.entitlement_id, coalesce(e.integration, ''), coalesce(e.external_id, ''),
-			a.entry IS NOT NULL, a.changed_seq FROM mimas.access_entries a JOIN mimas.entitlements e ON e.id = a.entitlement_id
+			a.entry IS NOT NULL, a.changed_seq, l.expires_at FROM mimas.access_entries a
+			JOIN mimas.entitlements e ON e.id = a.entitlement_id
+			JOIN mimas.engine_instances i ON i.id = a.engine_instance_id
+			LEFT JOIN mimas.authorization_leases l ON l.node_id = i.node_id AND l.entitlement_id = a.entitlement_id
 			WHERE a.engine_instance_id = $1 ORDER BY a.entitlement_id`, x.id)
 		if err != nil {
 			return nil, err
@@ -493,7 +503,7 @@ func (s *Store) Status(ctx context.Context, nodeID string) ([]InstanceStatus, er
 		x.st.Rights, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Right, error) {
 			var right Right
 			var granted bool
-			err := r.Scan(&right.EntitlementID, &right.Integration, &right.ExternalID, &granted, &right.Since)
+			err := r.Scan(&right.EntitlementID, &right.Integration, &right.ExternalID, &granted, &right.Since, &right.LeaseExpiresAt)
 			right.State = "denied"
 			if granted {
 				right.State = "granted"

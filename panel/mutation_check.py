@@ -6,6 +6,7 @@ are reported as skipped, never as caught.
 """
 
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -457,8 +458,24 @@ def run(directory, package, pattern):
                           cwd=directory, env=env, text=True, capture_output=True, timeout=300)
 
 
+def missing_tests():
+    """Cases whose regression test is not in the package the mutant runs in:
+    go test would find no tests and the case would prove nothing."""
+    out = []
+    for name, package, _, _, _, pattern in CASES:
+        sources = "".join(f.read_text(encoding="utf-8") for f in (ROOT / package).glob("*_test.go"))
+        for test in pattern.split("|"):
+            if not re.search(r"func " + re.escape(test) + r"\(", sources):
+                out.append(f"{name}: {test} is not in {package}")
+    return out
+
+
 def main():
     caught = skipped = 0
+    survived = []
+    missing = missing_tests()
+    if missing:
+        raise SystemExit("cases without their test in the package:\n" + "\n".join(missing))
     has_database = bool(os.environ.get("MIMAS_TEST_DATABASE_URL"))
     # MIMAS_MUTATION_FILTER=<text> runs only the cases whose name contains it
     # (a quick check while writing new cases; CI always runs all of them).
@@ -486,11 +503,16 @@ def main():
             mutated = run(target, package, pattern)
             output = mutated.stdout + mutated.stderr
             if "[build failed]" in output or "setup failed" in output or mutated.returncode == 0 or "--- FAIL" not in output:
-                raise SystemExit("SURVIVED or invalid: " + name + "\n" + output)
+                # Keep going: one run lists every surviving or invalid case.
+                survived.append(name)
+                print("SURVIVED or invalid: " + name + "\n" + output, flush=True)
+                continue
             caught += 1
             print("CAUGHT " + name, flush=True)
     total = sum(1 for c in CASES if not only or only in c[0])
     print(f"{caught}/{total} panel mutations caught" + (f", {skipped} skipped without a database" if skipped else ""))
+    if survived:
+        raise SystemExit("surviving or invalid mutations:\n" + "\n".join(survived))
     if os.environ.get("MIMAS_TEST_DATABASE_REQUIRED") == "1" and skipped:
         raise SystemExit("database mutations were skipped although a database is required")
 

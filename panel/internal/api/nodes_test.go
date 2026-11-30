@@ -1,12 +1,14 @@
 package api
 
 import (
+	"encoding/json"
 	"log/slog"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/1mishots/mimas/panel/internal/auth"
+	"github.com/1mishots/mimas/panel/internal/commands"
 )
 
 // ADR-0019: only an administrator session manages nodes and their tokens.
@@ -87,4 +89,28 @@ func TestAdministratorQueuesCommandsOnlyOfDeclaredKinds(t *testing.T) {
 	}
 	_, token := e.apiToken(session, auth.Scopes()...)
 	e.expect(e.do("POST", "/api/v1/nodes/"+id+"/commands", token, body), 403, "API token queues a command")
+}
+
+// The administrator sees the same payload bytes the checksum covers (Codex
+// review of PR #25: the reply encoder escaped HTML characters).
+func TestCommandReplyCarriesThePayloadBytesOfItsChecksum(t *testing.T) {
+	e := newEnv(t)
+	e.setUp()
+	session := e.login()
+	id := e.expect(e.do("POST", "/api/v1/nodes", session, map[string]string{"name": "eu-1"}), 201, "create node").body["id"].(string)
+	if _, err := e.pool.Exec(testCtx(t), `UPDATE mimas.nodes SET command_kinds = ARRAY['ping'] WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	r := e.expect(e.do("POST", "/api/v1/nodes/"+id+"/commands", session,
+		`{"kind":"ping","payload":{"message":"<tag>&value>"},"deadline_in":"10m"}`), 201, "queue")
+	var body struct {
+		Payload  json.RawMessage `json:"payload"`
+		Checksum string          `json:"checksum"`
+	}
+	if err := json.Unmarshal([]byte(r.raw), &body); err != nil {
+		t.Fatal(err)
+	}
+	if string(body.Payload) != `{"message":"<tag>&value>"}` || commands.Checksum(body.Payload) != body.Checksum {
+		t.Fatalf("payload %s with checksum %s", body.Payload, body.Checksum)
+	}
 }

@@ -295,9 +295,9 @@ CASES = [
      "TestEnqueueRefusesWhatTheNodeDidNotDeclareWithoutTakingANumber"),
     ("payload must be an object", CMD, "store.go", "compact.Bytes()[0] != '{'", "compact.Bytes()[0] == 0",
      "TestEnqueueRefusesWhatTheNodeDidNotDeclareWithoutTakingANumber"),
-    ("delivery window bounded", CMD, "store.go", "ORDER BY seq LIMIT $2`, nodeID, Window)", "ORDER BY seq LIMIT $2 + 5`, nodeID, Window)",
+    ("delivery window bounded", CMD, "store.go", "ORDER BY seq LIMIT $2 FOR UPDATE`, nodeID, Window)", "ORDER BY seq LIMIT $2 + 5 FOR UPDATE`, nodeID, Window)",
      "TestPollDeliversInOrderWithinAWindowAndRedeliversTheSameBytes"),
-    ("delivery in sequence order", CMD, "store.go", "ORDER BY seq LIMIT $2`", "ORDER BY seq DESC LIMIT $2`",
+    ("delivery in sequence order", CMD, "store.go", "ORDER BY seq LIMIT $2 FOR UPDATE`", "ORDER BY seq DESC LIMIT $2 FOR UPDATE`",
      "TestPollDeliversInOrderWithinAWindowAndRedeliversTheSameBytes"),
     ("finished commands never redelivered", CMD, "store.go", "WHERE node_id = $1 AND finished_at IS NULL\n\t\t\tORDER BY seq",
      "WHERE node_id = $1\n\t\t\tORDER BY seq", "TestOnlyAFinalAcknowledgementFinishesACommandAndOnlyOnce"),
@@ -320,6 +320,17 @@ CASES = [
      "TestOnlyAFinalAcknowledgementFinishesACommandAndOnlyOnce"),
     ("hello replaces the declared kinds", CONTROL, "control.go", "if err := h.cmds.SetKinds(r.Context(), nodeID, in.CommandKinds); err != nil {",
      "if err := error(nil); err != nil {", "TestHelloWithoutAKindBlocksItsCommandsVisibly"),
+    # Codex review of PR #25: payload bytes on the wire, Poll/ACK race.
+    ("control replies keep the payload bytes", CONTROL, "control.go", "encoder.SetEscapeHTML(false)", "encoder.SetEscapeHTML(true)",
+     "TestWirePayloadMatchesItsChecksum"),
+    ("API replies keep the payload bytes", API, "api.go", "encoder.SetEscapeHTML(false)", "encoder.SetEscapeHTML(true)",
+     "TestCommandReplyCarriesThePayloadBytesOfItsChecksum"),
+    ("payload stored in the encoder's form", CMD, "store.go", "return bytes.TrimSuffix(out.Bytes(), []byte{'\\n'}), nil",
+     "return compact.Bytes(), nil", "TestCanonicalPayloadSurvivesEncodingUnchanged"),
+    ("payload must be valid UTF-8", CMD, "store.go", "if !utf8.Valid(compact.Bytes()) {", "if !utf8.Valid(compact.Bytes()) && false {",
+     "TestCanonicalPayloadRefusesInvalidUTF8"),
+    ("poll locks the rows it delivers", CMD, "store.go", "ORDER BY seq LIMIT $2 FOR UPDATE`", "ORDER BY seq LIMIT $2`",
+     "TestPollDoesNotFailWhenAnAckCommitsDuringDelivery"),
 ]
 
 

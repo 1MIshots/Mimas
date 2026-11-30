@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"slices"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -142,11 +143,11 @@ func (s *Store) Enqueue(ctx context.Context, nodeID, kind string, payload json.R
 	if !slices.Contains(Kinds(), kind) {
 		return Command{}, fmt.Errorf("%w: unknown command kind %q", ErrInvalid, kind)
 	}
-	var compact bytes.Buffer
-	if err := json.Compact(&compact, payload); err != nil || compact.Len() == 0 || compact.Bytes()[0] != '{' {
-		return Command{}, fmt.Errorf("%w: payload must be a JSON object", ErrInvalid)
+	canonical, err := Canonical(payload)
+	if err != nil {
+		return Command{}, err
 	}
-	if compact.Len() > maxPayload {
+	if len(canonical) > maxPayload {
 		return Command{}, fmt.Errorf("%w: payload must be at most %d bytes", ErrInvalid, maxPayload)
 	}
 	if ttl <= 0 || ttl > maxDeadline {
@@ -155,9 +156,9 @@ func (s *Store) Enqueue(ctx context.Context, nodeID, kind string, payload json.R
 	if !uuidPattern.MatchString(nodeID) {
 		return Command{}, ErrNotFound
 	}
-	sum := sha256.Sum256(compact.Bytes())
+	sum := sha256.Sum256(canonical)
 	var c Command
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// The node row lock serializes numbering per node.
 		var kinds []string
 		err := tx.QueryRow(ctx, `SELECT command_kinds FROM mimas.nodes WHERE id = $1 FOR UPDATE`, nodeID).Scan(&kinds)
@@ -172,7 +173,7 @@ func (s *Store) Enqueue(ctx context.Context, nodeID, kind string, payload json.R
 		}
 		c, err = scan(tx.QueryRow(ctx, `INSERT INTO mimas.commands (node_id, seq, kind, payload, checksum, deadline)
 			SELECT $1, coalesce(max(seq), 0) + 1, $2, $3, $4, now() + $5::interval FROM mimas.commands WHERE node_id = $1
-			RETURNING `+columns, nodeID, kind, compact.String(), sum[:], interval(ttl)))
+			RETURNING `+columns, nodeID, kind, string(canonical), sum[:], interval(ttl)))
 		return err
 	})
 	return c, err
@@ -194,8 +195,12 @@ func (s *Store) Poll(ctx context.Context, nodeID string) ([]Command, *Blocked, e
 			}
 			return err
 		}
+		// FOR UPDATE: an ACK that finishes a command while this waits for
+		// its row makes PostgreSQL re-check finished_at and drop the row
+		// (Codex review of PR #25: without the lock the update below hit the
+		// commands_finished check).
 		rows, err := tx.Query(ctx, `SELECT `+columns+` FROM mimas.commands WHERE node_id = $1 AND finished_at IS NULL
-			ORDER BY seq LIMIT $2`, nodeID, Window)
+			ORDER BY seq LIMIT $2 FOR UPDATE`, nodeID, Window)
 		if err != nil {
 			return err
 		}
@@ -283,6 +288,29 @@ func (s *Store) List(ctx context.Context, nodeID string) ([]Command, error) {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Command, error) { return scan(row) })
+}
+
+// Canonical returns the payload bytes that are stored, hashed and sent:
+// compact JSON exactly as the panel's JSON encoder (no HTML escaping) writes
+// a raw message, so encoding them again changes nothing. Go's encoder always
+// writes U+2028 and U+2029 as escapes, which is why plain compacting was not
+// enough (Codex review of PR #25). Invalid UTF-8 is refused: a decoder on the
+// way could rewrite it.
+func Canonical(payload json.RawMessage) ([]byte, error) {
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, payload); err != nil || compact.Len() == 0 || compact.Bytes()[0] != '{' {
+		return nil, fmt.Errorf("%w: payload must be a JSON object", ErrInvalid)
+	}
+	if !utf8.Valid(compact.Bytes()) {
+		return nil, fmt.Errorf("%w: payload must be valid UTF-8", ErrInvalid)
+	}
+	var out bytes.Buffer
+	encoder := json.NewEncoder(&out)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(json.RawMessage(compact.Bytes())); err != nil {
+		return nil, fmt.Errorf("%w: payload cannot be encoded", ErrInvalid)
+	}
+	return bytes.TrimSuffix(out.Bytes(), []byte{'\n'}), nil
 }
 
 // Checksum is the hex SHA-256 a node checks against the payload bytes.

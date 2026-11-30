@@ -224,6 +224,11 @@ func TestEveryRequestNeedsTheCurrentCertificate(t *testing.T) {
 	if status, _ := e.post(c, "/v1/heartbeat", body); status != 401 {
 		t.Fatalf("revoked certificate on an open connection: %d", status)
 	}
+	// A stream is refused before it opens, not opened and then closed: the
+	// in-transaction guard (Codex review of PR #26) would only close it.
+	if status, _ := e.post(c, "/v1/stream", ""); status != 401 {
+		t.Fatalf("revoked certificate opening a stream: %d", status)
+	}
 	fresh, _ := e.enroll(id)
 	if status, _ := e.post(c, "/v1/heartbeat", body); status != 401 {
 		t.Fatalf("replaced certificate: %d", status)

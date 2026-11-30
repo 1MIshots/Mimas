@@ -113,9 +113,25 @@ NDJSON, по одному JSON-объекту в строке, строка не
    хранит только те отправленные команды, что ещё в нём.
    `TestDeliveryListsTheOpenWindow`. Нагрузочный предел не измерялся.
 
+## Замечание Codex к PR #27 (2026-11-30): срок удостоверения после ожидания
+
+PostgreSQL повторно проверяет условие `WHERE` блокирующего чтения, только
+если ожидаемая строка была **изменена**. Если другая транзакция лишь держала
+строку сертификата (`SELECT … FOR UPDATE` без изменения), то условие
+`not_after > clock_timestamp()` уже проверено до ожидания, и сертификат,
+истёкший во время ожидания, проходил. Тест Codex
+`TestReviewGuardRefusesCertificateExpiredDuringLockWait` перенесён в
+`panel/internal/nodes/guard_expiry_review_test.go` и на старом коде падал.
+
+Исправление: `Guard` сначала берёт строку (`FOR SHARE`, без условия по
+времени), затем отдельным запросом сравнивает `not_after` с
+`clock_timestamp()`. Мутации: замена на `now()` ловят тест Codex и
+`TestGuardJudgesExpiryAfterTheLockWait`; снятие отказа по сроку —
+`TestGuardAdmitsOnlyTheCurrentCertificate`.
+
 ## Мутации
 
-`python3 panel/mutation_check.py`: **169/169** (152 прежних, 17 новых; пять прежних
+`python3 panel/mutation_check.py`: **170/170** (152 прежних, 18 новых; пять прежних
 случая перенесены на новые строки кода).
 
 Не вынесены в мутации: охрана записи видов команд в `hello` (её

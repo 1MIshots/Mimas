@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/1mishots/mimas/panel/internal/accessstate"
 	"github.com/1mishots/mimas/panel/internal/commands"
 )
 
@@ -16,17 +17,23 @@ import (
 func TestARequestRacingARevocationChangesNothing(t *testing.T) {
 	cases := []struct {
 		name, path string
-		body       func(c commands.Command) map[string]any
+		body       func(c commands.Command, hash string) map[string]any
 	}{
-		{"hello", "/v1/hello", func(commands.Command) map[string]any {
+		{"hello", "/v1/hello", func(commands.Command, string) map[string]any {
 			return map[string]any{"protocol_versions": []int{1}, "agent_version": "0.2.0", "command_kinds": []string{"ping"}}
 		}},
-		{"heartbeat", "/v1/heartbeat", func(commands.Command) map[string]any {
+		{"heartbeat", "/v1/heartbeat", func(commands.Command, string) map[string]any {
 			return map[string]any{"protocol_version": 1, "agent_version": "0.2.0"}
 		}},
-		{"poll", "/v1/commands/poll", func(commands.Command) map[string]any { return map[string]any{} }},
-		{"ack", "/v1/commands/ack", func(c commands.Command) map[string]any {
+		{"poll", "/v1/commands/poll", func(commands.Command, string) map[string]any { return map[string]any{} }},
+		{"ack", "/v1/commands/ack", func(c commands.Command, _ string) map[string]any {
 			return map[string]any{"acks": []map[string]any{{"command_id": c.ID, "seq": c.Seq, "state": "applied"}}}
+		}},
+		{"access pull", "/v1/access/pull", func(commands.Command, string) map[string]any {
+			return map[string]any{"engine_instance": "xray", "seq": 0}
+		}},
+		{"access applied", "/v1/access/applied", func(_ commands.Command, hash string) map[string]any {
+			return map[string]any{"engine_instance": "xray", "seq": 1, "hash": hash}
 		}},
 	}
 	e := newEnv(t)
@@ -39,6 +46,10 @@ func TestARequestRacingARevocationChangesNothing(t *testing.T) {
 			}
 			queued := e.queue(id, 2)
 			target := delivered
+			snap, err := accessstate.New(e.pool).Pull(testCtx(t), nil, id, accessstate.InstanceName, 0, "")
+			if err != nil {
+				t.Fatal(err)
+			}
 			client := e.client(&cert, 0)
 
 			revoke, err := e.pool.Begin(testCtx(t))
@@ -50,7 +61,7 @@ func TestARequestRacingARevocationChangesNothing(t *testing.T) {
 				t.Fatal(err)
 			}
 			status := make(chan int, 1)
-			go func() { code, _ := e.post(client, tc.path, tc.body(target)); status <- code }()
+			go func() { code, _ := e.post(client, tc.path, tc.body(target, snap.Hash)); status <- code }()
 			deadline := time.Now().Add(3 * time.Second)
 			for waiting := false; !waiting; {
 				select {
@@ -82,8 +93,14 @@ func TestARequestRacingARevocationChangesNothing(t *testing.T) {
 				t.Fatalf("a refused request changed the queue: %+v", stored)
 			}
 			var agent string
-			if err := e.pool.QueryRow(testCtx(t), `SELECT coalesce(agent_version, '') FROM mimas.nodes WHERE id = $1`, id).Scan(&agent); err != nil {
+			var applied int64
+			if err := e.pool.QueryRow(testCtx(t), `SELECT coalesce(n.agent_version, ''), s.applied_seq FROM mimas.nodes n
+				JOIN mimas.engine_instances i ON i.node_id = n.id JOIN mimas.access_states s ON s.engine_instance_id = i.id
+				WHERE n.id = $1`, id).Scan(&agent, &applied); err != nil {
 				t.Fatal(err)
+			}
+			if applied != 0 {
+				t.Fatalf("a refused request recorded access version %d as applied", applied)
 			}
 			if agent != "0.1.0" {
 				t.Fatalf("a refused request recorded agent version %q", agent)

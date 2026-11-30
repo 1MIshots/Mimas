@@ -19,12 +19,13 @@ AUTH, API = "panel/internal/auth", "panel/internal/api"
 ENT = "panel/internal/entitlements"
 PKI, NODES, CONTROL = "panel/internal/pki", "panel/internal/nodes", "panel/internal/control"
 CMD = "panel/internal/commands"
+ACCESS, STATE = "panel/internal/access", "panel/internal/accessstate"
 MIGRATION4 = "../../migrations/00004_nodes.sql"  # relative to a package under panel/internal
 MIGRATION3 = "../../migrations/00003_entitlement_api.sql"  # relative to a package under panel/internal
 MIGRATION = "../../migrations/00001_identity.sql"  # relative to the schema package
 MAIN = "../cmd/mimas-panel/main.go"  # relative to the e2e package
 # These packages need PostgreSQL; without MIMAS_TEST_DATABASE_URL their cases are skipped, not caught.
-NEEDS_DATABASE = {SCHEMA, E2E, AUTH, API, ENT, NODES, CONTROL, CMD}
+NEEDS_DATABASE = {SCHEMA, E2E, AUTH, API, ENT, NODES, CONTROL, CMD, STATE}
 CASES = [
     ("TTL is required without a default", CFG, "config.go", 'if s.AuthorizationLeaseTTL == "" {', "if false {",
      "TestAuthorizationLeaseTTLIsRequiredAndBounded"),
@@ -395,6 +396,55 @@ CASES = [
      "TestDeliveryListsTheOpenWindow"),
     ("stream keeps sent commands that are open", CONTROL, "stream.go", "return !slices.Contains(d.Open, id)",
      "return slices.Contains(d.Open, id)", "TestStreamDeliversCommandsAndAcceptsAcknowledgements"),
+    # Step 6: Access State by version (ADR-0011, ADR-0020).
+    ("canonical order of entries", ACCESS, "access.go", "case a.EntitlementID < b.EntitlementID:\n\t\t\treturn -1",
+     "case a.EntitlementID < b.EntitlementID:\n\t\t\treturn 1", "TestCanonicalBytesAndHashAreFixed"),
+    ("a newline after every entry", ACCESS, "access.go", "\t\tb.WriteByte('\\n')\n", "", "TestCanonicalBytesAndHashAreFixed"),
+    ("valid_until in canonical form", ACCESS, "access.go", "if err != nil || t.Format(TimeLayout) != *e.ValidUntil {",
+     "if err != nil && t.Format(TimeLayout) != *e.ValidUntil {", "TestApplyChangesACopyAndRefusesDivergence"),
+    ("remove of an absent entry refused", ACCESS, "access.go", "if _, ok := out[op.EntitlementID]; !ok {",
+     "if _, ok := out[op.EntitlementID]; !ok && false {", "TestApplyChangesACopyAndRefusesDivergence"),
+    ("put of an unchanged entry refused", ACCESS, "access.go", "ok && bytes.Equal(cur.Line(), op.Entry.Line()) {",
+     "ok && false {", "TestApplyChangesACopyAndRefusesDivergence"),
+    ("apply works on a copy", ACCESS, "access.go", "\tout := make(Set, len(s)+len(ops))\n\tfor k, v := range s {\n\t\tout[k] = v\n\t}",
+     "\tout := s", "TestApplyChangesACopyAndRefusesDivergence"),
+    ("a change waits for no instance creation", STATE, "store.go", "SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))",
+     "SELECT $1::text", "TestAnInstanceCreatedDuringAChangeStillGetsIt"),
+    ("instance creation excludes changes", STATE, "store.go", "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+     "SELECT $1::text", "TestAnInstanceCreatedDuringAChangeStillGetsIt"),
+    ("instances locked for a change", STATE, "store.go", "ORDER BY engine_instance_id FOR UPDATE`",
+     "ORDER BY engine_instance_id`", "TestParallelChangesAreSerializedPerInstance"),
+    ("an unchanged entry makes no version", STATE, "store.go",
+     "if (current == nil && desired == nil) || (current != nil && desired != nil && *current == *desired) {",
+     "if current == nil && desired == nil {", "TestEveryChangeIsOneVersionWithOneDelta"),
+    ("only active rights are in the set", STATE, "store.go", '\tif state == "active" {\n\t\tline :=',
+     '\tif state != "" {\n\t\tline :=', "TestEveryChangeIsOneVersionWithOneDelta"),
+    ("a new instance holds only active rights", STATE, "store.go", "WHERE state = 'active' ORDER BY id`)",
+     "ORDER BY id`)", "TestANewInstanceHoldsEveryActiveRight"),
+    ("snapshot on a wrong hash", STATE, "store.go", "case seq == 0 || !ok || known != hash:", "case seq == 0 || !ok:",
+     "TestAVersionThatDoesNotFitGetsASnapshot"),
+    ("snapshot older than the kept deltas", STATE, "store.go", "\tcase seq < st.base:\n\t\treturn \"\", false, nil",
+     "\tcase seq < 0:\n\t\treturn \"\", false, nil", "TestAVersionThatDoesNotFitGetsASnapshot"),
+    ("kept deltas are bounded", STATE, "store.go", "if next-base > KeepDeltas {", "if false {",
+     "TestAVersionThatDoesNotFitGetsASnapshot"),
+    ("a node ahead of the panel gets nothing", STATE, "store.go", "\t\tif seq > st.seq {\n\t\t\treturn ErrReconcile\n\t\t}\n\t\tr.Seq",
+     "\t\tif seq > st.seq && false {\n\t\t\treturn ErrReconcile\n\t\t}\n\t\tr.Seq", "TestAVersionThatDoesNotFitGetsASnapshot"),
+    ("a confirmation needs the panel's hash", STATE, "store.go", "\t\tcase known != hash:\n\t\t\treturn ErrHashMismatch",
+     "\t\tcase known != hash && false:\n\t\t\treturn ErrHashMismatch", "TestAConfirmationIsRecordedOnlyWithThePanelsHash"),
+    ("a confirmation never moves back", STATE, "store.go", "\t\tcase seq <= st.applied:\n\t\t\treturn nil",
+     "\t\tcase seq < 0:\n\t\t\treturn nil", "TestAConfirmationIsRecordedOnlyWithThePanelsHash"),
+    ("rights change the access state", ENT, "store.go", "if err := accessstate.Changed(ctx, tx, id); err != nil {",
+     "if err := error(nil); err != nil {", "TestARightChangesTheAccessStateOfEveryInstance"),
+    ("hello creates the engine instance", CONTROL, "control.go", "if err := h.access.Ensure(r.Context(), h.guard(r), nodeID); err != nil {",
+     "if err := error(nil); err != nil {", "TestTheAgentFollowsTheAccessStateByVersion"),
+    ("access pull guarded", CONTROL, "access.go", "h.access.Pull(r.Context(), h.guard(r), nodeID,",
+     "h.access.Pull(r.Context(), nil, nodeID,", "TestARequestRacingARevocationChangesNothing"),
+    ("access confirmation guarded", CONTROL, "access.go", "h.access.Applied(r.Context(), h.guard(r), nodeID,",
+     "h.access.Applied(r.Context(), nil, nodeID,", "TestARequestRacingARevocationChangesNothing"),
+    ("access state runs the guard", CONTROL, "../accessstate/store.go", "\treturn guard(ctx, tx)\n}",
+     "\t_ = guard\n\treturn nil\n}", "TestARequestRacingARevocationChangesNothing"),
+    ("the stream announces a new version", CONTROL, "stream.go", "if notified[name] == seq {", "if true {",
+     "TestTheStreamAnnouncesANewVersion"),
 ]
 
 

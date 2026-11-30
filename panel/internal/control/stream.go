@@ -116,6 +116,9 @@ func (h *handler) stream(w http.ResponseWriter, r *http.Request, nodeID string) 
 	// commands.Window however long the stream lives.
 	var sent []string
 	lastBlocked := int64(-1)
+	// notified: the Access State version last announced per instance; the
+	// node pulls the change itself (ADR-0020).
+	notified := map[string]int64{}
 	// refused turns an error of a guarded change into the close reason.
 	refused := func(operation string, err error) string {
 		if errors.Is(err, nodes.ErrUnauthorized) {
@@ -149,6 +152,19 @@ func (h *handler) stream(w http.ResponseWriter, r *http.Request, nodeID string) 
 				return "", false
 			}
 			lastBlocked = blocked.Seq
+		}
+		behind, err := h.access.Behind(ctx, nodeID)
+		if err != nil {
+			return refused("access", err), true
+		}
+		for name, seq := range behind {
+			if notified[name] == seq {
+				continue
+			}
+			if !write(map[string]any{"type": "access", "engine_instance": name, "seq": seq}) {
+				return "", false
+			}
+			notified[name] = seq
 		}
 		return "", true
 	}

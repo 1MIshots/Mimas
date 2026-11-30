@@ -147,3 +147,15 @@ func (h *handler) listCommands(w http.ResponseWriter, r *http.Request) {
 	}
 	reply(w, http.StatusOK, map[string]any{"commands": out})
 }
+
+// nodeAccess shows the Access State of a node's engine instances and the
+// state of every right on them (ADR-0011, ADR-0020): granted or denied since
+// a version, and whether the node confirmed that version.
+func (h *handler) nodeAccess(w http.ResponseWriter, r *http.Request) {
+	list, err := h.access.Status(r.Context(), r.PathValue("id"))
+	if err != nil {
+		h.fail(w, "node access", err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"instances": list})
+}

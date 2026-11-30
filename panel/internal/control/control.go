@@ -22,6 +22,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/1mishots/mimas/panel/internal/accessstate"
 	"github.com/1mishots/mimas/panel/internal/commands"
 	"github.com/1mishots/mimas/panel/internal/nodes"
 	"github.com/1mishots/mimas/panel/internal/pki"
@@ -54,6 +55,7 @@ func TLSConfig(ca *pki.CA, names []string) (*tls.Config, error) {
 type handler struct {
 	store  *nodes.Store
 	cmds   *commands.Store
+	access *accessstate.Store
 	logger *slog.Logger
 	timing Timing
 }
@@ -73,16 +75,16 @@ type Timing struct {
 var DefaultTiming = Timing{StreamTick: time.Second, StreamSilence: 30 * time.Second, StreamWrite: writeTimeout}
 
 // Handler returns the control endpoint routes with DefaultTiming.
-func Handler(store *nodes.Store, cmds *commands.Store, logger *slog.Logger) http.Handler {
-	return NewHandler(store, cmds, logger, DefaultTiming)
+func Handler(store *nodes.Store, cmds *commands.Store, access *accessstate.Store, logger *slog.Logger) http.Handler {
+	return NewHandler(store, cmds, access, logger, DefaultTiming)
 }
 
 // NewHandler returns the control endpoint routes.
-func NewHandler(store *nodes.Store, cmds *commands.Store, logger *slog.Logger, timing Timing) http.Handler {
+func NewHandler(store *nodes.Store, cmds *commands.Store, access *accessstate.Store, logger *slog.Logger, timing Timing) http.Handler {
 	if timing.StreamWrite <= 0 {
 		timing.StreamWrite = writeTimeout
 	}
-	h := &handler{store: store, cmds: cmds, logger: logger, timing: timing}
+	h := &handler{store: store, cmds: cmds, access: access, logger: logger, timing: timing}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/stream", h.node(h.stream))
 	mux.HandleFunc("POST /v1/enroll", h.enroll)
@@ -90,6 +92,8 @@ func NewHandler(store *nodes.Store, cmds *commands.Store, logger *slog.Logger, t
 	mux.HandleFunc("POST /v1/heartbeat", h.node(h.heartbeat))
 	mux.HandleFunc("POST /v1/commands/poll", h.node(h.poll))
 	mux.HandleFunc("POST /v1/commands/ack", h.node(h.ack))
+	mux.HandleFunc("POST /v1/access/pull", h.node(h.accessPull))
+	mux.HandleFunc("POST /v1/access/applied", h.node(h.accessApplied))
 	return mux
 }
 
@@ -129,8 +133,16 @@ func (h *handler) fail(w http.ResponseWriter, operation string, err error) {
 	switch {
 	case errors.As(err, &tooLarge):
 		reply(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "too_large"})
-	case errors.Is(err, errBadJSON), errors.Is(err, nodes.ErrInvalidCSR), errors.Is(err, nodes.ErrInvalid), errors.Is(err, commands.ErrInvalid):
+	case errors.Is(err, errBadJSON), errors.Is(err, nodes.ErrInvalidCSR), errors.Is(err, nodes.ErrInvalid), errors.Is(err, commands.ErrInvalid),
+		errors.Is(err, accessstate.ErrInvalid):
 		reply(w, http.StatusBadRequest, map[string]string{"error": "bad_request", "message": err.Error()})
+	case errors.Is(err, accessstate.ErrNotFound):
+		reply(w, http.StatusNotFound, map[string]string{"error": "not_found", "message": "say hello first"})
+	case errors.Is(err, accessstate.ErrReconcile):
+		// §4.2: the node is at a version the panel does not have; nothing
+		// is handed out until the reconciliation (step 8, ADR-0014).
+		h.logger.Warn("node ahead of the panel's access state", "operation", operation)
+		reply(w, http.StatusConflict, map[string]string{"error": "reconcile_required"})
 	case errors.Is(err, nodes.ErrInvalidToken):
 		reply(w, http.StatusUnauthorized, map[string]string{"error": "invalid_token"})
 	case errors.Is(err, nodes.ErrUnauthorized):
@@ -236,6 +248,11 @@ func (h *handler) hello(w http.ResponseWriter, r *http.Request, nodeID string) {
 	// Each hello replaces the declared kinds: an older agent that comes back
 	// without a kind no longer receives it (N/N-1).
 	if err := h.cmds.SetKindsAs(r.Context(), h.guard(r), nodeID, in.CommandKinds); err != nil {
+		h.fail(w, "hello", err)
+		return
+	}
+	// The first hello creates the node's engine instance (ADR-0020).
+	if err := h.access.Ensure(r.Context(), h.guard(r), nodeID); err != nil {
 		h.fail(w, "hello", err)
 		return
 	}

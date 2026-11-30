@@ -31,6 +31,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/1mishots/mimas/panel/internal/accessstate"
 	"github.com/1mishots/mimas/panel/internal/api"
 	"github.com/1mishots/mimas/panel/internal/auth"
 	"github.com/1mishots/mimas/panel/internal/commands"
@@ -222,7 +223,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 			return errors.New("cannot listen on the configured control address")
 		}
 		controlListener = tls.NewListener(plain, tlsConfig)
-		controlServer = server.New(api.AccessLog(logger, control.Handler(nodeStore, commands.New(pool), logger)))
+		controlServer = server.New(api.AccessLog(logger, control.Handler(nodeStore, commands.New(pool), accessstate.New(pool), logger)))
 		slog.Info("node control endpoint listening", "address", plain.Addr().String(), "ca_fingerprint", ca.Fingerprint())
 	}
 	health := httpapi.NewHealth(pool, 2*time.Second)

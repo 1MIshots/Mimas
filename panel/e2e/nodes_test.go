@@ -126,7 +126,7 @@ func TestNodeEnrollmentWithTheRealBinary(t *testing.T) {
 	}
 	leaf, _ := pem.Decode([]byte(enrolled["certificate"].(string)))
 	identity := tls.Certificate{Certificate: [][]byte{leaf.Bytes}, PrivateKey: key}
-	if status, hello := post(nodeHTTP(&identity), "/v1/hello", map[string]any{"protocol_versions": []int{1}, "agent_version": "0.1.0"}); status != 200 || hello["protocol_version"].(float64) != 1 {
+	if status, hello := post(nodeHTTP(&identity), "/v1/hello", map[string]any{"protocol_versions": []int{1}, "agent_version": "0.1.0", "command_kinds": []string{"ping"}}); status != 200 || hello["protocol_version"].(float64) != 1 {
 		t.Fatalf("hello: %d %v", status, hello)
 	}
 	if status, _ := post(nodeHTTP(&identity), "/v1/heartbeat", map[string]any{"protocol_version": 1, "agent_version": "0.1.0"}); status != 200 {
@@ -136,20 +136,52 @@ func TestNodeEnrollmentWithTheRealBinary(t *testing.T) {
 	if listed["online"] != true || listed["certificate"] == nil {
 		t.Fatalf("node after heartbeat: %v", listed)
 	}
-	c.must(204, "DELETE", "/api/v1/nodes/"+nodeID+"/certificate", session, nil)
-	if status, _ := post(nodeHTTP(&identity), "/v1/heartbeat", map[string]any{"protocol_version": 1, "agent_version": "0.1.0"}); status != 401 {
-		t.Fatalf("revoked node: %d", status)
+	// Step 5b: two commands; the node acknowledges the first, the panel
+	// restarts, and only the second comes again, unchanged.
+	for n := 1; n <= 2; n++ {
+		c.must(201, "POST", "/api/v1/nodes/"+nodeID+"/commands", session, map[string]any{"kind": "ping", "payload": map[string]int{"n": n}, "deadline_in": "10m"})
+	}
+	status, polled := post(nodeHTTP(&identity), "/v1/commands/poll", map[string]any{})
+	delivered, _ := polled["commands"].([]any)
+	if status != 200 || len(delivered) != 2 {
+		t.Fatalf("poll: %d %v", status, polled)
+	}
+	firstCmd, secondCmd := delivered[0].(map[string]any), delivered[1].(map[string]any)
+	if _, acked := post(nodeHTTP(&identity), "/v1/commands/ack", map[string]any{"acks": []map[string]any{
+		{"command_id": firstCmd["command_id"], "seq": 1, "state": "applied"}}}); acked["results"].([]any)[0].(map[string]any)["status"] != "recorded" {
+		t.Fatalf("ack: %v", acked)
 	}
 	first.stop(t)
 
 	second := start(t, binary, cfg)
 	second.ready(t, listen)
+	status, polled = post(nodeHTTP(&identity), "/v1/commands/poll", map[string]any{})
+	again, _ := polled["commands"].([]any)
+	if status != 200 || len(again) != 1 {
+		t.Fatalf("poll after restart: %d %v", status, polled)
+	}
+	if redelivered := again[0].(map[string]any); redelivered["command_id"] != secondCmd["command_id"] || redelivered["checksum"] != secondCmd["checksum"] ||
+		redelivered["seq"].(float64) != 2 || redelivered["deadline"] != secondCmd["deadline"] {
+		t.Fatalf("redelivered after restart %v, first delivered %v", redelivered, secondCmd)
+	}
+	states := c.must(200, "GET", "/api/v1/nodes/"+nodeID+"/commands", session, nil)["commands"].([]any)
+	if states[0].(map[string]any)["state"] != "applied" || states[1].(map[string]any)["state"] != "delivered" {
+		t.Fatalf("command states after restart: %v", states)
+	}
+	c.must(204, "DELETE", "/api/v1/nodes/"+nodeID+"/certificate", session, nil)
 	if status, _ := post(nodeHTTP(&identity), "/v1/heartbeat", map[string]any{"protocol_version": 1, "agent_version": "0.1.0"}); status != 401 {
-		t.Fatalf("revoked node after restart: %d", status)
+		t.Fatalf("revoked node: %d", status)
 	}
 	second.stop(t)
 
-	logs := first.output.String() + second.output.String() + string(out)
+	third := start(t, binary, cfg)
+	third.ready(t, listen)
+	if status, _ := post(nodeHTTP(&identity), "/v1/commands/poll", map[string]any{}); status != 401 {
+		t.Fatalf("revoked node after restart: %d", status)
+	}
+	third.stop(t)
+
+	logs := first.output.String() + second.output.String() + third.output.String() + string(out)
 	if !strings.Contains(logs, "node control endpoint listening") || !strings.Contains(logs, "path=/v1/enroll") {
 		t.Fatalf("control endpoint logs missing:\n%s", logs)
 	}
@@ -162,5 +194,5 @@ func TestNodeEnrollmentWithTheRealBinary(t *testing.T) {
 	if strings.Contains(logs, strings.TrimSpace(string(keyPEM))) {
 		t.Fatal("the CA key appears in the output")
 	}
-	t.Logf("CA %s…; node enrolled once, hello and heartbeat over mutual TLS, revocation held after restart", pin[:16])
+	t.Logf("CA %s…; node enrolled once, hello and heartbeat over mutual TLS, command redelivered unchanged after restart, revocation held after restart", pin[:16])
 }

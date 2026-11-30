@@ -1,0 +1,320 @@
+// Package commands is the persistent per-node command queue (ADR-0007,
+// MIM-NODE-002/004). Sequence numbers per node have no gaps; a command is
+// redelivered with the same id, sequence, payload bytes, checksum and
+// deadline until a final acknowledgement; delivered never means applied;
+// a kind the node did not declare is never sent.
+package commands
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// Command kinds: a closed list, there is no shell command. Step 6 adds the
+// Access State kinds.
+const KindPing = "ping"
+
+// Kinds returns the closed list of command kinds.
+func Kinds() []string { return []string{KindPing} }
+
+// States of a command; only applied, failed and needs_check are final.
+const (
+	StateQueued     = "queued"
+	StateDelivered  = "delivered"
+	StateApplied    = "applied"
+	StateFailed     = "failed"
+	StateNeedsCheck = "needs_check" // the node crashed between accepting and finishing: reconcile, never re-run blindly
+)
+
+const (
+	// Window bounds the commands delivered and not yet finished (A0-02: 8,
+	// an experiment parameter, not a release budget).
+	Window         = 8
+	maxPayload     = 16 << 10
+	maxDeadline    = 24 * time.Hour
+	maxKinds       = 32
+	maxKindLength  = 64
+	maxReasonChars = 500
+)
+
+var (
+	ErrInvalid      = errors.New("invalid command")
+	ErrNotFound     = errors.New("command or node not found")
+	ErrUnsupported  = errors.New("the node did not declare this command kind")
+	ErrForbidden    = errors.New("the command belongs to another node")
+	ErrNotDelivered = errors.New("the command has not been delivered")
+	ErrConflict     = errors.New("the acknowledgement contradicts the command's state")
+)
+
+var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// Command is a queued command.
+type Command struct {
+	ID            string
+	NodeID        string
+	Seq           int64
+	Kind          string
+	Payload       json.RawMessage
+	Checksum      string // hex SHA-256 of Payload
+	CreatedAt     time.Time
+	Deadline      time.Time
+	State         string
+	DeliveredAt   *time.Time
+	DeliveryCount int
+	FinishedAt    *time.Time
+	Reason        string
+	BlockedReason string
+}
+
+// Blocked tells why delivery stopped at a command.
+type Blocked struct {
+	Seq    int64
+	Reason string
+}
+
+// Ack is a node's final result for a command.
+type Ack struct {
+	CommandID string
+	Seq       int64
+	State     string
+	Reason    string
+}
+
+// Store keeps the queue in PostgreSQL.
+type Store struct{ pool *pgxpool.Pool }
+
+// New returns a store.
+func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
+
+func interval(d time.Duration) string { return fmt.Sprintf("%d milliseconds", d.Milliseconds()) }
+
+const columns = `id, node_id, seq, kind, payload, encode(checksum, 'hex'), created_at, deadline, state,
+	delivered_at, delivery_count, finished_at, coalesce(reason, ''), coalesce(blocked_reason, '')`
+
+func scan(row pgx.Row) (Command, error) {
+	var c Command
+	var payload string
+	err := row.Scan(&c.ID, &c.NodeID, &c.Seq, &c.Kind, &payload, &c.Checksum, &c.CreatedAt, &c.Deadline, &c.State,
+		&c.DeliveredAt, &c.DeliveryCount, &c.FinishedAt, &c.Reason, &c.BlockedReason)
+	c.Payload = json.RawMessage(payload)
+	return c, err
+}
+
+// SetKinds records the kinds a node declared in its hello. Kinds outside
+// the closed list are ignored: an older panel does not know them.
+func (s *Store) SetKinds(ctx context.Context, nodeID string, declared []string) error {
+	if len(declared) > maxKinds {
+		return fmt.Errorf("%w: at most %d command kinds", ErrInvalid, maxKinds)
+	}
+	known := []string{}
+	for _, kind := range declared {
+		if kind == "" || len(kind) > maxKindLength {
+			return fmt.Errorf("%w: command kinds must be 1-%d bytes", ErrInvalid, maxKindLength)
+		}
+		if slices.Contains(Kinds(), kind) && !slices.Contains(known, kind) {
+			known = append(known, kind)
+		}
+	}
+	tag, err := s.pool.Exec(ctx, `UPDATE mimas.nodes SET command_kinds = $2 WHERE id = $1`, nodeID, known)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// Enqueue adds a command for a node that declared its kind. A refused
+// command takes no sequence number.
+func (s *Store) Enqueue(ctx context.Context, nodeID, kind string, payload json.RawMessage, ttl time.Duration) (Command, error) {
+	if !slices.Contains(Kinds(), kind) {
+		return Command{}, fmt.Errorf("%w: unknown command kind %q", ErrInvalid, kind)
+	}
+	canonical, err := Canonical(payload)
+	if err != nil {
+		return Command{}, err
+	}
+	if len(canonical) > maxPayload {
+		return Command{}, fmt.Errorf("%w: payload must be at most %d bytes", ErrInvalid, maxPayload)
+	}
+	if ttl <= 0 || ttl > maxDeadline {
+		return Command{}, fmt.Errorf("%w: deadline must be in the future and at most %s ahead", ErrInvalid, maxDeadline)
+	}
+	if !uuidPattern.MatchString(nodeID) {
+		return Command{}, ErrNotFound
+	}
+	sum := sha256.Sum256(canonical)
+	var c Command
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// The node row lock serializes numbering per node.
+		var kinds []string
+		err := tx.QueryRow(ctx, `SELECT command_kinds FROM mimas.nodes WHERE id = $1 FOR UPDATE`, nodeID).Scan(&kinds)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(kinds, kind) {
+			return ErrUnsupported
+		}
+		c, err = scan(tx.QueryRow(ctx, `INSERT INTO mimas.commands (node_id, seq, kind, payload, checksum, deadline)
+			SELECT $1, coalesce(max(seq), 0) + 1, $2, $3, $4, now() + $5::interval FROM mimas.commands WHERE node_id = $1
+			RETURNING `+columns, nodeID, kind, string(canonical), sum[:], interval(ttl)))
+		return err
+	})
+	return c, err
+}
+
+// Poll delivers the node's unfinished commands in sequence order, at most
+// Window of them, the already delivered ones again. Delivery stops before a
+// command whose kind the node no longer declares; that command is marked as
+// blocked with a visible reason, and nothing after it is sent.
+func (s *Store) Poll(ctx context.Context, nodeID string) ([]Command, *Blocked, error) {
+	var out []Command
+	var blocked *Blocked
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		out, blocked = nil, nil
+		var kinds []string
+		if err := tx.QueryRow(ctx, `SELECT command_kinds FROM mimas.nodes WHERE id = $1`, nodeID).Scan(&kinds); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
+		// FOR UPDATE: an ACK that finishes a command while this waits for
+		// its row makes PostgreSQL re-check finished_at and drop the row
+		// (Codex review of PR #25: without the lock the update below hit the
+		// commands_finished check).
+		rows, err := tx.Query(ctx, `SELECT `+columns+` FROM mimas.commands WHERE node_id = $1 AND finished_at IS NULL
+			ORDER BY seq LIMIT $2 FOR UPDATE`, nodeID, Window)
+		if err != nil {
+			return err
+		}
+		pending, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Command, error) { return scan(row) })
+		if err != nil {
+			return err
+		}
+		var ids []string
+		for _, c := range pending {
+			if !slices.Contains(kinds, c.Kind) {
+				blocked = &Blocked{Seq: c.Seq, Reason: fmt.Sprintf("the node does not declare the command kind %q", c.Kind)}
+				if _, err := tx.Exec(ctx, `UPDATE mimas.commands SET blocked_reason = $2 WHERE id = $1`, c.ID, blocked.Reason); err != nil {
+					return err
+				}
+				break
+			}
+			ids = append(ids, c.ID)
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		rows, err = tx.Query(ctx, `UPDATE mimas.commands SET state = 'delivered', delivered_at = coalesce(delivered_at, now()),
+			delivery_count = delivery_count + 1, blocked_reason = NULL WHERE id = ANY($1) RETURNING `+columns, ids)
+		if err != nil {
+			return err
+		}
+		out, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (Command, error) { return scan(row) })
+		if err != nil {
+			return err
+		}
+		slices.SortFunc(out, func(a, b Command) int { return int(a.Seq - b.Seq) })
+		return nil
+	})
+	return out, blocked, err
+}
+
+// Ack records a node's final result. Repeating the same result is harmless;
+// a different result for a finished command, a result for a command never
+// delivered or for another node's command is refused and changes nothing.
+func (s *Store) Ack(ctx context.Context, nodeID string, ack Ack) error {
+	if ack.State != StateApplied && ack.State != StateFailed && ack.State != StateNeedsCheck {
+		return fmt.Errorf("%w: state must be applied, failed or needs_check", ErrInvalid)
+	}
+	if len([]rune(ack.Reason)) > maxReasonChars {
+		return fmt.Errorf("%w: reason must be at most %d characters", ErrInvalid, maxReasonChars)
+	}
+	if !uuidPattern.MatchString(ack.CommandID) {
+		return ErrNotFound
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var owner, state string
+		var seq int64
+		err := tx.QueryRow(ctx, `SELECT node_id, seq, state FROM mimas.commands WHERE id = $1 FOR UPDATE`, ack.CommandID).Scan(&owner, &seq, &state)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		switch {
+		case owner != nodeID:
+			return ErrForbidden
+		case seq != ack.Seq:
+			return fmt.Errorf("%w: the command has seq %d", ErrConflict, seq)
+		case state == StateQueued:
+			return ErrNotDelivered
+		case state == ack.State:
+			return nil // the same final result again
+		case state != StateDelivered:
+			return fmt.Errorf("%w: the command already finished as %s", ErrConflict, state)
+		}
+		_, err = tx.Exec(ctx, `UPDATE mimas.commands SET state = $2, finished_at = now(), reason = nullif($3, '') WHERE id = $1`,
+			ack.CommandID, ack.State, ack.Reason)
+		return err
+	})
+}
+
+// List returns all commands of a node in sequence order.
+func (s *Store) List(ctx context.Context, nodeID string) ([]Command, error) {
+	if !uuidPattern.MatchString(nodeID) {
+		return nil, ErrNotFound
+	}
+	rows, err := s.pool.Query(ctx, `SELECT `+columns+` FROM mimas.commands WHERE node_id = $1 ORDER BY seq`, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Command, error) { return scan(row) })
+}
+
+// Canonical returns the payload bytes that are stored, hashed and sent:
+// compact JSON exactly as the panel's JSON encoder (no HTML escaping) writes
+// a raw message, so encoding them again changes nothing. Go's encoder always
+// writes U+2028 and U+2029 as escapes, which is why plain compacting was not
+// enough (Codex review of PR #25). Invalid UTF-8 is refused: a decoder on the
+// way could rewrite it.
+func Canonical(payload json.RawMessage) ([]byte, error) {
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, payload); err != nil || compact.Len() == 0 || compact.Bytes()[0] != '{' {
+		return nil, fmt.Errorf("%w: payload must be a JSON object", ErrInvalid)
+	}
+	if !utf8.Valid(compact.Bytes()) {
+		return nil, fmt.Errorf("%w: payload must be valid UTF-8", ErrInvalid)
+	}
+	var out bytes.Buffer
+	encoder := json.NewEncoder(&out)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(json.RawMessage(compact.Bytes())); err != nil {
+		return nil, fmt.Errorf("%w: payload cannot be encoded", ErrInvalid)
+	}
+	return bytes.TrimSuffix(out.Bytes(), []byte{'\n'}), nil
+}
+
+// Checksum is the hex SHA-256 a node checks against the payload bytes.
+func Checksum(payload []byte) string {
+	sum := sha256.Sum256(payload)
+	return hex.EncodeToString(sum[:])
+}

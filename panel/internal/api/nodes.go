@@ -1,12 +1,14 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/1mishots/mimas/panel/internal/auth"
+	"github.com/1mishots/mimas/panel/internal/commands"
 	"github.com/1mishots/mimas/panel/internal/nodes"
 )
 
@@ -101,4 +103,47 @@ func (h *handler) revokeNodeCertificate(w http.ResponseWriter, r *http.Request) 
 	h.logger.Info("node certificate revoked", "node_id", id, "by", principal(r).Username)
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func commandJSON(c commands.Command) map[string]any {
+	return map[string]any{"id": c.ID, "seq": c.Seq, "kind": c.Kind, "payload": c.Payload, "checksum": c.Checksum,
+		"created_at": c.CreatedAt.UTC(), "deadline": c.Deadline.UTC(), "state": c.State, "delivered_at": c.DeliveredAt,
+		"delivery_count": c.DeliveryCount, "finished_at": c.FinishedAt, "reason": c.Reason, "blocked_reason": c.BlockedReason}
+}
+
+func (h *handler) enqueueCommand(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Kind       string          `json:"kind"`
+		Payload    json.RawMessage `json:"payload"`
+		DeadlineIn string          `json:"deadline_in"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		h.fail(w, "enqueue command", err)
+		return
+	}
+	ttl, err := time.ParseDuration(in.DeadlineIn)
+	if err != nil {
+		h.fail(w, "enqueue command", fmt.Errorf("%w: deadline_in must be a duration such as 10m", commands.ErrInvalid))
+		return
+	}
+	c, err := h.cmds.Enqueue(r.Context(), r.PathValue("id"), in.Kind, in.Payload, ttl)
+	if err != nil {
+		h.fail(w, "enqueue command", err)
+		return
+	}
+	h.logger.Info("command queued", "node_id", c.NodeID, "command_id", c.ID, "seq", c.Seq, "kind", c.Kind, "by", principal(r).Username)
+	reply(w, http.StatusCreated, commandJSON(c))
+}
+
+func (h *handler) listCommands(w http.ResponseWriter, r *http.Request) {
+	list, err := h.cmds.List(r.Context(), r.PathValue("id"))
+	if err != nil {
+		h.fail(w, "list commands", err)
+		return
+	}
+	out := make([]map[string]any, 0, len(list))
+	for _, c := range list {
+		out = append(out, commandJSON(c))
+	}
+	reply(w, http.StatusOK, map[string]any{"commands": out})
 }

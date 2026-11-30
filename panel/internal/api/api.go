@@ -26,6 +26,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/1mishots/mimas/panel/internal/auth"
+	"github.com/1mishots/mimas/panel/internal/commands"
 	"github.com/1mishots/mimas/panel/internal/entitlements"
 	"github.com/1mishots/mimas/panel/internal/nodes"
 )
@@ -37,12 +38,13 @@ type handler struct {
 	pool   *pgxpool.Pool
 	rights *entitlements.Store
 	nodes  *nodes.Store // nil when the control endpoint is not configured
+	cmds   *commands.Store
 	logger *slog.Logger
 }
 
 // New returns the /api/v1 handler.
 func New(svc *auth.Service, pool *pgxpool.Pool, nodeStore *nodes.Store, logger *slog.Logger) http.Handler {
-	h := &handler{svc: svc, pool: pool, rights: entitlements.New(pool), nodes: nodeStore, logger: logger}
+	h := &handler{svc: svc, pool: pool, rights: entitlements.New(pool), nodes: nodeStore, cmds: commands.New(pool), logger: logger}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v1/setup", h.setup)
 	mux.HandleFunc("POST /api/v1/sessions", h.login)
@@ -59,6 +61,8 @@ func New(svc *auth.Service, pool *pgxpool.Pool, nodeStore *nodes.Store, logger *
 	mux.HandleFunc("GET /api/v1/nodes", h.authenticated(h.administrator(h.listNodes)))
 	mux.HandleFunc("POST /api/v1/nodes/{id}/enrollment-tokens", h.authenticated(h.administrator(h.enrollmentToken)))
 	mux.HandleFunc("DELETE /api/v1/nodes/{id}/certificate", h.authenticated(h.administrator(h.revokeNodeCertificate)))
+	mux.HandleFunc("POST /api/v1/nodes/{id}/commands", h.authenticated(h.administrator(h.enqueueCommand)))
+	mux.HandleFunc("GET /api/v1/nodes/{id}/commands", h.authenticated(h.administrator(h.listCommands)))
 	return mux
 }
 
@@ -292,6 +296,12 @@ func (h *handler) fail(w http.ResponseWriter, operation string, err error) {
 		status, code, message = http.StatusConflict, "exists", err.Error()
 	case errors.Is(err, nodes.ErrNotFound):
 		status, code, message = http.StatusNotFound, "not_found", err.Error()
+	case errors.Is(err, commands.ErrInvalid):
+		status, code, message = http.StatusBadRequest, "bad_request", err.Error()
+	case errors.Is(err, commands.ErrUnsupported):
+		status, code, message = http.StatusConflict, "unsupported_by_node", err.Error()
+	case errors.Is(err, commands.ErrNotFound):
+		status, code, message = http.StatusNotFound, "not_found", err.Error()
 	case errors.Is(err, errControlOff):
 		status, code, message = http.StatusServiceUnavailable, "control_not_configured", err.Error()
 	case errors.Is(err, auth.ErrAlreadySetUp):
@@ -311,7 +321,11 @@ func reply(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
+	// No HTML escaping: a command payload is sent as the exact bytes its
+	// checksum covers (Codex review of PR #25).
+	encoder := json.NewEncoder(w)
+	encoder.SetEscapeHTML(false)
+	_ = encoder.Encode(body)
 }
 
 type statusRecorder struct {

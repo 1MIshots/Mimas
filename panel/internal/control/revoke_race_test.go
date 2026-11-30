@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -39,7 +40,7 @@ func TestARequestRacingARevocationChangesNothing(t *testing.T) {
 	e := newEnv(t)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			id, cert := e.streamingNode("race-" + tc.name)
+			id, cert := e.streamingNode("race-" + strings.ReplaceAll(tc.name, " ", "-"))
 			delivered := e.queue(id, 1)
 			if _, _, err := e.cmds.Poll(testCtx(t), id); err != nil {
 				t.Fatal(err)

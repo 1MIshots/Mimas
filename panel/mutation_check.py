@@ -6,6 +6,7 @@ are reported as skipped, never as caught.
 """
 
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -19,12 +20,14 @@ AUTH, API = "panel/internal/auth", "panel/internal/api"
 ENT = "panel/internal/entitlements"
 PKI, NODES, CONTROL = "panel/internal/pki", "panel/internal/nodes", "panel/internal/control"
 CMD = "panel/internal/commands"
+ACCESS, STATE = "panel/internal/access", "panel/internal/accessstate"
+AGENT = "panel/internal/testagent"
 MIGRATION4 = "../../migrations/00004_nodes.sql"  # relative to a package under panel/internal
 MIGRATION3 = "../../migrations/00003_entitlement_api.sql"  # relative to a package under panel/internal
 MIGRATION = "../../migrations/00001_identity.sql"  # relative to the schema package
 MAIN = "../cmd/mimas-panel/main.go"  # relative to the e2e package
 # These packages need PostgreSQL; without MIMAS_TEST_DATABASE_URL their cases are skipped, not caught.
-NEEDS_DATABASE = {SCHEMA, E2E, AUTH, API, ENT, NODES, CONTROL, CMD}
+NEEDS_DATABASE = {SCHEMA, E2E, AUTH, API, ENT, NODES, CONTROL, CMD, STATE}
 CASES = [
     ("TTL is required without a default", CFG, "config.go", 'if s.AuthorizationLeaseTTL == "" {', "if false {",
      "TestAuthorizationLeaseTTLIsRequiredAndBounded"),
@@ -397,6 +400,63 @@ CASES = [
      "TestDeliveryListsTheOpenWindow"),
     ("stream keeps sent commands that are open", CONTROL, "stream.go", "return !slices.Contains(d.Open, id)",
      "return slices.Contains(d.Open, id)", "TestStreamDeliversCommandsAndAcceptsAcknowledgements"),
+    # Step 6: Access State by version (ADR-0011, ADR-0020).
+    ("canonical order of entries", ACCESS, "access.go", "case a.EntitlementID < b.EntitlementID:\n\t\t\treturn -1",
+     "case a.EntitlementID < b.EntitlementID:\n\t\t\treturn 1", "TestCanonicalBytesAndHashAreFixed"),
+    ("a newline after every entry", ACCESS, "access.go", "\t\tb.WriteByte('\\n')\n", "", "TestCanonicalBytesAndHashAreFixed"),
+    ("valid_until in canonical form", ACCESS, "access.go", "if _, err := time.Parse(TimeLayout, *e.ValidUntil); err != nil {",
+     "if _, err := time.Parse(TimeLayout, *e.ValidUntil); err != nil && false {", "TestApplyChangesACopyAndRefusesDivergence"),
+    ("remove of an absent entry refused", ACCESS, "access.go", "if _, ok := out[op.EntitlementID]; !ok {",
+     "if _, ok := out[op.EntitlementID]; !ok && false {", "TestApplyChangesACopyAndRefusesDivergence"),
+    ("put of an unchanged entry refused", ACCESS, "access.go", "ok && bytes.Equal(cur.Line(), op.Entry.Line()) {",
+     "ok && bytes.Equal(cur.Line(), nil) {", "TestApplyChangesACopyAndRefusesDivergence"),
+    ("apply works on a copy", ACCESS, "access.go", "\tout := make(Set, len(s)+len(ops))\n\tfor k, v := range s {\n\t\tout[k] = v\n\t}",
+     "\tout := s", "TestApplyChangesACopyAndRefusesDivergence"),
+    ("a change waits for no instance creation", ENT, "../accessstate/store.go", "SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))",
+     "SELECT $1::text", "TestAnInstanceCreatedDuringAChangeStillGetsIt"),
+    ("instance creation excludes changes", ENT, "../accessstate/store.go", "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+     "SELECT $1::text", "TestAnInstanceCreatedDuringAChangeStillGetsIt"),
+    ("instances locked for a change", STATE, "store.go", "ORDER BY engine_instance_id FOR UPDATE`",
+     "ORDER BY engine_instance_id`", "TestParallelChangesAreSerializedPerInstance"),
+    ("an unchanged entry makes no version", STATE, "store.go",
+     "if (current == nil && desired == nil) || (current != nil && desired != nil && *current == *desired) {",
+     "if current == nil && desired == nil {", "TestEveryChangeIsOneVersionWithOneDelta"),
+    ("only active rights are in the set", STATE, "store.go", '\tif state == "active" {\n\t\tline :=',
+     '\tif state != "" {\n\t\tline :=', "TestEveryChangeIsOneVersionWithOneDelta"),
+    ("a new instance holds only active rights", STATE, "store.go", "WHERE state = 'active' ORDER BY id`)",
+     "ORDER BY id`)", "TestANewInstanceHoldsEveryActiveRight"),
+    ("snapshot on a wrong hash", STATE, "store.go", "case seq == 0 || !ok || known != hash:",
+     "case seq == 0 || !ok || len(known) != len(hash):",
+     "TestAVersionThatDoesNotFitGetsASnapshot"),
+    ("deltas up to the base are deleted", STATE, "store.go", "DELETE FROM mimas.access_deltas WHERE engine_instance_id = $1 AND seq <= $2",
+     "DELETE FROM mimas.access_deltas WHERE engine_instance_id = $1 AND seq <= $2 - $2", "TestAVersionThatDoesNotFitGetsASnapshot"),
+    ("kept deltas are bounded", STATE, "store.go", "if next-base > KeepDeltas {", "if false {",
+     "TestAVersionThatDoesNotFitGetsASnapshot"),
+    ("a node ahead of the panel gets nothing", STATE, "store.go", "\t\tif seq > st.seq {\n\t\t\treturn ErrReconcile\n\t\t}\n\t\tr.Seq",
+     "\t\tif seq > st.seq && false {\n\t\t\treturn ErrReconcile\n\t\t}\n\t\tr.Seq", "TestAVersionThatDoesNotFitGetsASnapshot"),
+    ("a confirmation needs the panel's hash", STATE, "store.go", "\t\tcase known != hash:\n\t\t\treturn ErrHashMismatch",
+     "\t\tcase known != hash && false:\n\t\t\treturn ErrHashMismatch", "TestAConfirmationIsRecordedOnlyWithThePanelsHash"),
+    ("a confirmation never moves back", STATE, "store.go", "\t\tcase seq <= st.applied:\n\t\t\treturn nil",
+     "\t\tcase seq < 0:\n\t\t\treturn nil", "TestAConfirmationIsRecordedOnlyWithThePanelsHash"),
+    ("rights change the access state", ENT, "store.go", "if err := accessstate.Changed(ctx, tx, id); err != nil {",
+     "if err := func() error { _ = accessstate.Changed; return nil }(); err != nil {", "TestARightChangesTheAccessStateOfEveryInstance"),
+    ("hello creates the engine instance", CONTROL, "control.go", "if err := h.access.Ensure(r.Context(), h.guard(r), nodeID); err != nil {",
+     "if err := error(nil); err != nil {", "TestTheAgentFollowsTheAccessStateByVersion"),
+    ("access pull guarded", CONTROL, "access.go", "h.access.Pull(r.Context(), h.guard(r), nodeID,",
+     "h.access.Pull(r.Context(), nil, nodeID,", "TestARequestRacingARevocationChangesNothing"),
+    ("access confirmation guarded", CONTROL, "access.go", "h.access.Applied(r.Context(), h.guard(r), nodeID,",
+     "h.access.Applied(r.Context(), nil, nodeID,", "TestARequestRacingARevocationChangesNothing"),
+    ("access state runs the guard", CONTROL, "../accessstate/store.go", "\treturn guard(ctx, tx)\n}",
+     "\t_ = guard\n\treturn nil\n}", "TestARequestRacingARevocationChangesNothing"),
+    # Codex review of PR #27: the test agent confirms again what the panel
+    # has not recorded and does not hide a temporary refusal.
+    ("current confirms an unrecorded version", AGENT, "agent.go", "unrecorded := a.seq > a.recorded", "unrecorded := false && a.seq > a.recorded",
+     "TestReviewCurrentStateRetriesAnUnrecordedConfirmation"),
+    ("a temporary refusal is an error", AGENT, "agent.go",
+     'return fmt.Errorf("confirmation of version %d not recorded: %d %s", seq, status, out.Status)', "return nil",
+     "TestATemporaryRefusalIsVisibleAndAConflictIsNot"),
+    ("the stream announces a new version", CONTROL, "stream.go", "if notified[name] == seq {", "if true {",
+     "TestTheStreamAnnouncesANewVersion"),
 ]
 
 
@@ -409,8 +469,24 @@ def run(directory, package, pattern):
                           cwd=directory, env=env, text=True, capture_output=True, timeout=300)
 
 
+def missing_tests():
+    """Cases whose regression test is not in the package the mutant runs in:
+    go test would find no tests and the case would prove nothing."""
+    out = []
+    for name, package, _, _, _, pattern in CASES:
+        sources = "".join(f.read_text(encoding="utf-8") for f in (ROOT / package).glob("*_test.go"))
+        for test in pattern.split("|"):
+            if not re.search(r"func " + re.escape(test) + r"\(", sources):
+                out.append(f"{name}: {test} is not in {package}")
+    return out
+
+
 def main():
     caught = skipped = 0
+    survived = []
+    missing = missing_tests()
+    if missing:
+        raise SystemExit("cases without their test in the package:\n" + "\n".join(missing))
     has_database = bool(os.environ.get("MIMAS_TEST_DATABASE_URL"))
     # MIMAS_MUTATION_FILTER=<text> runs only the cases whose name contains it
     # (a quick check while writing new cases; CI always runs all of them).
@@ -438,11 +514,16 @@ def main():
             mutated = run(target, package, pattern)
             output = mutated.stdout + mutated.stderr
             if "[build failed]" in output or "setup failed" in output or mutated.returncode == 0 or "--- FAIL" not in output:
-                raise SystemExit("SURVIVED or invalid: " + name + "\n" + output)
+                # Keep going: one run lists every surviving or invalid case.
+                survived.append(name)
+                print("SURVIVED or invalid: " + name + "\n" + output, flush=True)
+                continue
             caught += 1
             print("CAUGHT " + name, flush=True)
     total = sum(1 for c in CASES if not only or only in c[0])
     print(f"{caught}/{total} panel mutations caught" + (f", {skipped} skipped without a database" if skipped else ""))
+    if survived:
+        raise SystemExit("surviving or invalid mutations:\n" + "\n".join(survived))
     if os.environ.get("MIMAS_TEST_DATABASE_REQUIRED") == "1" and skipped:
         raise SystemExit("database mutations were skipped although a database is required")
 

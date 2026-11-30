@@ -2,6 +2,7 @@
 
 ## Текущий срез
 
+- **A1 шаг 6 (ветка `feat/a1-access-state`, поверх `feat/a1-stream`):** Access State (ADR-0020 accepted с границей «только изолированный A1», группы доступа — R18; `panel/ACCESS-STATE-REPORT.md`). Пакеты `panel/internal/access` (модель и хеш, общий с агентом), `panel/internal/accessstate` (панель), `panel/internal/testagent` (только тесты), миграция `00006_access_state.sql`, маршруты `/v1/access/pull|applied`, `GET /api/v1/nodes/{id}/access`. Следующее — шаг 7.
 - **PR #23 и #24 слиты в `main` 2026-11-30;** #25 (5b, база `main`) и #26 (5c, база `feat/a1-commands`) открыты.
 - **A1 шаг 5c (ветка `feat/a1-stream`, PR #26):** поток HTTP/2 (`panel/STREAM-REPORT.md`). `panel/internal/control/stream.go`, `Deliver`/`AckAs`/`SetKindsAs` в `panel/internal/commands`, `Guard` и `HeartbeatAs` в `panel/internal/nodes` (проверка удостоверения в транзакции изменения — по ревью Codex к PR #26). Тестовое окружение `control` собирается как панель (`server.New` + `api.AccessLog`). Следующее — шаг 6.
 - **A1 шаг 5b (ветка `feat/a1-commands`, поверх `feat/a1-nodes`):** очередь команд (`panel/COMMANDS-REPORT.md`). Пакет `panel/internal/commands`, маршруты `/v1/commands/poll|ack` в `panel/internal/control`, `/api/v1/nodes/{id}/commands` в `panel/internal/api/nodes.go`, миграция `00005_commands.sql`. Следующее — 5c.

@@ -29,6 +29,16 @@ func shortServerTimeouts(srv *http.Server) {
 func TestAnIdleStreamOutlivesTheWriteDeadline(t *testing.T) {
 	e := newEnvTiming(t, shortWrite, shortServerTimeouts)
 	_, cert := e.streamingNode("idle")
+	// The node confirms its Access State first, so the stream has nothing to
+	// announce (step 6) and writes nothing after the headers.
+	c := e.client(&cert, 0)
+	status, snap := e.post(c, "/v1/access/pull", map[string]any{"engine_instance": "xray", "seq": 0})
+	if status != 200 {
+		t.Fatalf("pull: %d %v", status, snap)
+	}
+	if status, out := e.post(c, "/v1/access/applied", map[string]any{"engine_instance": "xray", "seq": snap["seq"], "hash": snap["hash"]}); status != 200 {
+		t.Fatalf("applied: %d %v", status, out)
+	}
 	s := e.openStream(&cert)
 	idle := time.After(2500 * time.Millisecond)
 	for waiting := true; waiting; {

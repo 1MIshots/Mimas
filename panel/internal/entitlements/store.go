@@ -16,6 +16,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/1mishots/mimas/panel/internal/accessstate"
 )
 
 // States of a right as written by the integration.
@@ -287,6 +289,11 @@ func (s *Store) apply(ctx context.Context, tx pgx.Tx, ev Event) (Result, error) 
 				id, ev.Version, ev.State, ev.ValidUntil, ev.QuotaBytes)
 		}
 		if err != nil {
+			return Result{}, err
+		}
+		// ADR-0020: the Access State of every engine instance follows the
+		// right in the same transaction.
+		if err := accessstate.Changed(ctx, tx, id); err != nil {
 			return Result{}, err
 		}
 	}

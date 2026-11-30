@@ -23,6 +23,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/1mishots/mimas/panel/internal/accessstate"
 	"github.com/1mishots/mimas/panel/internal/api"
 	"github.com/1mishots/mimas/panel/internal/commands"
 	"github.com/1mishots/mimas/panel/internal/db"
@@ -104,7 +105,7 @@ func newEnvTiming(t *testing.T, timing Timing, adjust ...func(*http.Server)) *en
 	cmds := commands.New(pool)
 	logger := slog.New(slog.NewJSONHandler(logs, nil))
 	// The same wrapping as the panel: access log around the control handler.
-	srv := server.New(api.AccessLog(logger, NewHandler(store, cmds, logger, timing)))
+	srv := server.New(api.AccessLog(logger, NewHandler(store, cmds, accessstate.New(pool), logger, timing)))
 	for _, f := range adjust {
 		f(srv)
 	}

@@ -25,6 +25,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/1mishots/mimas/panel/internal/accessstate"
 	"github.com/1mishots/mimas/panel/internal/auth"
 	"github.com/1mishots/mimas/panel/internal/commands"
 	"github.com/1mishots/mimas/panel/internal/entitlements"
@@ -39,12 +40,13 @@ type handler struct {
 	rights *entitlements.Store
 	nodes  *nodes.Store // nil when the control endpoint is not configured
 	cmds   *commands.Store
+	access *accessstate.Store
 	logger *slog.Logger
 }
 
 // New returns the /api/v1 handler.
 func New(svc *auth.Service, pool *pgxpool.Pool, nodeStore *nodes.Store, logger *slog.Logger) http.Handler {
-	h := &handler{svc: svc, pool: pool, rights: entitlements.New(pool), nodes: nodeStore, cmds: commands.New(pool), logger: logger}
+	h := &handler{svc: svc, pool: pool, rights: entitlements.New(pool), nodes: nodeStore, cmds: commands.New(pool), access: accessstate.New(pool), logger: logger}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v1/setup", h.setup)
 	mux.HandleFunc("POST /api/v1/sessions", h.login)
@@ -63,6 +65,7 @@ func New(svc *auth.Service, pool *pgxpool.Pool, nodeStore *nodes.Store, logger *
 	mux.HandleFunc("DELETE /api/v1/nodes/{id}/certificate", h.authenticated(h.administrator(h.revokeNodeCertificate)))
 	mux.HandleFunc("POST /api/v1/nodes/{id}/commands", h.authenticated(h.administrator(h.enqueueCommand)))
 	mux.HandleFunc("GET /api/v1/nodes/{id}/commands", h.authenticated(h.administrator(h.listCommands)))
+	mux.HandleFunc("GET /api/v1/nodes/{id}/access", h.authenticated(h.administrator(h.nodeAccess)))
 	return mux
 }
 
@@ -294,7 +297,7 @@ func (h *handler) fail(w http.ResponseWriter, operation string, err error) {
 		status, code, message = http.StatusBadRequest, "bad_request", err.Error()
 	case errors.Is(err, nodes.ErrExists):
 		status, code, message = http.StatusConflict, "exists", err.Error()
-	case errors.Is(err, nodes.ErrNotFound):
+	case errors.Is(err, nodes.ErrNotFound), errors.Is(err, accessstate.ErrNotFound):
 		status, code, message = http.StatusNotFound, "not_found", err.Error()
 	case errors.Is(err, commands.ErrInvalid):
 		status, code, message = http.StatusBadRequest, "bad_request", err.Error()

@@ -240,24 +240,38 @@ func (s *Store) Authorize(ctx context.Context, cert *x509.Certificate) (string, 
 // behalf, that cert is still the node's current certificate. It locks the
 // certificate row (FOR SHARE): a revocation that committed earlier is seen,
 // one in progress is waited for and then seen, and one that starts later
-// waits until the change commits. Expiry is judged after any wait
-// (clock_timestamp, not the transaction start). Codex review of PR #26: a
-// check made before the change left a window in which a revoked node's
-// message was still applied.
+// waits until the change commits. Codex review of PR #26: a check made
+// before the change left a window in which a revoked node's message was
+// still applied.
+//
+// Expiry is checked by a separate statement after the lock is held (Codex
+// review of PR #27): PostgreSQL re-evaluates the WHERE of a locking read
+// only when the awaited row was updated, so a time condition there could be
+// judged before a wait on a row that was merely locked.
 func (s *Store) Guard(cert *x509.Certificate) Guard {
 	return func(ctx context.Context, tx pgx.Tx) error {
 		nodeID, err := pki.NodeIDFromCert(cert)
 		if err != nil {
 			return ErrUnauthorized
 		}
-		var held bool
-		err = tx.QueryRow(ctx, `SELECT true FROM mimas.node_certificates
-			WHERE node_id = $1 AND serial = $2 AND revoked_at IS NULL AND not_after > clock_timestamp() FOR SHARE`,
-			nodeID, pki.Serial(cert)).Scan(&held)
+		var notAfter time.Time
+		err = tx.QueryRow(ctx, `SELECT not_after FROM mimas.node_certificates
+			WHERE node_id = $1 AND serial = $2 AND revoked_at IS NULL FOR SHARE`,
+			nodeID, pki.Serial(cert)).Scan(&notAfter)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrUnauthorized
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		var current bool
+		if err := tx.QueryRow(ctx, `SELECT $1::timestamptz > clock_timestamp()`, notAfter).Scan(&current); err != nil {
+			return err
+		}
+		if !current {
+			return ErrUnauthorized
+		}
+		return nil
 	}
 }
 

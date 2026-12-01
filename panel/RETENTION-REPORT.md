@@ -62,7 +62,7 @@
 
 ## Мутации
 
-`python3 panel/mutation_check.py`: **MUTATIONS** (293 прежних, 14 новых).
+`python3 panel/mutation_check.py`: **307/307** на VPS, `c8c58d6` (293 прежних, 14 новых).
 
 ## Ограничения
 

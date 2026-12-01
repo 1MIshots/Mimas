@@ -57,6 +57,8 @@ type Agent struct {
 	Engine  *Engine
 	journal journal
 	loseAck bool
+	// failLeasePart: the part of the next lease renewal that fails (a test switch).
+	failLeasePart int
 
 	// Commands run at most once (ADR-0021 У3).
 	commands commandJournal

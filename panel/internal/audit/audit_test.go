@@ -43,16 +43,16 @@ func TestRecordsCarryTheActorAndComeInPages(t *testing.T) {
 	s, pool := fixture(t)
 	admin := WithActor(testCtx(t), Actor{Kind: ActorAdmin, ID: "admin"})
 	for i := range 5 {
-		if err := Record(admin, pool, Event{Action: "node.create", TargetKind: "node", TargetID: string(rune('a' + i)),
+		if err := RecordAlone(admin, pool, Event{Action: "node.create", TargetKind: "node", TargetID: string(rune('a' + i)),
 			Details: map[string]any{"name": "eu"}}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	node := Actor{Kind: ActorNode, ID: "n1"}
-	if err := Record(testCtx(t), pool, Event{Action: "node.enroll", Actor: &node}); err != nil {
+	if err := RecordAlone(testCtx(t), pool, Event{Action: "node.enroll", Actor: &node}); err != nil {
 		t.Fatal(err)
 	}
-	if err := Record(testCtx(t), pool, Event{Action: "setup_token.create"}); err != nil {
+	if err := RecordAlone(testCtx(t), pool, Event{Action: "setup_token.create"}); err != nil {
 		t.Fatal(err)
 	}
 	first, err := s.List(testCtx(t), Filter{}, 0, 3)
@@ -76,12 +76,12 @@ func TestRecordsCarryTheActorAndComeInPages(t *testing.T) {
 func TestDetailsThatNameASecretAreRefused(t *testing.T) {
 	_, pool := fixture(t)
 	for _, key := range []string{"password", "api_token", "Setup_Token", "secret", "csr", "private_key", "payload", "token_hash", "key"} {
-		if err := Record(testCtx(t), pool, Event{Action: "node.create", Details: map[string]any{key: "x"}}); !errors.Is(err, ErrInvalid) {
+		if err := RecordAlone(testCtx(t), pool, Event{Action: "node.create", Details: map[string]any{key: "x"}}); !errors.Is(err, ErrInvalid) {
 			t.Errorf("detail %q: %v", key, err)
 		}
 	}
 	for _, action := range []string{"", "create", "Node.Create", "node..create", strings.Repeat("a.", 40) + "a"} {
-		if err := Record(testCtx(t), pool, Event{Action: action}); !errors.Is(err, ErrInvalid) {
+		if err := RecordAlone(testCtx(t), pool, Event{Action: action}); !errors.Is(err, ErrInvalid) {
 			t.Errorf("action %q: %v", action, err)
 		}
 	}
@@ -93,7 +93,7 @@ func TestDetailsThatNameASecretAreRefused(t *testing.T) {
 
 func TestTheLogOnlyGrows(t *testing.T) {
 	_, pool := fixture(t)
-	if err := Record(testCtx(t), pool, Event{Action: "node.create"}); err != nil {
+	if err := RecordAlone(testCtx(t), pool, Event{Action: "node.create"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, q := range []string{
@@ -124,7 +124,9 @@ func TestRecordsCommitInIDOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
-	go func() { done <- Record(context.Background(), pool, Event{Action: "node.create", TargetID: "second"}) }()
+	go func() {
+		done <- RecordAlone(context.Background(), pool, Event{Action: "node.create", TargetID: "second"})
+	}()
 	deadline := time.Now().Add(3 * time.Second)
 	for {
 		select {

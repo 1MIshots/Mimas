@@ -34,7 +34,7 @@ func TestAHeartbeatDoesNotMakeUsageFresh(t *testing.T) {
 	if r := report(); r.State != usage.StateNoReports {
 		t.Fatalf("after heartbeats and a delivery without a reading: %+v", r)
 	}
-	if status, _ := e.post(c, "/v1/usage", map[string]any{"batches": []any{}, "collected": true}); status != 200 {
+	if status, _ := e.post(c, "/v1/usage", map[string]any{"batches": []any{}, "collected": map[string]int{"id": 1, "through": 0}}); status != 200 {
 		t.Fatalf("delivery after a reading: %d", status)
 	}
 	if r := report(); r.State != usage.StateConfirmed || r.LastReportAt == nil {

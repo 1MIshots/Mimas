@@ -101,16 +101,32 @@ type counters struct{ up, down int64 }
 // the same content; a batch after a gap is not stored (the node resends in
 // order). Any error rolls the whole delivery back.
 func (s *Store) Ingest(ctx context.Context, guard Guard, nodeID string, batches []Batch) (int64, error) {
-	return s.IngestCollected(ctx, guard, nodeID, batches, false)
+	return s.IngestCollected(ctx, guard, nodeID, batches, nil)
 }
 
-// IngestCollected is Ingest for a delivery that says whether the node read
-// its engine counters successfully just before it (ADR-0021 У1). Only such a
-// delivery refreshes the node's usage (collected_at, by the panel's clock);
-// the freshness is for display and changes nothing else.
-func (s *Store) IngestCollected(ctx context.Context, guard Guard, nodeID string, batches []Batch, collected bool) (int64, error) {
+// Collection marks a successful reading of a node's engine counters
+// (ADR-0021 У1): ID numbers the node's readings, Through is the sequence
+// number of the reading's last batch, or of the last batch before it when
+// the reading produced none (a confirmed zero).
+type Collection struct {
+	ID      int64 `json:"id"`
+	Through int64 `json:"through"`
+}
+
+// IngestCollected is Ingest for a delivery that carries the mark of the
+// node's latest successful reading, if any. The node's usage becomes fresh
+// (collected_at, by the panel's clock) only when the acknowledged sequence
+// reaches the reading's last batch, and only once per reading: a part of a
+// reading, a gap, or the same reading sent again after a lost answer does
+// not refresh it (Codex review of the chain #28-#33: the first part of a
+// reading made every right of the node a fresh, confirmed zero). The
+// freshness is for display and changes nothing else.
+func (s *Store) IngestCollected(ctx context.Context, guard Guard, nodeID string, batches []Batch, c *Collection) (int64, error) {
 	if len(batches) > MaxBatches {
 		return 0, fmt.Errorf("%w: at most %d batches per delivery", ErrInvalid, MaxBatches)
+	}
+	if c != nil && (c.ID < 1 || c.Through < 0) {
+		return 0, fmt.Errorf("%w: a reading needs an id from 1 and a last batch from 0", ErrInvalid)
 	}
 	for _, b := range batches {
 		if err := b.validate(); err != nil {
@@ -131,8 +147,9 @@ func (s *Store) IngestCollected(ctx context.Context, guard Guard, nodeID string,
 			return err
 		}
 		var epoch int64
-		if err := tx.QueryRow(ctx, `SELECT acked_seq, counter_epoch FROM mimas.usage_progress WHERE node_id = $1 FOR UPDATE`,
-			nodeID).Scan(&acked, &epoch); err != nil {
+		var seenID *int64 // the reading that last refreshed the node
+		if err := tx.QueryRow(ctx, `SELECT acked_seq, counter_epoch, collected_id FROM mimas.usage_progress WHERE node_id = $1 FOR UPDATE`,
+			nodeID).Scan(&acked, &epoch, &seenID); err != nil {
 			return err
 		}
 		chains := map[chainKey]counters{}
@@ -229,8 +246,15 @@ func (s *Store) IngestCollected(ctx context.Context, guard Guard, nodeID string,
 				return err
 			}
 		}
+		// Fresh only when every batch of the reading is stored, once.
+		fresh := c != nil && c.Through <= acked && (seenID == nil || *seenID != c.ID)
+		var id *int64
+		if fresh {
+			id = &c.ID
+		}
 		_, err := tx.Exec(ctx, `UPDATE mimas.usage_progress SET acked_seq = $2, counter_epoch = $3, updated_at = now(),
-			collected_at = CASE WHEN $4 THEN now() ELSE collected_at END WHERE node_id = $1`, nodeID, acked, epoch, collected)
+			collected_at = CASE WHEN $4 THEN now() ELSE collected_at END,
+			collected_id = CASE WHEN $4 THEN $5 ELSE collected_id END WHERE node_id = $1`, nodeID, acked, epoch, fresh, id)
 		return err
 	})
 	if err != nil {

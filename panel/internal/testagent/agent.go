@@ -57,6 +57,8 @@ type Agent struct {
 	Engine  *Engine
 	journal journal
 	loseAck bool
+	// failLeasePart: the part of the next lease renewal that fails (a test switch).
+	failLeasePart int
 
 	// Control epoch and leases (step 8).
 	epoch  int64

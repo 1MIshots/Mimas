@@ -520,3 +520,68 @@ func TestAnExpiryWaitingForAnAcknowledgementKeepsIt(t *testing.T) {
 		t.Fatalf("an acknowledged command became %s", got.State)
 	}
 }
+
+// Codex review (2026-12-01): a delivery starts before the deadline, then
+// waits for the command row while the deadline passes. After the wait the
+// command must not be sent: one never delivered becomes expired, one
+// delivered before becomes needs_check. Checking the deadline once before
+// the wait (with any clock) is not enough.
+func deliverAfterAWaitPastTheDeadline(t *testing.T, deliveredBefore bool) (Delivery, Command) {
+	t.Helper()
+	s, pool := fixture(t)
+	n := node(t, s, pool, "a", KindPing)
+	c, err := s.Enqueue(testCtx(t), n, KindPing, json.RawMessage(`{"n":1}`), 1500*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deliveredBefore {
+		if d, err := s.Deliver(testCtx(t), nil, n, nil); err != nil || len(d.Commands) != 1 {
+			t.Fatalf("first delivery: %+v %v", d.Commands, err)
+		}
+	}
+	hold, err := pool.Begin(testCtx(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hold.Rollback(context.Background())
+	if _, err := hold.Exec(testCtx(t), `SELECT 1 FROM mimas.commands WHERE id = $1 FOR UPDATE`, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	delivered := make(chan Delivery, 1)
+	go func() {
+		d, err := s.Deliver(context.Background(), nil, n, nil)
+		if err != nil {
+			t.Error(err)
+		}
+		delivered <- d
+	}()
+	waitForLock(t, pool)
+	time.Sleep(time.Until(c.Deadline) + 200*time.Millisecond)
+	if err := hold.Commit(testCtx(t)); err != nil {
+		t.Fatal(err)
+	}
+	return <-delivered, stored(t, s, n, 1)
+}
+
+func TestADeliveryWaitingPastTheDeadlineDoesNotSendANewCommand(t *testing.T) {
+	d, got := deliverAfterAWaitPastTheDeadline(t, false)
+	if len(d.Commands) != 0 {
+		t.Fatalf("sent after the deadline: %+v", d.Commands)
+	}
+	if got.State != StateExpired || got.DeliveredAt != nil || got.DeliveryCount != 0 {
+		t.Fatalf("never delivered, deadline passed during the wait: %+v", got)
+	}
+}
+
+func TestADeliveryWaitingPastTheDeadlineSendsNothingAgainAndNeedsACheck(t *testing.T) {
+	d, got := deliverAfterAWaitPastTheDeadline(t, true)
+	if len(d.Commands) != 0 {
+		t.Fatalf("sent again after the deadline: %+v", d.Commands)
+	}
+	if got.State != StateNeedsCheck || got.DeliveredAt == nil || got.DeliveryCount != 1 {
+		t.Fatalf("delivered before, deadline passed during the wait: %+v", got)
+	}
+	if len(d.NeedsCheck) != 1 {
+		t.Fatalf("not listed for a check: %+v", d.NeedsCheck)
+	}
+}

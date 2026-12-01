@@ -347,12 +347,6 @@ func (s *Store) Deliver(ctx context.Context, guard Guard, nodeID string, except 
 			}
 			return err
 		}
-		// Expiry and delivery are decided under the same row locks: an
-		// overdue command is finished here first, so it is never both
-		// expired and sent (ADR-0021 Н2).
-		if err := expire(ctx, tx, &nodeID); err != nil {
-			return err
-		}
 		// FOR UPDATE: an ACK that finishes a command while this waits for
 		// its row makes PostgreSQL re-check finished_at and drop the row
 		// (Codex review of PR #25: without the lock the update below hit the
@@ -366,6 +360,21 @@ func (s *Store) Deliver(ctx context.Context, guard Guard, nodeID string, except 
 		if err != nil {
 			return err
 		}
+		// Expiry and delivery are decided under the same row locks (ADR-0021
+		// Н2). The deadline is checked only now that the rows are locked, by
+		// the current time: it may have passed while this waited for them
+		// (Codex review 2026-12-01), and a check before the wait, with any
+		// clock, would miss that. An overdue command is never sent: one never
+		// delivered becomes expired, one delivered before needs_check.
+		locked := make([]string, 0, len(pending))
+		for _, c := range pending {
+			locked = append(locked, c.ID)
+		}
+		overdue, err := expire(ctx, tx, &nodeID, locked)
+		if err != nil {
+			return err
+		}
+		pending = slices.DeleteFunc(pending, func(c Command) bool { return slices.Contains(overdue, c.ID) })
 		var ids []string
 		for _, c := range pending {
 			if !slices.Contains(kinds, c.Kind) {
@@ -381,7 +390,7 @@ func (s *Store) Deliver(ctx context.Context, guard Guard, nodeID string, except 
 			}
 		}
 		if len(ids) > 0 {
-			rows, err = tx.Query(ctx, `UPDATE mimas.commands SET state = 'delivered', delivered_at = coalesce(delivered_at, now()),
+			rows, err = tx.Query(ctx, `UPDATE mimas.commands SET state = 'delivered', delivered_at = coalesce(delivered_at, clock_timestamp()),
 				delivery_count = delivery_count + 1, blocked_reason = NULL WHERE id = ANY($1) RETURNING `+columns, ids)
 			if err != nil {
 				return err
@@ -581,37 +590,47 @@ func (s *Store) Purge(ctx context.Context, r Retention) (int, error) {
 }
 
 // expire finishes the overdue unfinished commands of one node (or of every
-// node with nil): a queued one as expired (never delivered, never to be
-// run), a delivered one as needs_check (it may have run). The rows are
-// locked in sequence order, as delivery locks them, and the outcome is
-// chosen from the row as it is after any delivery that held it: PostgreSQL
-// re-reads a row changed while the statement waited for it. One audit
-// record per node, by the system.
-func expire(ctx context.Context, tx pgx.Tx, nodeID *string) error {
+// node with nil), only those in ids when ids is not nil, and returns their
+// ids: a queued one as expired (never delivered, never to be run), a
+// delivered one as needs_check (it may have run). The deadline is compared
+// with the current time of the statement (clock_timestamp), not with the
+// start of the transaction, which may have waited. The rows are locked in
+// sequence order, as delivery locks them, and the outcome is chosen from
+// the row as it is after any delivery that held it: PostgreSQL re-reads a
+// row changed while the statement waited for it. One audit record per
+// node, by the system.
+func expire(ctx context.Context, tx pgx.Tx, nodeID *string, ids []string) ([]string, error) {
 	rows, err := tx.Query(ctx, `WITH due AS (
-			SELECT id FROM mimas.commands WHERE node_id = coalesce($1::uuid, node_id) AND finished_at IS NULL AND deadline <= now()
+			SELECT id FROM mimas.commands WHERE node_id = coalesce($1::uuid, node_id)
+				AND ($2::uuid[] IS NULL OR id = ANY($2::uuid[]))
+				AND finished_at IS NULL AND deadline <= clock_timestamp()
 			ORDER BY node_id, seq FOR UPDATE)
 		UPDATE mimas.commands c SET
 			state = CASE WHEN c.state = 'queued' THEN 'expired' ELSE 'needs_check' END,
-			finished_at = now(),
+			finished_at = clock_timestamp(),
 			reason = CASE WHEN c.state = 'queued' THEN 'the deadline passed before delivery'
 				ELSE 'the deadline passed without a result' END
 		FROM due WHERE c.id = due.id AND c.finished_at IS NULL
-		RETURNING c.node_id, c.seq, c.state`, nodeID)
+		RETURNING c.id, c.node_id, c.seq, c.state`, nodeID, ids)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	type outcome struct {
+		id    string
 		node  string
 		seq   int64
 		state string
 	}
 	done, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (outcome, error) {
 		var o outcome
-		return o, row.Scan(&o.node, &o.seq, &o.state)
+		return o, row.Scan(&o.id, &o.node, &o.seq, &o.state)
 	})
 	if err != nil || len(done) == 0 {
-		return err
+		return nil, err
+	}
+	finished := make([]string, 0, len(done))
+	for _, o := range done {
+		finished = append(finished, o.id)
 	}
 	byNode := map[string]map[string][]int64{}
 	var order []string
@@ -630,18 +649,19 @@ func expire(ctx context.Context, tx pgx.Tx, nodeID *string) error {
 		slices.Sort(seqs[StateNeedsCheck])
 		if err := audit.Record(ctx, tx, audit.Event{Action: "command.expire", TargetKind: "node", TargetID: node, Actor: &system,
 			Details: map[string]any{"expired_seqs": seqs[StateExpired], "needs_check_seqs": seqs[StateNeedsCheck]}}); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return finished, nil
 }
 
 // ExpireDue finishes every overdue unfinished command (ADR-0021 Н2); a
-// background job runs it. Delivery does the same for its node first, so an
-// overdue command is never sent even when this has not run yet.
+// background job runs it. Delivery checks the deadline of the commands it
+// has locked itself, so an overdue command is never sent even when this has
+// not run yet.
 func (s *Store) ExpireDue(ctx context.Context) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := expire(ctx, tx, nil); err != nil {
+		if _, err := expire(ctx, tx, nil, nil); err != nil {
 			return err
 		}
 		s.stage(ctx, tx, "expired")

@@ -426,3 +426,66 @@ func Checksum(payload []byte) string {
 	sum := sha256.Sum256(payload)
 	return hex.EncodeToString(sum[:])
 }
+
+// Retention is the history cleanup policy (ADR-0021, R19): commands with a
+// known outcome older than Age and beyond the last KeepLast numbers of a
+// node are removed, Batch at a time.
+type Retention struct {
+	Age      time.Duration
+	KeepLast int
+	Batch    int
+}
+
+// DefaultRetention: 30 days and never the last 1 000 commands of a node
+// (agreed by the owner 2026-12-01 as preliminary until R10).
+var DefaultRetention = Retention{Age: 30 * 24 * time.Hour, KeepLast: 1000, Batch: 1000}
+
+// Purge removes old finished commands and returns how many. Only applied and
+// failed ones go: needs_check waits for reconciliation, unfinished ones are
+// never removed. It reads the node's counter without locking the node row,
+// so queuing and delivery go on meanwhile; numbers are never reused (the
+// counter only grows). Each batch is audited, without payloads.
+func (s *Store) Purge(ctx context.Context, r Retention) (int, error) {
+	if r.Age <= 0 || r.KeepLast < 0 || r.Batch < 1 {
+		return 0, fmt.Errorf("%w: retention age and batch must be positive, keep-last not negative", ErrInvalid)
+	}
+	rows, err := s.pool.Query(ctx, `SELECT id FROM mimas.nodes ORDER BY id`)
+	if err != nil {
+		return 0, err
+	}
+	nodeIDs, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return 0, err
+	}
+	total := 0
+	for _, nodeID := range nodeIDs {
+		for {
+			var removed []int64
+			err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+				rows, err := tx.Query(ctx, `DELETE FROM mimas.commands WHERE id IN (
+					SELECT c.id FROM mimas.commands c WHERE c.node_id = $1 AND c.state IN ('applied', 'failed')
+						AND c.finished_at < now() - $2::interval
+						AND c.seq <= (SELECT command_seq FROM mimas.nodes WHERE id = $1) - $3
+					ORDER BY c.seq LIMIT $4 FOR UPDATE SKIP LOCKED)
+					RETURNING seq`, nodeID, interval(r.Age), r.KeepLast, r.Batch)
+				if err != nil {
+					return err
+				}
+				removed, err = pgx.CollectRows(rows, pgx.RowTo[int64])
+				if err != nil || len(removed) == 0 {
+					return err
+				}
+				return audit.Record(ctx, tx, audit.Event{Action: "command.purge", TargetKind: "node", TargetID: nodeID,
+					Details: map[string]any{"count": len(removed), "up_to_seq": slices.Max(removed)}})
+			})
+			if err != nil {
+				return total, err
+			}
+			total += len(removed)
+			if len(removed) < r.Batch {
+				break
+			}
+		}
+	}
+	return total, nil
+}

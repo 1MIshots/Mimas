@@ -229,6 +229,10 @@ func serve(ctx context.Context, cfg config.Config) error {
 			Usage: usage.New(pool), Leases: leases.New(pool, cfg.AuthorizationLeaseTTL)}, logger)))
 		slog.Info("node control endpoint listening", "address", plain.Addr().String(), "ca_fingerprint", ca.Fingerprint())
 	}
+	// ADR-0021 (R19): old finished commands are removed in the background.
+	purgeCtx, stopPurge := context.WithCancel(ctx)
+	defer stopPurge()
+	go purgeHistory(purgeCtx, commands.New(pool), logger)
 	health := httpapi.NewHealth(pool, 2*time.Second)
 	mux := http.NewServeMux()
 	mux.Handle("/healthz", health)
@@ -257,4 +261,28 @@ func serve(ctx context.Context, cfg config.Config) error {
 	first := <-results
 	cancel()
 	return errors.Join(first, <-results)
+}
+
+// purgeHistory removes old commands with a known outcome once an hour
+// (ADR-0021, R19): a batch at a time, never holding a node row, never a
+// waiting, delivered or needs_check command. A failure is logged and tried
+// again an hour later.
+func purgeHistory(ctx context.Context, cmds *commands.Store, logger *slog.Logger) {
+	ticker := time.NewTicker(time.Hour)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		removed, err := cmds.Purge(ctx, commands.DefaultRetention)
+		if err != nil && ctx.Err() == nil {
+			logger.Error("command history purge failed")
+			continue
+		}
+		if removed > 0 {
+			logger.Info("command history purged", "removed", removed)
+		}
+	}
 }

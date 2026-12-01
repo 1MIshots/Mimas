@@ -16,10 +16,8 @@
 
 **Главное ограничение среза:** нода — тестовый агент. Его журналы (учёт,
 команды, разрешения) живут в памяти. Настоящий агент, движок Xray и запись
-журналов на диск — фаза B (R12 и другие пункты ниже). CI для шагов 7–10
-(исправления PR #28 и новые ветки) не запускался: исчерпан лимит GitHub
-Actions. Всё ниже проверено на тестовом
-VPS.
+журналов на диск — фаза B (R12 и другие пункты ниже). Всё ниже проверено
+на тестовом VPS и в CI GitHub Actions (PR #28–#33, 2026-12-01).
 
 ## Шаг 10: сквозной тест
 
@@ -47,7 +45,7 @@ endpoint.
 
 | Критерий | Где проверено | Статус |
 |---|---|---|
-| Миграции применяются и откатываются на пустом PostgreSQL 18; тест связей (MIM-DATA-001) | `internal/schema` (`TestMigrateEmptyDatabaseReachesTheExpectedVersion`, `TestDownAndUpRoundTripForDevelopment`, `relations_test.go`) | VPS — да, все 12 миграций; **CI — только для слитых PR (до шага 6)** |
+| Миграции применяются и откатываются на пустом PostgreSQL 18; тест связей (MIM-DATA-001) | `internal/schema` (`TestMigrateEmptyDatabaseReachesTheExpectedVersion`, `TestDownAndUpRoundTripForDevelopment`, `relations_test.go`) | VPS и CI — да, все 12 миграций |
 | Дубликат и устаревшее событие права не расширяют доступ, в том числе параллельно (MIM-API-001) | `internal/entitlements` (`TestStaleEventNeverWidensAccess`, `TestParallelShuffledDuplicatedDeliveryEndsAtTheHighestVersion`), `internal/api` (`TestMockPanelContractDuplicatesReorderingAndRetriesNeverWidenAccess`) | да |
 | Повторно токен регистрации не принимается, чужая нода не авторизуется (MIM-NODE-001) | `internal/nodes`, `internal/control`, e2e шагов 5a и 10 | да |
 | Повтор пакета учёта не удваивает bytes, рестарт не даёт отрицательного расхода (MIM-QUOTA-001) | `internal/usage` (`TestBatchesAreAppliedInOrderExactlyOnce`, `TestTheCumulativeChainIsChecked`), e2e шага 7 | да |
@@ -57,15 +55,18 @@ endpoint.
 | Эпоха меньше текущей отклоняется | `internal/nodes` (`TestANodeIsServedOnlyAtThePanelsEpoch`), `internal/control` (`TestANodeAtAnotherEpochIsRefusedEverything`) | да (на уровне пакетов; в e2e не повторено) |
 | В аудите нет секретов; пустая БД не порождает фиктивных нод и метрик (MIM-UX-001) | `internal/audit`, `internal/api` (`TestEveryChangeIsAuditedWithoutSecrets`), e2e шагов 9 и 10 | да |
 | Очередь команд ограничена числом и байтами; номер не переиспользуется после удаления истории; списки — страницами | `internal/commands`, `internal/api` (`page_test.go`), ADR-0021 | да |
-| `gofmt`, `vet`, `-race`, мутации ключевых защит проходят **в CI** | — | **нет для шагов 7–10** (PR #28 и новые ветки): лимит Actions. На VPS — да: 346 мутаций (последний полный прогон — 345/345 на `e8d14d2`, новая мутация шага 10 — отдельно 1/1) |
+| `gofmt`, `vet`, `-race`, мутации ключевых защит проходят **в CI** | — CI PR #28–#33 | да: мутации проходят в CI на каждом PR цепочки (на #33 — все 346); на VPS — 345/345 на `e8d14d2` и новая мутация шага 10 отдельно 1/1 |
 
 ## Что остаётся открытым
 
-**До слияния:**
-- CI для веток шагов 8, 9, R19, Н1/Н2 и 10 — после сброса лимита Actions;
-  повторное ревью и CI PR #28.
-- PR для `feat/a1-lease`, `feat/a1-read-api`, `feat/a1-command-retention`,
-  `feat/a1-command-outcomes`, `feat/a1-end-to-end` не открыты.
+**До слияния:** PR #28 (шаг 7) и цепочка #29–#33 открыты, CI на актуальных
+коммитах зелёный; слияние — решение владельца.
+- Первый прогон CI #31 упал: в CI выжила мутация «строки ledger в одном
+  порядке». Без сортировки порядок задаёт перебор `map` в Go — случайный,
+  но неравномерный, и наименьшее право изредка оказывалось первым во всех
+  трёх раундах теста. Тест усилен до 20 раундов в ветке PR #28 и протянут
+  по цепочке слиянием; на VPS мутация поймана 6 раз из 6, CI всех PR
+  зелёный.
 
 **Эксплуатационные проверки (утверждение ADR их не закрывает):**
 - **R12** — журналы ноды (учёт, отметка команд, разрешения) на диске:

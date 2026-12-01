@@ -194,12 +194,7 @@ func (s *Store) Ingest(ctx context.Context, guard Guard, nodeID string, batches 
 		// The ledger rows of rights in one order, so deliveries of two
 		// nodes that touch the same rights wait for each other without a
 		// cycle.
-		rights := make([]string, 0, len(totals))
-		for right := range totals {
-			rights = append(rights, right)
-		}
-		slices.SortFunc(rights, strings.Compare)
-		for _, right := range rights {
+		for _, right := range lockOrder(totals) {
 			t := totals[right]
 			var up, down int64
 			err := tx.QueryRow(ctx, `INSERT INTO mimas.quota_ledger (entitlement_id) VALUES ($1)
@@ -223,6 +218,17 @@ func (s *Store) Ingest(ctx context.Context, guard Guard, nodeID string, batches 
 		return 0, err
 	}
 	return acked, nil
+}
+
+// lockOrder returns the rights of a delivery in the one order their ledger
+// rows are locked in: sorted, never the random order of the map.
+func lockOrder(totals map[string]counters) []string {
+	rights := make([]string, 0, len(totals))
+	for right := range totals {
+		rights = append(rights, right)
+	}
+	slices.SortFunc(rights, strings.Compare)
+	return rights
 }
 
 // sameAsStored checks that a batch already stored came again unchanged.

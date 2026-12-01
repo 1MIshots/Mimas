@@ -402,7 +402,7 @@ func (s *Service) Login(ctx context.Context, username, password string) (Session
 // effort: a failure to write it is logged by nobody here and does not turn
 // the refusal into an internal error, so it cannot help an attacker either.
 func (s *Service) loginFailed(ctx context.Context, username, reason string) {
-	_ = audit.Record(ctx, s.pool, audit.Event{Action: "login.failed", Outcome: reason,
+	_ = audit.RecordAlone(ctx, s.pool, audit.Event{Action: "login.failed", Outcome: reason,
 		Details: map[string]any{"username": username}, Actor: &audit.Actor{Kind: audit.ActorAnonymous}})
 }
 

@@ -379,7 +379,12 @@ func TestLedgerRowsAreLockedInOneOrder(t *testing.T) {
 		}
 	}
 	seq := int64(0)
-	for round := range 3 {
+	// Without the sort the order comes from Go's map iteration, which is
+	// random but not uniform: the smallest right can come first in a round
+	// by chance (in CI a mutant once survived three rounds). Twenty rounds
+	// make that chance negligible.
+	const rounds = 20
+	for round := range rounds {
 		hold, err := pool.Begin(testCtx(t))
 		if err != nil {
 			t.Fatal(err)
@@ -433,7 +438,7 @@ func TestLedgerRowsAreLockedInOneOrder(t *testing.T) {
 		}
 	}
 	for _, id := range ids {
-		if u := usageOf(t, s, id); u.Up != 3 {
+		if u := usageOf(t, s, id); u.Up != rounds {
 			t.Fatalf("right %s: %+v", id, u)
 		}
 	}

@@ -793,6 +793,10 @@ CASES = [
      "state = \"applied\" // it may have run", "TestOnlyKnownOutcomesAreReconciled"),
     ("the history shows who resolved a command", API, "nodes.go", "\"by_kind\": r.ByKind,", "\"by_kind\": \"node\",",
      "TestAnAdministratorClosesACommandWaitingForACheck"),
+    # A1 step 10: the real binary expires overdue commands in the background.
+    ("serve expires overdue commands in the background", E2E, MAIN,
+     "	go expireCommands(purgeCtx, commands.New(pool), logger, 30*time.Second)", "	_ = expireCommands",
+     "TestA1FromARightToItsRevocation"),
 ]
 
 

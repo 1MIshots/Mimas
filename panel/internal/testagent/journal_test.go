@@ -1,7 +1,14 @@
 package testagent
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/1mishots/mimas/panel/internal/access"
@@ -252,5 +259,56 @@ func TestARestartWaitsForRoomForTheLostRecords(t *testing.T) {
 	}
 	if p := a.Pending(); len(p) != 2 || p[0].Kind != usage.KindLost {
 		t.Fatalf("lost records: %+v", p)
+	}
+}
+
+// ADR-0021 У1: a delivery says collected only right after a successful
+// reading of the counters, once.
+func TestADeliverySaysCollectedOnlyAfterASuccessfulReading(t *testing.T) {
+	var mu sync.Mutex
+	var seen []bool
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Collected bool `json:"collected"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		mu.Lock()
+		seen = append(seen, in.Collected)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"acked_seq": 0})
+	}))
+	defer srv.Close()
+	a := newJournalAgent()
+	a.addr, a.client = strings.TrimPrefix(srv.URL, "https://"), srv.Client()
+	if err := a.StartEngine("run-1", []string{rightA}); err != nil {
+		t.Fatal(err)
+	}
+	deliver := func() {
+		t.Helper()
+		if _, err := a.Deliver(context.Background(), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deliver() // no reading yet
+	if err := a.Collect(); err != nil {
+		t.Fatal(err)
+	}
+	deliver() // right after a successful reading
+	deliver() // the same reading again: no new reading
+	a.Engine.Traffic(rightA, 5, 5)
+	if err := a.Collect(); err != nil {
+		t.Fatal(err)
+	}
+	a.Engine.counters[rightA] = [2]int64{1, 1} // the next reading fails
+	if err := a.Collect(); !errors.Is(err, ErrCounterRegressed) {
+		t.Fatalf("regressed counter: %v", err)
+	}
+	deliver() // after a failed reading
+	want := []bool{false, true, false, false}
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(seen, want) {
+		t.Fatalf("collected marks %v, want %v", seen, want)
 	}
 }

@@ -101,6 +101,14 @@ type counters struct{ up, down int64 }
 // the same content; a batch after a gap is not stored (the node resends in
 // order). Any error rolls the whole delivery back.
 func (s *Store) Ingest(ctx context.Context, guard Guard, nodeID string, batches []Batch) (int64, error) {
+	return s.IngestCollected(ctx, guard, nodeID, batches, false)
+}
+
+// IngestCollected is Ingest for a delivery that says whether the node read
+// its engine counters successfully just before it (ADR-0021 У1). Only such a
+// delivery refreshes the node's usage (collected_at, by the panel's clock);
+// the freshness is for display and changes nothing else.
+func (s *Store) IngestCollected(ctx context.Context, guard Guard, nodeID string, batches []Batch, collected bool) (int64, error) {
 	if len(batches) > MaxBatches {
 		return 0, fmt.Errorf("%w: at most %d batches per delivery", ErrInvalid, MaxBatches)
 	}
@@ -221,8 +229,8 @@ func (s *Store) Ingest(ctx context.Context, guard Guard, nodeID string, batches 
 				return err
 			}
 		}
-		_, err := tx.Exec(ctx, `UPDATE mimas.usage_progress SET acked_seq = $2, counter_epoch = $3, updated_at = now() WHERE node_id = $1`,
-			nodeID, acked, epoch)
+		_, err := tx.Exec(ctx, `UPDATE mimas.usage_progress SET acked_seq = $2, counter_epoch = $3, updated_at = now(),
+			collected_at = CASE WHEN $4 THEN now() ELSE collected_at END WHERE node_id = $1`, nodeID, acked, epoch, collected)
 		return err
 	})
 	if err != nil {
@@ -293,8 +301,10 @@ const (
 	StateUncertain = "uncertain"
 )
 
-// DefaultStaleAfter is how long a node may stay without delivering usage
-// (an empty delivery counts) before its data is called stale.
+// DefaultStaleAfter is how long a node may stay without a delivery after a
+// successful reading of its counters (an empty one counts, a heartbeat does
+// not) before its data is called stale. A mark for display only (ADR-0021
+// У1): quotas, usage, leases and the node's online state do not depend on it.
 const DefaultStaleAfter = 10 * time.Minute
 
 // Report is the usage of a right as read by the external panel: the
@@ -320,7 +330,7 @@ func (s *Store) Report(ctx context.Context, entitlementID string) (Report, error
 		return Report{}, err
 	}
 	// The nodes whose Access State grants the right, and their last delivery.
-	rows, err := s.pool.Query(ctx, `SELECT DISTINCT i.node_id, p.updated_at, p.updated_at > now() - $2::interval
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT i.node_id, p.collected_at, p.collected_at > now() - $2::interval
 		FROM mimas.access_entries a JOIN mimas.engine_instances i ON i.id = a.engine_instance_id
 		LEFT JOIN mimas.usage_progress p ON p.node_id = i.node_id
 		WHERE a.entitlement_id = $1 AND a.entry IS NOT NULL ORDER BY i.node_id`,

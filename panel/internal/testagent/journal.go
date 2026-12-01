@@ -67,6 +67,9 @@ type journal struct {
 	nextSeq  int64
 	pending  []usage.Batch
 	maxQueue int
+	// collected: the last reading of the counters succeeded and has not
+	// been delivered yet; only then a delivery says collected (ADR-0021 У1).
+	collected bool
 }
 
 func (j *journal) issue(right, kind string, up, down int64, cum [2]int64) usage.Batch {
@@ -119,6 +122,7 @@ func (a *Agent) Collect() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	j := &a.journal
+	j.collected = false // set again only if this reading succeeds
 	run, counters := a.Engine.read()
 	if run != j.run {
 		return fmt.Errorf("reading of engine run %q, journal at %q", run, j.run)
@@ -163,6 +167,7 @@ func (a *Agent) Collect() error {
 	for _, c := range changes {
 		j.issue(c.right, usage.KindUsage, c.up, c.down, c.cum)
 	}
+	j.collected = true
 	return nil
 }
 
@@ -216,6 +221,7 @@ func (a *Agent) Deliver(ctx context.Context, send func([]usage.Batch) []usage.Ba
 	batches := slices.Clone(a.journal.pending)
 	lose := a.loseAck
 	a.loseAck = false
+	collected := a.journal.collected
 	a.mu.Unlock()
 	if len(batches) > usage.MaxBatches {
 		batches = batches[:usage.MaxBatches]
@@ -227,10 +233,15 @@ func (a *Agent) Deliver(ctx context.Context, send func([]usage.Batch) []usage.Ba
 		AckedSeq int64  `json:"acked_seq"`
 		Error    string `json:"error"`
 	}
-	status, err := a.post(ctx, "/v1/usage", map[string]any{"batches": batches}, &out)
+	status, err := a.post(ctx, "/v1/usage", map[string]any{"batches": batches, "collected": collected}, &out)
 	if err != nil {
 		return 0, err
 	}
+	// The panel got this reading's mark (even if its answer is lost later):
+	// a later delivery without a new reading must not repeat it.
+	a.mu.Lock()
+	a.journal.collected = false
+	a.mu.Unlock()
 	if lose {
 		return 0, ErrAckLost
 	}

@@ -14,6 +14,9 @@ func (h *handler) deliverUsage(w http.ResponseWriter, r *http.Request, nodeID st
 	var in struct {
 		NodeID  string        `json:"node_id"`
 		Batches []usage.Batch `json:"batches"`
+		// Collected: the node read its engine counters without an error just
+		// before this delivery (ADR-0021 У1).
+		Collected bool `json:"collected"`
 	}
 	if err := decode(w, r, &in); err != nil {
 		h.fail(w, "usage", err)
@@ -22,7 +25,7 @@ func (h *handler) deliverUsage(w http.ResponseWriter, r *http.Request, nodeID st
 	if !claims(w, in.NodeID, nodeID) {
 		return
 	}
-	acked, err := h.usage.Ingest(r.Context(), h.guard(r), nodeID, in.Batches)
+	acked, err := h.usage.IngestCollected(r.Context(), h.guard(r), nodeID, in.Batches, in.Collected)
 	switch {
 	case err == nil:
 		reply(w, http.StatusOK, map[string]any{"acked_seq": acked})

@@ -23,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/1mishots/mimas/panel/internal/accessstate"
+	"github.com/1mishots/mimas/panel/internal/audit"
 	"github.com/1mishots/mimas/panel/internal/commands"
 	"github.com/1mishots/mimas/panel/internal/leases"
 	"github.com/1mishots/mimas/panel/internal/nodes"
@@ -220,7 +221,8 @@ func (h *handler) node(next func(http.ResponseWriter, *http.Request, string)) ht
 			h.fail(w, "authorize", err)
 			return
 		}
-		next(w, r, nodeID)
+		// The actor of the changes made for this node request (MIM-SEC-004).
+		next(w, r.WithContext(audit.WithActor(r.Context(), audit.Actor{Kind: audit.ActorNode, ID: nodeID})), nodeID)
 	}
 }
 

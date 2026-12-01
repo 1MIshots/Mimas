@@ -20,6 +20,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/1mishots/mimas/panel/internal/audit"
 )
 
 // Command kinds: a closed list, there is no shell command. Step 6 adds the
@@ -222,7 +224,12 @@ func (s *Store) Enqueue(ctx context.Context, nodeID, kind string, payload json.R
 		}
 		c, err = scan(tx.QueryRow(ctx, `INSERT INTO mimas.commands (node_id, seq, kind, payload, checksum, deadline)
 			VALUES ($1, $2, $3, $4, $5, now() + $6::interval) RETURNING `+columns, nodeID, seq, kind, string(canonical), sum[:], interval(ttl)))
-		return err
+		if err != nil {
+			return err
+		}
+		// The checksum names the payload; the payload itself is not logged.
+		return audit.Record(ctx, tx, audit.Event{Action: "command.enqueue", TargetKind: "command", TargetID: c.ID,
+			Details: map[string]any{"node_id": nodeID, "kind": kind, "seq": c.Seq, "checksum": c.Checksum, "deadline": c.Deadline.UTC()}})
 	})
 	return c, err
 }
@@ -364,9 +371,12 @@ func (s *Store) AckAs(ctx context.Context, guard Guard, nodeID string, ack Ack) 
 		case state != StateDelivered:
 			return fmt.Errorf("%w: the command already finished as %s", ErrConflict, state)
 		}
-		_, err = tx.Exec(ctx, `UPDATE mimas.commands SET state = $2, finished_at = now(), reason = nullif($3, '') WHERE id = $1`,
-			ack.CommandID, ack.State, ack.Reason)
-		return err
+		if _, err = tx.Exec(ctx, `UPDATE mimas.commands SET state = $2, finished_at = now(), reason = nullif($3, '') WHERE id = $1`,
+			ack.CommandID, ack.State, ack.Reason); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, audit.Event{Action: "command.finish", TargetKind: "command", TargetID: ack.CommandID,
+			Outcome: ack.State, Details: map[string]any{"node_id": nodeID, "seq": seq, "reason": ack.Reason}})
 	})
 }
 

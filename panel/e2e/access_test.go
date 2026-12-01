@@ -3,6 +3,7 @@ package e2e
 import (
 	"context"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -228,6 +229,40 @@ func TestAccessStateReachesTheTestAgent(t *testing.T) {
 	}
 	if refused := agent.Refusals(); len(refused) != 1 || refused[0] != "409 hash_mismatch" {
 		t.Fatalf("refused confirmations: %v", refused)
+	}
+	// MIM-SEC-004 with the real binary: the log has the changes of this
+	// scenario and none of its secrets.
+	var events []any
+	cursor := ""
+	for range 100 {
+		path := "/api/v1/audit?limit=500"
+		if cursor != "" {
+			path += "&after=" + cursor
+		}
+		page := c.must(200, "GET", path, session, nil)
+		events = append(events, page["events"].([]any)...)
+		next, _ := page["next_after"].(string)
+		if next == "" {
+			break
+		}
+		cursor = next
+	}
+	seen := map[string]bool{}
+	for _, ev := range events {
+		seen[ev.(map[string]any)["action"].(string)] = true
+	}
+	for _, action := range []string{"admin.setup", "session.create", "api_token.create", "entitlement.event", "node.create",
+		"node.enrollment_token.issue", "node.enroll"} {
+		if !seen[action] {
+			t.Errorf("no %s in the audit log", action)
+		}
+	}
+	raw, _ := json.Marshal(events)
+	for name, secret := range map[string]string{"password": password, "setup token": strings.TrimSpace(string(setupToken)),
+		"session": session, "API token": rights, "enrollment token": enrollToken} {
+		if strings.Contains(string(raw), secret) {
+			t.Errorf("the audit log contains the %s", name)
+		}
 	}
 	second.stop(t)
 }

@@ -25,12 +25,14 @@ AGENT = "panel/internal/testagent"
 USAGE = "panel/internal/usage"
 LEASES = "panel/internal/leases"
 PAGE = "panel/internal/page"
+AUDIT = "panel/internal/audit"
+MIGRATION11 = "../../migrations/00011_audit.sql"  # relative to a package under panel/internal
 MIGRATION4 = "../../migrations/00004_nodes.sql"  # relative to a package under panel/internal
 MIGRATION3 = "../../migrations/00003_entitlement_api.sql"  # relative to a package under panel/internal
 MIGRATION = "../../migrations/00001_identity.sql"  # relative to the schema package
 MAIN = "../cmd/mimas-panel/main.go"  # relative to the e2e package
 # These packages need PostgreSQL; without MIMAS_TEST_DATABASE_URL their cases are skipped, not caught.
-NEEDS_DATABASE = {SCHEMA, E2E, AUTH, API, ENT, NODES, CONTROL, CMD, STATE, USAGE, LEASES}
+NEEDS_DATABASE = {SCHEMA, E2E, AUTH, API, ENT, NODES, CONTROL, CMD, STATE, USAGE, LEASES, AUDIT}
 CASES = [
     ("TTL is required without a default", CFG, "config.go", 'if s.AuthorizationLeaseTTL == "" {', "if false {",
      "TestAuthorizationLeaseTTLIsRequiredAndBounded"),
@@ -105,8 +107,8 @@ CASES = [
      "if err := schema.CheckVersion(checkCtx, pool); err != nil && false {", "TestDeployOnEmptyDatabaseAndKeepDataAcrossRestarts"),
     # Step 3: administrator authentication (ADR-0017).
     ("only one first administrator", AUTH, "service.go",
-     "_, err = tx.Exec(ctx, `INSERT INTO mimas.panel_setup (admin_id, setup_token_id) VALUES ($1, $2)`, admin.ID, tokenID)",
-     "_, err = tokenID, error(nil)", "TestParallelSetupWithManyTokensCreatesOneAdministrator"),
+     "if _, err := tx.Exec(ctx, `INSERT INTO mimas.panel_setup (admin_id, setup_token_id) VALUES ($1, $2)`, admin.ID, tokenID); err != nil {",
+     "if _, err := tokenID, error(nil); err != nil {", "TestParallelSetupWithManyTokensCreatesOneAdministrator"),
     ("setup transaction re-checks the token expiry", AUTH, "service.go",
      "AND used_at IS NULL AND expires_at > clock_timestamp() RETURNING id", "AND used_at IS NULL RETURNING id",
      "TestSetupTokenExpiringBetweenPreCheckAndTransactionIsRefused"),
@@ -625,6 +627,45 @@ CASES = [
      "TestADeliverySaysCollectedOnlyAfterASuccessfulReading"),
     ("a node that never reported is stale", USAGE, "store.go", "if fresh == nil || !*fresh {", "if fresh != nil && !*fresh {",
      "TestUsageStatesAreToldApart"),
+    # Step 9 part 2: the audit log (MIM-SEC-004).
+    ("details that name a secret are refused", AUDIT, "audit.go", "\t\t\tif strings.Contains(lower, s) {", "\t\t\tif strings.Contains(lower, s) && false {",
+     "TestDetailsThatNameASecretAreRefused"),
+    ("an action has a fixed form", AUDIT, "audit.go", "if !actionPattern.MatchString(e.Action) || len(e.Action) > 64 {",
+     "if len(e.Action) > 64 {", "TestDetailsThatNameASecretAreRefused"),
+    ("records commit in id order", AUDIT, "audit.go", "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", "SELECT $1::text",
+     "TestRecordsCommitInIDOrder"),
+    ("an explicit actor replaces the context", AUDIT, "audit.go", "\tif e.Actor != nil {\n\t\tactor = *e.Actor", "\tif e.Actor != nil && false {\n\t\tactor = *e.Actor",
+     "TestRecordsCarryTheActorAndComeInPages"),
+    ("no actor is the system", AUDIT, "audit.go", "return Actor{Kind: ActorSystem}", "return Actor{Kind: ActorAdmin}",
+     "TestRecordsCarryTheActorAndComeInPages"),
+    ("the log refuses UPDATE and DELETE", AUDIT, MIGRATION11, "CREATE TRIGGER audit_events_no_change BEFORE UPDATE OR DELETE ON mimas.audit_events",
+     "CREATE TRIGGER audit_events_no_change BEFORE INSERT ON mimas.audit_events", "TestTheLogOnlyGrows"),
+    ("the log refuses TRUNCATE", AUDIT, MIGRATION11, "CREATE TRIGGER audit_events_no_truncate BEFORE TRUNCATE ON mimas.audit_events",
+     "CREATE TRIGGER audit_events_no_truncate AFTER INSERT ON mimas.audit_events", "TestTheLogOnlyGrows"),
+    ("an API token acts as itself", API, "api.go", "actor = audit.Actor{Kind: audit.ActorAPIToken, ID: p.CredentialID}",
+     "actor = audit.Actor{Kind: audit.ActorAdmin, ID: p.Username}", "TestEveryChangeIsAuditedWithoutSecrets"),
+    ("only an administrator reads the log", API, "api.go", "\tif principal(r).Kind != auth.KindSession {\n\t\th.fail(w, \"audit\", auth.ErrForbidden)",
+     "\tif false {\n\t\th.fail(w, \"audit\", auth.ErrForbidden)", "TestEveryChangeIsAuditedWithoutSecrets"),
+    ("a node is created with a record", API, "../nodes/store.go",
+     "return audit.Record(ctx, tx, audit.Event{Action: \"node.create\", TargetKind: \"node\", TargetID: n.ID, Details: map[string]any{\"name\": name}})",
+     "return nil", "TestEveryChangeIsAuditedWithoutSecrets"),
+    ("a rights event is recorded", API, "../entitlements/store.go", "if err := audit.Record(ctx, tx, audit.Event{Action: \"entitlement.event\",",
+     "if err := audit.Record(ctx, tx, audit.Event{Action: \"entitlement.event\" + \"x\",", "TestEveryChangeIsAuditedWithoutSecrets"),
+    ("a failed login is recorded", API, "../auth/service.go", "\t\ts.loginFailed(ctx, username, \"invalid_credentials\")\n", "",
+     "TestEveryChangeIsAuditedWithoutSecrets"),
+    ("a token revocation is recorded", API, "../auth/service.go",
+     "return audit.Record(ctx, tx, audit.Event{Action: \"api_token.revoke\", TargetKind: \"api_token\", TargetID: id})",
+     "return nil", "TestEveryChangeIsAuditedWithoutSecrets"),
+    ("a command is recorded without its payload", API, "../commands/store.go", "\"checksum\": c.Checksum, \"deadline\": c.Deadline.UTC()}})",
+     "\"checksum\": c.Checksum, \"deadline\": c.Deadline.UTC(), \"body\": string(canonical)}})", "TestEveryChangeIsAuditedWithoutSecrets"),
+    ("a command result is recorded", CONTROL, "../commands/store.go", "return audit.Record(ctx, tx, audit.Event{Action: \"command.finish\",",
+     "return audit.Record(ctx, tx, audit.Event{Action: \"command.done\",", "TestNodeEventsAreAuditedWithTheNodeAsActor"),
+    ("a node at another epoch is recorded", CONTROL, "../nodes/store.go", "if mismatch := compareEpochs(epoch, panel); mismatch != nil {",
+     "if mismatch := compareEpochs(epoch, panel); mismatch != nil && false {", "TestNodeEventsAreAuditedWithTheNodeAsActor"),
+    ("a node request acts as the node", CONTROL, "control.go",
+     "next(w, r.WithContext(audit.WithActor(r.Context(), audit.Actor{Kind: audit.ActorNode, ID: nodeID})), nodeID)",
+     "next(w, r.WithContext(audit.WithActor(r.Context(), audit.Actor{Kind: audit.ActorSystem, ID: nodeID})), nodeID)",
+     "TestNodeEventsAreAuditedWithTheNodeAsActor"),
 ]
 
 

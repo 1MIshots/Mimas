@@ -2,6 +2,7 @@
 
 ## Текущий срез
 
+- **A1 шаг 9, часть 2 (ветка `feat/a1-read-api`):** аудит (`panel/AUDIT-REPORT.md`). Пакет `panel/internal/audit` (`Record` в транзакции изменения, автор из контекста: `audit.WithActor` в middleware API и управляющего endpoint), миграция `00011_audit.sql`, `GET /api/v1/audit`. Новое изменение — вызывайте `audit.Record` последним шагом своей транзакции.
 - **A1 шаг 9, часть 1 (ветка `feat/a1-read-api`, поверх `feat/a1-lease`):** по обзору upstream (`Mimas upstream review/2026-11-30/REVIEW.md`). Пакет `panel/internal/page`, `usage.Store.Report`, предел очереди и счётчик `nodes.command_seq` в `panel/internal/commands`, миграция `00009_command_sequence.sql`, ADR-0021 (proposed). `nodes.List`, `commands.List`, `auth.ListAPITokens`, `accessstate.Status` принимают курсор и предел. Следующее — аудит.
 - **A1 шаг 8 (ветка `feat/a1-lease`, поверх `feat/a1-ledger`):** разрешения и эпоха (`panel/LEASE-REPORT.md`). Пакет `panel/internal/leases`, маршрут `POST /v1/leases` (`panel/internal/control/leases.go`), эпоха — `nodes.Store.Guard`/`ReportEpoch`, миграция `00008_lease_epoch.sql`, агент — `panel/internal/testagent/lease.go`. `control.Handler` принимает `control.Stores`. Следующее — шаг 9.
 - **PR #26 и #27 слиты в `main` 2026-11-30.**

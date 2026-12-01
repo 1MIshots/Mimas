@@ -666,6 +666,14 @@ CASES = [
      "next(w, r.WithContext(audit.WithActor(r.Context(), audit.Actor{Kind: audit.ActorNode, ID: nodeID})), nodeID)",
      "next(w, r.WithContext(audit.WithActor(r.Context(), audit.Actor{Kind: audit.ActorSystem, ID: nodeID})), nodeID)",
      "TestNodeEventsAreAuditedWithTheNodeAsActor"),
+    # Codex review of the chain #28-#33: lease renewal in parts of the panel's limit.
+    ("lease renewal goes in parts of the panel's limit", CONTROL, "../testagent/lease.go",
+     "slices.Chunk(rights, leases.MaxRequests)", "slices.Chunk(rights, max(len(rights), 1))",
+     "TestLeaseRenewalGoesInPartsOfThePanelsLimit"),
+    ("a lost lease part keeps the leases held", CONTROL, "../testagent/lease.go",
+     "\t\t\treturn denied, fmt.Errorf(\"%w: part %d\", ErrLeasePartLost, part+1)",
+     "\t\t\ta.mu.Lock()\n\t\t\tclear(a.leases)\n\t\t\ta.mu.Unlock()\n\t\t\treturn denied, fmt.Errorf(\"%w: part %d\", ErrLeasePartLost, part+1)",
+     "TestAFailedLeasePartKeepsEarlierLeasesAndExtendsNothing"),
 ]
 
 

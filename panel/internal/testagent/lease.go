@@ -34,6 +34,8 @@ var (
 	// ErrEpochRefused: a message at another control epoch than the node's.
 	ErrEpochRefused = errors.New("a message at another control epoch")
 	ErrBadLease     = errors.New("lease refused by the node")
+	// ErrLeasePartLost: a part of a renewal was not answered (a test fault).
+	ErrLeasePartLost = errors.New("a part of the lease renewal was lost")
 )
 
 // MaxClockSkew bounds how far the panel's deadline may lie beyond TTL.
@@ -90,13 +92,40 @@ type leaseReply struct {
 // RenewLeases asks the panel for leases of every right of the applied
 // Access State at its version and installs what the panel issued; a right
 // the panel refused loses its lease. It returns the refusals.
+//
+// The panel answers at most leases.MaxRequests rights per request, so the
+// rights go in parts of that size (Codex review 2026-12-01: 257 rights got
+// a 400 and no lease at all). Each part is installed as soon as it is
+// answered; when a later part fails, the leases installed before stay and
+// the rights of the failed part keep their old leases unchanged, neither
+// dropped nor extended. A retry asks the panel again: only the panel issues
+// a longer lease.
 func (a *Agent) RenewLeases(ctx context.Context) ([]leases.Denial, error) {
 	a.mu.Lock()
 	var rights []leases.Request
 	for _, id := range slices.Sorted(maps.Keys(a.set)) {
 		rights = append(rights, leases.Request{EntitlementID: id, Version: a.set[id].Version})
 	}
+	fail := a.failLeasePart
+	a.failLeasePart = 0
 	a.mu.Unlock()
+	var denied []leases.Denial
+	for part, chunk := range slices.Collect(slices.Chunk(rights, leases.MaxRequests)) {
+		if part+1 == fail {
+			return denied, fmt.Errorf("%w: part %d", ErrLeasePartLost, part+1)
+		}
+		d, err := a.renewPart(ctx, chunk)
+		denied = append(denied, d...)
+		if err != nil {
+			return denied, err
+		}
+	}
+	return denied, nil
+}
+
+// renewPart asks for the leases of at most leases.MaxRequests rights and
+// installs the answer.
+func (a *Agent) renewPart(ctx context.Context, rights []leases.Request) ([]leases.Denial, error) {
 	var r leaseReply
 	status, err := a.post(ctx, "/v1/leases", map[string]any{"engine_instance": Instance, "rights": rights}, &r)
 	switch {
@@ -140,6 +169,14 @@ func (a *Agent) RenewLeases(ctx context.Context) ([]leases.Denial, error) {
 		delete(a.leases, d.EntitlementID)
 	}
 	return r.Denied, nil
+}
+
+// FailLeasePart makes part n (from 1) of the next renewal fail before it is
+// sent, as a lost connection would (a test switch).
+func (a *Agent) FailLeasePart(n int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.failLeasePart = n
 }
 
 // LeaseState evaluates the lease of a right now: the earlier of the

@@ -21,7 +21,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -75,9 +74,9 @@ type Event struct {
 	Actor *Actor
 }
 
-// Execer is a transaction or pool.
-type Execer interface {
-	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+// Beginner opens a transaction (a pool).
+type Beginner interface {
+	Begin(ctx context.Context) (pgx.Tx, error)
 }
 
 // orderLock: records take their id and commit in one order, so a reader
@@ -85,9 +84,13 @@ type Execer interface {
 // rights cursor, ADR-0018). Taken right before the insert, held to commit.
 const orderLock = "mimas.audit_order"
 
-// Record writes e in the transaction q. It refuses details that name a
-// secret, so that a careless caller cannot put one into the log.
-func Record(ctx context.Context, q Execer, e Event) error {
+// Record writes e in the transaction tx of the change it records, as its
+// last step: the order lock is held until tx commits. It refuses details
+// that name a secret, so that a careless caller cannot put one into the
+// log. It takes only a transaction: through a pool the lock would end with
+// its own statement, before the insert commits (Codex review of the chain
+// #28-#33); an event without a change of its own goes through RecordAlone.
+func Record(ctx context.Context, tx pgx.Tx, e Event) error {
 	if !actionPattern.MatchString(e.Action) || len(e.Action) > 64 {
 		return fmt.Errorf("%w: action %q", ErrInvalid, e.Action)
 	}
@@ -111,13 +114,20 @@ func Record(ctx context.Context, q Execer, e Event) error {
 	if e.Actor != nil {
 		actor = *e.Actor
 	}
-	if _, err := q.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, orderLock); err != nil {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, orderLock); err != nil {
 		return err
 	}
-	_, err = q.Exec(ctx, `INSERT INTO mimas.audit_events (actor_kind, actor_id, action, target_kind, target_id, outcome, details)
+	_, err = tx.Exec(ctx, `INSERT INTO mimas.audit_events (actor_kind, actor_id, action, target_kind, target_id, outcome, details)
 		VALUES ($1, nullif($2, ''), $3, nullif($4, ''), nullif($5, ''), nullif($6, ''), $7)`,
 		actor.Kind, actor.ID, e.Action, e.TargetKind, e.TargetID, e.Outcome, string(data))
 	return err
+}
+
+// RecordAlone writes an event that comes with no other change (a refused
+// login) in a transaction of its own, so that the order lock is held until
+// the record commits and a reader paging by id never passes it.
+func RecordAlone(ctx context.Context, db Beginner, e Event) error {
+	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error { return Record(ctx, tx, e) })
 }
 
 // Entry is a stored record.

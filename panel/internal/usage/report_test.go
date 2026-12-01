@@ -30,10 +30,10 @@ func TestUsageStatesAreToldApart(t *testing.T) {
 	}
 	// Both nodes deliver, alice moved bytes on n1, bob nothing anywhere: a
 	// confirmed zero, not "no reports".
-	if _, err := s.IngestCollected(testCtx(t), nil, n1, []Batch{batch(1, 1, alice, KindUsage, 5, 6, 5, 6)}, true); err != nil {
+	if _, err := s.IngestCollected(testCtx(t), nil, n1, []Batch{batch(1, 1, alice, KindUsage, 5, 6, 5, 6)}, &Collection{ID: 1, Through: 1}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.IngestCollected(testCtx(t), nil, n2, nil, true); err != nil {
+	if _, err := s.IngestCollected(testCtx(t), nil, n2, nil, &Collection{ID: 1, Through: 0}); err != nil {
 		t.Fatal(err)
 	}
 	if r := report(t, s, alice); r.State != StateConfirmed || r.Up != 5 || r.Down != 6 || r.LastReportAt == nil {
@@ -50,7 +50,7 @@ func TestUsageStatesAreToldApart(t *testing.T) {
 		t.Fatalf("bob with a silent node: %+v", r)
 	}
 	// A lost tail outranks the rest: the bytes are unknown.
-	if _, err := s.IngestCollected(testCtx(t), nil, n1, []Batch{batch(2, 1, alice, KindLost, 0, 0, 5, 6)}, true); err != nil {
+	if _, err := s.IngestCollected(testCtx(t), nil, n1, []Batch{batch(2, 1, alice, KindLost, 0, 0, 5, 6)}, &Collection{ID: 2, Through: 2}); err != nil {
 		t.Fatal(err)
 	}
 	if r := report(t, s, alice); r.State != StateUncertain || !r.Uncertain || r.Up != 5 {
@@ -64,7 +64,7 @@ func TestUsageStatesAreToldApart(t *testing.T) {
 	_ = n3
 	// The freshness limit is a setting of the store.
 	s.StaleAfter = 2 * time.Hour
-	if _, err := s.IngestCollected(testCtx(t), nil, n3, nil, true); err != nil {
+	if _, err := s.IngestCollected(testCtx(t), nil, n3, nil, &Collection{ID: 1, Through: 0}); err != nil {
 		t.Fatal(err)
 	}
 	if r := report(t, s, bob); r.State != StateConfirmed {
@@ -85,7 +85,7 @@ func TestOnlyACollectedDeliveryIsFresh(t *testing.T) {
 	if r := report(t, s, bob); r.State != StateNoReports || r.LastReportAt != nil {
 		t.Fatalf("an empty delivery without a reading: %+v", r)
 	}
-	if _, err := s.IngestCollected(testCtx(t), nil, n, nil, true); err != nil {
+	if _, err := s.IngestCollected(testCtx(t), nil, n, nil, &Collection{ID: 1, Through: 0}); err != nil {
 		t.Fatal(err)
 	}
 	if r := report(t, s, bob); r.State != StateConfirmed || r.LastReportAt == nil {

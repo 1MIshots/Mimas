@@ -106,6 +106,7 @@ func NewHandler(s Stores, logger *slog.Logger, timing Timing) http.Handler {
 	mux.HandleFunc("POST /v1/heartbeat", h.node(h.heartbeat))
 	mux.HandleFunc("POST /v1/commands/poll", h.node(h.poll))
 	mux.HandleFunc("POST /v1/commands/ack", h.node(h.ack))
+	mux.HandleFunc("POST /v1/commands/reconcile", h.node(h.reconcile))
 	mux.HandleFunc("POST /v1/access/pull", h.node(h.accessPull))
 	mux.HandleFunc("POST /v1/access/applied", h.node(h.accessApplied))
 	mux.HandleFunc("POST /v1/usage", h.node(h.deliverUsage))
@@ -341,7 +342,8 @@ func (h *handler) poll(w http.ResponseWriter, r *http.Request, nodeID string) {
 		h.fail(w, "poll", err)
 		return
 	}
-	body := map[string]any{"control_epoch": epoch, "commands": out, "blocked": nil}
+	body := map[string]any{"control_epoch": epoch, "commands": out, "blocked": nil,
+		"floor": d.Floor, "needs_check": pendingWire(d.NeedsCheck)}
 	if d.Blocked != nil {
 		body["blocked"] = map[string]any{"seq": d.Blocked.Seq, "reason": d.Blocked.Reason}
 	}
@@ -382,6 +384,54 @@ func (h *handler) ack(w http.ResponseWriter, r *http.Request, nodeID string) {
 		results = append(results, map[string]any{"command_id": a.CommandID, "status": status})
 	}
 	reply(w, http.StatusOK, map[string]any{"results": results})
+}
+
+// reconcile records the outcomes a node established from its journal for
+// commands waiting for a check (ADR-0021 Н1), each on its own with a status.
+// A node that cannot establish an outcome sends nothing for that command.
+func (h *handler) reconcile(w http.ResponseWriter, r *http.Request, nodeID string) {
+	var in struct {
+		NodeID  string `json:"node_id"`
+		Results []struct {
+			CommandID string `json:"command_id"`
+			Seq       int64  `json:"seq"`
+			State     string `json:"state"`
+			Basis     string `json:"basis"`
+			Reason    string `json:"reason"`
+		} `json:"results"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		h.fail(w, "reconcile", err)
+		return
+	}
+	if !claims(w, in.NodeID, nodeID) {
+		return
+	}
+	if len(in.Results) > maxAcks {
+		h.fail(w, "reconcile", fmt.Errorf("%w: at most %d results per request", commands.ErrInvalid, maxAcks))
+		return
+	}
+	results := make([]map[string]any, 0, len(in.Results))
+	for _, a := range in.Results {
+		err := h.cmds.Reconcile(r.Context(), h.guard(r), nodeID,
+			commands.Resolution{CommandID: a.CommandID, Seq: a.Seq, State: a.State, Basis: a.Basis, Reason: a.Reason})
+		status, ok := ackStatus(err)
+		if !ok {
+			h.fail(w, "reconcile", err)
+			return
+		}
+		results = append(results, map[string]any{"command_id": a.CommandID, "status": status})
+	}
+	reply(w, http.StatusOK, map[string]any{"results": results})
+}
+
+// pendingWire lists the commands waiting for a check.
+func pendingWire(list []commands.Pending) []map[string]any {
+	out := make([]map[string]any, 0, len(list))
+	for _, p := range list {
+		out = append(out, map[string]any{"command_id": p.ID, "seq": p.Seq})
+	}
+	return out
 }
 
 // commandWire is a command as both transports send it: the same fields and

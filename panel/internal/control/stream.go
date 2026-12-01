@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -19,8 +20,11 @@ import (
 //
 //	node  -> panel: {"type":"heartbeat","nonce","agent_version","protocol_version"}
 //	                {"type":"ack","command_id","seq","state","reason"}
+//	                {"type":"reconcile","command_id","seq","state","basis","reason"}
 //	panel -> node:  {"type":"command", ...same fields as polling...}
 //	                {"type":"ack_result","command_id","status"}
+//	                {"type":"reconcile_result","command_id","status"}
+//	                {"type":"floor","control_epoch","floor","needs_check":[{"command_id","seq"}]}  (when either changes)
 //	                {"type":"heartbeat_receipt","nonce","server_time"}
 //	                {"type":"blocked","seq","reason"}
 //	                {"type":"close","reason"}  (unauthorized, silent, bad_message, closed)
@@ -43,6 +47,7 @@ type streamIn struct {
 	CommandID       string `json:"command_id"`
 	Seq             int64  `json:"seq"`
 	State           string `json:"state"`
+	Basis           string `json:"basis"`
 	Reason          string `json:"reason"`
 }
 
@@ -116,6 +121,8 @@ func (h *handler) stream(w http.ResponseWriter, r *http.Request, nodeID string) 
 	// commands.Window however long the stream lives.
 	var sent []string
 	lastBlocked := int64(-1)
+	// The floor and the commands waiting for a check last sent (ADR-0021).
+	lastFloor, lastChecks := int64(-1), ""
 	// notified: the Access State version last announced per instance; the
 	// node pulls the change itself (ADR-0020).
 	notified := map[string]int64{}
@@ -156,6 +163,13 @@ func (h *handler) stream(w http.ResponseWriter, r *http.Request, nodeID string) 
 				return "", false
 			}
 			lastBlocked = blocked.Seq
+		}
+		checks := fmt.Sprint(d.NeedsCheck)
+		if d.Floor != lastFloor || checks != lastChecks {
+			if !write(map[string]any{"type": "floor", "control_epoch": d.Epoch, "floor": d.Floor, "needs_check": pendingWire(d.NeedsCheck)}) {
+				return "", false
+			}
+			lastFloor, lastChecks = d.Floor, checks
 		}
 		behind, err := h.access.Behind(ctx, nodeID)
 		if err != nil {
@@ -200,7 +214,7 @@ func (h *handler) stream(w http.ResponseWriter, r *http.Request, nodeID string) 
 			lastHeard = time.Now()
 			switch m.Type {
 			case "heartbeat":
-				if m.Nonce == "" || len(m.Nonce) > maxNonce || !slices.Contains(supported, m.ProtocolVersion) || m.CommandID != "" || m.State != "" {
+				if m.Nonce == "" || len(m.Nonce) > maxNonce || !slices.Contains(supported, m.ProtocolVersion) || m.CommandID != "" || m.State != "" || m.Basis != "" {
 					end("bad_message")
 					return
 				}
@@ -215,7 +229,25 @@ func (h *handler) stream(w http.ResponseWriter, r *http.Request, nodeID string) 
 				if !write(map[string]any{"type": "heartbeat_receipt", "nonce": m.Nonce, "server_time": time.Now().UTC()}) {
 					return
 				}
+			case "reconcile":
+				err := h.cmds.Reconcile(ctx, guard, nodeID,
+					commands.Resolution{CommandID: m.CommandID, Seq: m.Seq, State: m.State, Basis: m.Basis, Reason: m.Reason})
+				status, ok := ackStatus(err)
+				if !ok {
+					end(refused("reconcile", err))
+					return
+				}
+				if !write(map[string]any{"type": "reconcile_result", "command_id": m.CommandID, "status": status}) {
+					return
+				}
+				if reason, open := deliver(); finish(reason, open) {
+					return
+				}
 			case "ack":
+				if m.Basis != "" {
+					end("bad_message")
+					return
+				}
 				err := h.cmds.AckAs(ctx, guard, nodeID, ackOf(m))
 				status, ok := ackStatus(err)
 				if !ok {

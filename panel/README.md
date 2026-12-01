@@ -172,9 +172,18 @@ PUT /api/v1/entitlements/sub-42
   `state` — `applied`, `failed` или `needs_check`.
 - Состояние видно в `GET /api/v1/nodes/{id}/commands`; `blocked_reason`
   объясняет, почему доставка остановилась.
+- Срок команды (ADR-0021 Н2): недоставленная к сроку — `expired` и не
+  выдаётся; выданная без результата — `needs_check`. Ответ опроса несёт
+  `floor` (все номера ниже завершены на панели) и `needs_check` (команды на
+  сверку). Нода сверяет их из своего журнала: `POST /v1/commands/reconcile
+  {"results":[{"command_id","seq","state","basis":"journal"}]}`.
+  Администратор закрывает вручную: `POST /api/v1/nodes/{id}/commands/{command_id}/resolve
+  {"seq","state","reason","basis"}` — ничего не повторяет; `needs_check`
+  занимает место в очереди до сверки.
 - Основной транспорт — поток `POST /v1/stream` (только HTTP/2, NDJSON в обе
-  стороны): панель присылает `command`, `ack_result`, `heartbeat_receipt`,
-  `blocked`, `close`; нода — `ack` и `heartbeat` с `nonce`. Опрос остаётся
+  стороны): панель присылает `command`, `ack_result`, `reconcile_result`,
+  `floor`, `heartbeat_receipt`, `blocked`, `close`; нода — `ack`,
+  `reconcile` и `heartbeat` с `nonce`. Опрос остаётся
   резервным путём с тем же контрактом. Молчание 30 с или отзыв удостоверения
   закрывают поток.
 - Access State (ADR-0020): нода забирает набор прав по версии —

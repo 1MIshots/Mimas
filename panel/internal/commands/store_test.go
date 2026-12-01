@@ -306,7 +306,12 @@ func TestDeclaredKindsAreBounded(t *testing.T) {
 	}
 }
 
-func TestTheDeadlineIsFixedAndExpiredCommandsAreStillDeliveredForTheNodeToRefuse(t *testing.T) {
+// ADR-0021 Н2 changes the A0-02 rule "the panel still delivers an expired
+// command for the node to refuse": an overdue command that was never
+// delivered is expired by the panel and not sent; the node still refuses an
+// expired command by its own clock, and the floor lets its high-water mark
+// pass the number.
+func TestTheDeadlineIsFixedAndAnOverdueCommandIsNotSent(t *testing.T) {
 	s, pool := fixture(t)
 	n := node(t, s, pool, "a", KindPing)
 	c := ping(t, s, n, 1)
@@ -316,11 +321,13 @@ func TestTheDeadlineIsFixedAndExpiredCommandsAreStillDeliveredForTheNodeToRefuse
 	if _, err := pool.Exec(testCtx(t), `UPDATE mimas.commands SET created_at = now() - interval '2 hours', deadline = now() - interval '1 second'`); err != nil {
 		t.Fatal(err)
 	}
-	// The node, not the panel, refuses an expired command without running it
-	// (A0-02), so the sequence stays without gaps.
 	got, _, err := s.Poll(testCtx(t), n)
-	if err != nil || len(got) != 1 || got[0].Deadline.After(time.Now()) {
-		t.Fatalf("expired command: %+v", got)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("overdue command sent: %+v %v", got, err)
+	}
+	if after, err := s.List(testCtx(t), n, 0, 10); err != nil || len(after) != 1 || after[0].State != StateExpired ||
+		after[0].Deadline.After(time.Now()) {
+		t.Fatalf("overdue command: %+v %v", after, err)
 	}
 }
 

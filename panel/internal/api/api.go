@@ -72,6 +72,7 @@ func New(svc *auth.Service, pool *pgxpool.Pool, nodeStore *nodes.Store, logger *
 	mux.HandleFunc("DELETE /api/v1/nodes/{id}/certificate", h.authenticated(h.administrator(h.revokeNodeCertificate)))
 	mux.HandleFunc("POST /api/v1/nodes/{id}/commands", h.authenticated(h.administrator(h.enqueueCommand)))
 	mux.HandleFunc("GET /api/v1/nodes/{id}/commands", h.authenticated(h.administrator(h.listCommands)))
+	mux.HandleFunc("POST /api/v1/nodes/{id}/commands/{command_id}/resolve", h.authenticated(h.administrator(h.resolveCommand)))
 	mux.HandleFunc("GET /api/v1/nodes/{id}/access", h.authenticated(h.administrator(h.nodeAccess)))
 	return mux
 }
@@ -344,8 +345,13 @@ func (h *handler) fail(w http.ResponseWriter, operation string, err error) {
 		// The node's queue is full: retry after it delivers and finishes.
 		w.Header().Set("Retry-After", "30")
 		status, code, message = http.StatusTooManyRequests, "queue_full", err.Error()
-	case errors.Is(err, commands.ErrNotFound):
-		status, code, message = http.StatusNotFound, "not_found", err.Error()
+	case errors.Is(err, commands.ErrNotFound), errors.Is(err, commands.ErrForbidden):
+		// Another node's command is not found under this node.
+		status, code, message = http.StatusNotFound, "not_found", commands.ErrNotFound.Error()
+	case errors.Is(err, commands.ErrConflict):
+		status, code, message = http.StatusConflict, "conflict", err.Error()
+	case errors.Is(err, commands.ErrNotAdmin):
+		status, code, message = http.StatusForbidden, "forbidden", err.Error()
 	case errors.Is(err, errControlOff):
 		status, code, message = http.StatusServiceUnavailable, "control_not_configured", err.Error()
 	case errors.Is(err, auth.ErrAlreadySetUp):

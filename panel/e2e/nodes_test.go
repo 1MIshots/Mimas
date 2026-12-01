@@ -224,7 +224,13 @@ func TestNodeEnrollmentWithTheRealBinary(t *testing.T) {
 		}
 	}
 	c.must(204, "DELETE", "/api/v1/nodes/"+nodeID+"/certificate", session, nil)
-	if m := nextLine(); m["type"] != "close" || m["reason"] != "unauthorized" {
+	// A floor line (ADR-0021) may still be on the way; the next other line
+	// closes the stream.
+	m := nextLine()
+	for m["type"] == "floor" {
+		m = nextLine()
+	}
+	if m["type"] != "close" || m["reason"] != "unauthorized" {
 		t.Fatalf("open stream after revocation: %v", m)
 	}
 	_ = writer.Close()

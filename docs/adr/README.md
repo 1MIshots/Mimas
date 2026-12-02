@@ -29,7 +29,7 @@
 | [0023](0023-roles-totp-web-sessions.md) | Роли Administrator/Operator/Read-only, TOTP, веб-сессии, CSRF, каталог ошибок | proposed (шаг 0 A2; В2, В3, В14, В15); дополняет 0017 | — (A2) |
 | [0024](0024-recovery-mode-epoch-advance.md) | Режим восстановления, `EpochAdvance`, `DeclareUnreachable`, счётчики после restore | proposed (шаг 0 A2; В6, В16–В18); **уточняет и ужесточает ADR-0014**, не заменяет его | — (A2) |
 | [0025](0025-audit-retention-database-roles.md) | Роли БД `mimas_owner`/`mimas_app`, срок хранения и экспорт аудита | proposed (шаг 0 A2; В5, В19); порядок ввода ролей ADR-0002 | — (A2, R24) |
-| [0026](0026-access-policies-admin-recovery.md) | Три политики доступа (администратор, интеграция, ноды) и восстановление доступа администратора | proposed (шаг 0 A2; В4, В20, В21) | — (A2, R16) |
+| [0026](0026-access-policies-admin-recovery.md) | Три политики доступа (администратор, интеграция, ноды) и восстановление доступа администратора | proposed (шаг 0 A2; В4, В20, В21, В23); вход по своему имени хоста и HTTPS | — (A2, R16) |
 | [0027](0027-column-classes-encrypted-writes.md) | Классы колонок схемы и порядок записи зашифрованных значений | proposed (шаг 0 A2; В22); **уточняет ADR-0003**, не заменяет его | — (A2) |
 
 ## Решения A0

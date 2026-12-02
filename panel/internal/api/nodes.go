@@ -118,9 +118,47 @@ func (h *handler) revokeNodeCertificate(w http.ResponseWriter, r *http.Request) 
 }
 
 func commandJSON(c commands.Command) map[string]any {
-	return map[string]any{"id": c.ID, "seq": c.Seq, "kind": c.Kind, "payload": c.Payload, "checksum": c.Checksum,
+	out := map[string]any{"id": c.ID, "seq": c.Seq, "kind": c.Kind, "payload": c.Payload, "checksum": c.Checksum,
 		"created_at": c.CreatedAt.UTC(), "deadline": c.Deadline.UTC(), "state": c.State, "delivered_at": c.DeliveredAt,
-		"delivery_count": c.DeliveryCount, "finished_at": c.FinishedAt, "reason": c.Reason, "blocked_reason": c.BlockedReason}
+		"delivery_count": c.DeliveryCount, "finished_at": c.FinishedAt, "reason": c.Reason, "blocked_reason": c.BlockedReason,
+		"resolution": nil}
+	// How a needs_check command got its outcome: the node's check or an
+	// administrator's decision, never mixed up (ADR-0021 Н1).
+	if r := c.Resolution; r != nil {
+		out["resolution"] = map[string]any{"at": r.At.UTC(), "by_kind": r.ByKind, "by": r.By, "basis": r.Basis, "reason": r.Reason}
+	}
+	return out
+}
+
+// resolveCommand closes a command waiting for a check by hand (ADR-0021
+// Н1): an administrator states the outcome, a reason and a basis. Nothing
+// is run again and no right changes; the decision is audited as the
+// administrator's.
+func (h *handler) resolveCommand(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Seq    int64  `json:"seq"`
+		State  string `json:"state"`
+		Reason string `json:"reason"`
+		Basis  string `json:"basis"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		h.fail(w, "resolve command", err)
+		return
+	}
+	id := r.PathValue("command_id")
+	err := h.cmds.Resolve(r.Context(), r.PathValue("id"),
+		commands.Resolution{CommandID: id, Seq: in.Seq, State: in.State, Basis: in.Basis, Reason: in.Reason})
+	if err != nil {
+		h.fail(w, "resolve command", err)
+		return
+	}
+	list, err := h.cmds.List(r.Context(), r.PathValue("id"), in.Seq-1, 1)
+	if err != nil || len(list) != 1 {
+		h.fail(w, "resolve command", errors.Join(err, commands.ErrNotFound))
+		return
+	}
+	h.logger.Info("command resolved by hand", "node_id", list[0].NodeID, "command_id", id, "state", in.State, "by", principal(r).Username)
+	reply(w, http.StatusOK, commandJSON(list[0]))
 }
 
 func (h *handler) enqueueCommand(w http.ResponseWriter, r *http.Request) {

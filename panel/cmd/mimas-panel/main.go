@@ -233,6 +233,8 @@ func serve(ctx context.Context, cfg config.Config) error {
 	purgeCtx, stopPurge := context.WithCancel(ctx)
 	defer stopPurge()
 	go purgeHistory(purgeCtx, commands.New(pool), logger)
+	// ADR-0021 Н2: overdue commands are finished in the background too.
+	go expireCommands(purgeCtx, commands.New(pool), logger, 30*time.Second)
 	health := httpapi.NewHealth(pool, 2*time.Second)
 	mux := http.NewServeMux()
 	mux.Handle("/healthz", health)
@@ -261,6 +263,25 @@ func serve(ctx context.Context, cfg config.Config) error {
 	first := <-results
 	cancel()
 	return errors.Join(first, <-results)
+}
+
+// expireCommands finishes overdue commands every interval (ADR-0021 Н2): a
+// queued one as expired, a delivered one as needs_check. Delivery does the
+// same for its node first; this covers nodes that do not come back. A
+// failure is logged and tried again at the next interval.
+func expireCommands(ctx context.Context, cmds *commands.Store, logger *slog.Logger, every time.Duration) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		if err := cmds.ExpireDue(ctx); err != nil && ctx.Err() == nil {
+			logger.Error("command expiry failed")
+		}
+	}
 }
 
 // purgeHistory removes old commands with a known outcome once an hour

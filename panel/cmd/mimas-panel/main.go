@@ -7,6 +7,10 @@
 //
 // Migrations are an explicit operator step (ADR-0002); `serve` refuses a
 // database whose schema version is not the one this binary expects.
+// ADR-0025: `migrate` connects as the owner of the schema
+// (migrate_database_url_file); `serve` and `setup-token` connect as the
+// application role (database_url_file) and refuse to start as the owner or
+// as an over-privileged role.
 // `setup-token` writes a one-time token for creating the first administrator
 // into a new private file; the token is never printed (ADR-0017).
 // `init-ca` creates the panel CA for node certificates once (ADR-0019); with
@@ -33,6 +37,7 @@ import (
 
 	"github.com/1mishots/mimas/panel/internal/accessstate"
 	"github.com/1mishots/mimas/panel/internal/api"
+	"github.com/1mishots/mimas/panel/internal/audit"
 	"github.com/1mishots/mimas/panel/internal/auth"
 	"github.com/1mishots/mimas/panel/internal/commands"
 	"github.com/1mishots/mimas/panel/internal/config"
@@ -70,7 +75,11 @@ func run(args []string) error {
 	if flags.NArg() != 0 {
 		return fmt.Errorf("unexpected arguments: %v", flags.Args())
 	}
-	cfg, err := config.Load(*configPath)
+	load := config.Load
+	if command == "migrate" {
+		load = config.LoadForMigrate
+	}
+	cfg, err := load(*configPath)
 	if err != nil {
 		return err
 	}
@@ -94,10 +103,10 @@ func run(args []string) error {
 	}
 }
 
-func openChecked(ctx context.Context, cfg config.Config) (*pgxpool.Pool, error) {
+func openChecked(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	openCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	pool, err := db.Open(openCtx, cfg.DatabaseURL())
+	pool, err := db.Open(openCtx, url)
 	if err != nil {
 		return nil, err
 	}
@@ -109,12 +118,12 @@ func openChecked(ctx context.Context, cfg config.Config) (*pgxpool.Pool, error) 
 }
 
 func migrate(ctx context.Context, cfg config.Config) error {
-	pool, err := openChecked(ctx, cfg)
+	pool, err := openChecked(ctx, cfg.MigrateDatabaseURL())
 	if err != nil {
 		return err
 	}
 	pool.Close()
-	applied, err := schema.Migrate(ctx, cfg.DatabaseURL())
+	applied, err := schema.Migrate(ctx, cfg.MigrateDatabaseURL())
 	if err != nil {
 		return err
 	}
@@ -130,15 +139,21 @@ func migrate(ctx context.Context, cfg config.Config) error {
 	return nil
 }
 
-// openCurrent opens the database and requires the expected schema version.
+// openCurrent opens the database as the application role, requires the
+// expected schema version and refuses the owner or an over-privileged role
+// (ADR-0025, В19).
 func openCurrent(ctx context.Context, cfg config.Config) (*pgxpool.Pool, error) {
-	pool, err := openChecked(ctx, cfg)
+	pool, err := openChecked(ctx, cfg.DatabaseURL())
 	if err != nil {
 		return nil, err
 	}
 	checkCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if err := schema.CheckVersion(checkCtx, pool); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	if err := schema.CheckApplicationRole(checkCtx, pool); err != nil {
 		pool.Close()
 		return nil, err
 	}
@@ -235,6 +250,10 @@ func serve(ctx context.Context, cfg config.Config) error {
 	go purgeHistory(purgeCtx, commands.New(pool), logger)
 	// ADR-0021 Н2: overdue commands are finished in the background too.
 	go expireCommands(purgeCtx, commands.New(pool), logger, 30*time.Second)
+	// ADR-0025: old audit records are removed by the owner's function, and
+	// closed windows of failed logins under unknown names become records.
+	go purgeAudit(purgeCtx, pool, cfg.AuditRetentionDays, logger, time.Hour)
+	go flushLoginFailures(purgeCtx, svc, logger, time.Minute)
 	health := httpapi.NewHealth(pool, 2*time.Second)
 	mux := http.NewServeMux()
 	mux.Handle("/healthz", health)
@@ -304,6 +323,45 @@ func purgeHistory(ctx context.Context, cmds *commands.Store, logger *slog.Logger
 		}
 		if removed > 0 {
 			logger.Info("command history purged", "removed", removed)
+		}
+	}
+}
+
+// purgeAudit removes audit records older than the retention every interval,
+// starting at once (ADR-0025): only through the owner's function, a batch at
+// a time. A failure is logged and tried again at the next interval.
+func purgeAudit(ctx context.Context, pool *pgxpool.Pool, retentionDays int, logger *slog.Logger, every time.Duration) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		removed, err := audit.Purge(ctx, pool, retentionDays, 1000)
+		if err != nil && ctx.Err() == nil {
+			logger.Error("audit purge failed")
+		} else if removed > 0 {
+			logger.Info("audit records purged", "removed", removed, "retention_days", retentionDays)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// flushLoginFailures writes closed windows of failed logins under unknown
+// names as audit records every interval (ADR-0025). A failure is logged and
+// tried again at the next interval; the counters stay in the database.
+func flushLoginFailures(ctx context.Context, svc *auth.Service, logger *slog.Logger, every time.Duration) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		if _, err := svc.FlushUnknownFailures(ctx, time.Minute); err != nil && ctx.Err() == nil {
+			logger.Error("failed-login windows could not be written")
 		}
 	}
 }

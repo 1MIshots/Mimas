@@ -58,21 +58,28 @@ type Policy struct {
 	ThrottleRetention   time.Duration
 	MaxConcurrentHashes int
 	HashWait            time.Duration
+	// Failed logins under unknown names are counted per window and become
+	// one audit record when the window closes (ADR-0025). Windows start at
+	// UnknownFailureOrigin plus whole windows; tests move the origin.
+	UnknownFailureWindow time.Duration
+	UnknownFailureOrigin time.Time
 }
 
 // DefaultPolicy returns the ADR-0017 values.
 func DefaultPolicy() Policy {
 	return Policy{
-		SetupTokenMaxTTL:    24 * time.Hour,
-		SessionTTL:          12 * time.Hour,
-		SessionIdle:         30 * time.Minute,
-		APITokenMaxTTL:      366 * 24 * time.Hour,
-		MaxFailures:         5,
-		FailureWindow:       15 * time.Minute,
-		Lockout:             15 * time.Minute,
-		ThrottleRetention:   24 * time.Hour,
-		MaxConcurrentHashes: 4,
-		HashWait:            2 * time.Second,
+		SetupTokenMaxTTL:     24 * time.Hour,
+		SessionTTL:           12 * time.Hour,
+		SessionIdle:          30 * time.Minute,
+		APITokenMaxTTL:       366 * 24 * time.Hour,
+		MaxFailures:          5,
+		FailureWindow:        15 * time.Minute,
+		Lockout:              15 * time.Minute,
+		ThrottleRetention:    24 * time.Hour,
+		MaxConcurrentHashes:  4,
+		HashWait:             2 * time.Second,
+		UnknownFailureWindow: 15 * time.Minute,
+		UnknownFailureOrigin: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC),
 	}
 }
 
@@ -162,7 +169,7 @@ var (
 // NewService prepares the service; it computes one dummy hash so that a
 // login for an unknown username costs the same as for a real one.
 func NewService(pool *pgxpool.Pool, hasher Hasher, policy Policy) (*Service, error) {
-	if policy.MaxConcurrentHashes < 1 || policy.MaxFailures < 1 {
+	if policy.MaxConcurrentHashes < 1 || policy.MaxFailures < 1 || policy.UnknownFailureWindow < time.Minute {
 		return nil, errors.New("auth policy: limits must be positive")
 	}
 	dummy, err := hasher.Hash(dummyPassword)
@@ -353,7 +360,10 @@ func (s *Service) Login(ctx context.Context, username, password string) (Session
 	if err := s.reserveAttempt(ctx, username); err != nil {
 		var locked *LockedError
 		if errors.As(err, &locked) {
-			s.loginFailed(ctx, username, "locked")
+			var known bool
+			if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM mimas.admins WHERE username = $1)`, username).Scan(&known); err == nil {
+				s.loginFailed(ctx, username, "locked", known)
+			}
 		}
 		return Session{}, err
 	}
@@ -371,7 +381,7 @@ func (s *Service) Login(ctx context.Context, username, password string) (Session
 	ok, verr := s.verify(stored, password)
 	s.release()
 	if !known || verr != nil || !ok {
-		s.loginFailed(ctx, username, "invalid_credentials")
+		s.loginFailed(ctx, username, "invalid_credentials", known)
 		return Session{}, ErrInvalidCredentials
 	}
 	token, err := newToken(KindSession)
@@ -398,12 +408,67 @@ func (s *Service) Login(ctx context.Context, username, password string) (Session
 	return session, nil
 }
 
-// loginFailed records a refused login (MIM-SEC-004). The record is best
-// effort: a failure to write it is logged by nobody here and does not turn
-// the refusal into an internal error, so it cannot help an attacker either.
-func (s *Service) loginFailed(ctx context.Context, username, reason string) {
+// loginFailed records a refused login (MIM-SEC-004). Under a real name it
+// is a record of its own; under an unknown name only a counter of the
+// current window grows, apart from the log, and the name is not stored at
+// all (ADR-0025): a stream of guessed names cannot grow the log. Both are
+// best effort: a failure to write does not turn the refusal into an internal
+// error, so it cannot help an attacker either.
+func (s *Service) loginFailed(ctx context.Context, username, reason string, known bool) {
+	if !known {
+		invalid, locked := 1, 0
+		if reason == "locked" {
+			invalid, locked = 0, 1
+		}
+		_, _ = s.pool.Exec(ctx, `INSERT INTO mimas.login_failure_windows AS w (window_start, invalid_credentials, locked, first_at, last_at)
+			VALUES (date_bin($1::interval, now(), $2), $3, $4, now(), now())
+			ON CONFLICT (window_start) DO UPDATE SET invalid_credentials = w.invalid_credentials + EXCLUDED.invalid_credentials,
+				locked = w.locked + EXCLUDED.locked, last_at = greatest(w.last_at, EXCLUDED.last_at)`,
+			interval(s.policy.UnknownFailureWindow), s.policy.UnknownFailureOrigin, invalid, locked)
+		return
+	}
 	_ = audit.RecordAlone(ctx, s.pool, audit.Event{Action: "login.failed", Outcome: reason,
 		Details: map[string]any{"username": username}, Actor: &audit.Actor{Kind: audit.ActorAnonymous}})
+}
+
+// FlushUnknownFailures turns every window of failures under unknown names
+// that closed at least grace ago into one appended audit record and removes
+// its counter, in one transaction per window; it returns how many windows it
+// wrote. A window is taken with SKIP LOCKED, so two panels never write it
+// twice. Existing records are never changed.
+func (s *Service) FlushUnknownFailures(ctx context.Context, grace time.Duration) (int, error) {
+	written := 0
+	for {
+		done := false
+		err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+			var start, first, last time.Time
+			var invalid, locked int
+			err := tx.QueryRow(ctx, `DELETE FROM mimas.login_failure_windows WHERE window_start = (
+					SELECT window_start FROM mimas.login_failure_windows
+					WHERE window_start + $1::interval + $2::interval <= now()
+					ORDER BY window_start LIMIT 1 FOR UPDATE SKIP LOCKED)
+				RETURNING window_start, invalid_credentials, locked, first_at, last_at`,
+				interval(s.policy.UnknownFailureWindow), interval(grace)).Scan(&start, &invalid, &locked, &first, &last)
+			if errors.Is(err, pgx.ErrNoRows) {
+				done = true
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			return audit.Record(ctx, tx, audit.Event{Action: "login.failed.unknown", Outcome: "counted",
+				Actor: &audit.Actor{Kind: audit.ActorAnonymous},
+				Details: map[string]any{"window_start": start.UTC(), "window_minutes": int(s.policy.UnknownFailureWindow.Minutes()),
+					"invalid_credentials": invalid, "locked": locked, "first_at": first.UTC(), "last_at": last.UTC()}})
+		})
+		if err != nil {
+			return written, err
+		}
+		if done {
+			return written, nil
+		}
+		written++
+	}
 }
 
 // Authenticate resolves a bearer token. Missing, malformed, unknown,

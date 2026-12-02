@@ -14,7 +14,9 @@
 {
   "listen": "127.0.0.1:8080",
   "database_url_file": "/etc/mimas/database-url",
+  "migrate_database_url_file": "/etc/mimas/migrate-database-url",
   "authorization_lease_ttl": "<значение после измерений восстановления>",
+  "audit_retention_days": 365,
   "shutdown_timeout": "10s"
 }
 ```
@@ -22,9 +24,20 @@
 - `authorization_lease_ttl` обязателен и не имеет значения по умолчанию:
   значение для выпуска выбирается после измерений M1–M7 (ADR-0013).
   Допустимо от `1m` до `168h`.
-- Строка подключения к БД лежит в отдельном файле `database_url_file`,
-  одной строкой, с правами `600`. В JSON, переменных окружения и логах
-  её нет.
+- Две строки подключения к БД (ADR-0025), каждая в своём файле одной
+  строкой с правами `600`; в JSON, переменных окружения и логах их нет:
+  - `database_url_file` — роль `mimas_app`, под ней работают `serve` и
+    `setup-token`;
+  - `migrate_database_url_file` — владелец схемы `mimas_owner`, его читает
+    только `migrate`. `serve` этот файл не открывает.
+  `serve` не запускается под владельцем, суперпользователем или другой
+  слишком сильной ролью. Создание ролей и перевод установки A1 —
+  [`docs/runbooks/database-roles.md`](../docs/runbooks/database-roles.md).
+- `audit_retention_days` — срок хранения журнала аудита, по умолчанию 365,
+  от 90 до 3650 (ADR-0025). Старые записи раз в час удаляет функция
+  владельца `mimas.audit_purge`, каждый раз оставляя запись `audit.purge`.
+  Неудачные входы под несуществующими именами записываются не по одному, а
+  одной записью `login.failed.unknown` за 15 минут; имя не хранится.
 - `listen` — явный адрес и порт. Наружу панель выходит через Nginx.
 
 ## Развёртывание схемы
@@ -217,6 +230,8 @@ mimas-panel -config /etc/mimas/panel.json -check-config
 ```sh
 go test -race ./panel/...
 # с настоящим PostgreSQL 18:
+# роль из MIMAS_TEST_DATABASE_URL должна уметь CREATE DATABASE и CREATE ROLE:
+# каждый тест создаёт свою базу и две свои роли — владельца и приложения (ADR-0025)
 MIMAS_TEST_DATABASE_URL='postgres://…' MIMAS_TEST_DATABASE_REQUIRED=1 go test -race $(go list ./panel/... | grep -v /panel/e2e$)
 # отдельно: сквозной тест перезапускает весь PostgreSQL, параллельно с другими его запускать нельзя
 MIMAS_TEST_DATABASE_URL='postgres://…' MIMAS_TEST_RESTART_DB_CMD='…' go test -race ./panel/e2e

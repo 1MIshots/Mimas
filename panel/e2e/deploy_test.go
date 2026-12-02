@@ -81,16 +81,27 @@ var (
 	portsUsed = map[int]bool{}
 )
 
-func settings(t *testing.T, databaseURL, listen string) string {
+// databaseFiles writes the two connection files of ADR-0025: the
+// application role's for serve and the schema owner's for migrate.
+func databaseFiles(t *testing.T, dir string, database dbtest.Database) (app, owner string) {
+	t.Helper()
+	app, owner = filepath.Join(dir, "database-url"), filepath.Join(dir, "migrate-database-url")
+	for file, url := range map[string]string{app: database.AppURL, owner: database.OwnerURL} {
+		if err := os.WriteFile(file, []byte(url+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return app, owner
+}
+
+func settings(t *testing.T, database dbtest.Database, listen string) string {
 	t.Helper()
 	dir := t.TempDir()
-	secret := filepath.Join(dir, "database-url")
-	if err := os.WriteFile(secret, []byte(databaseURL+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	secret, migrateSecret := databaseFiles(t, dir, database)
 	path := filepath.Join(dir, "panel.json")
 	// The TTL value is a test parameter only; the release value is chosen later (ADR-0013).
-	body := fmt.Sprintf(`{"listen":%q,"database_url_file":%q,"authorization_lease_ttl":"1h","shutdown_timeout":"5s"}`, listen, secret)
+	body := fmt.Sprintf(`{"listen":%q,"database_url_file":%q,"migrate_database_url_file":%q,"authorization_lease_ttl":"1h","shutdown_timeout":"5s"}`,
+		listen, secret, migrateSecret)
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -197,10 +208,11 @@ func TestDeployOnEmptyDatabaseAndKeepDataAcrossRestarts(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the panel runs on Linux; SIGTERM is not available on Windows")
 	}
-	databaseURL := dbtest.FreshDatabase(t)
+	database := dbtest.Fresh(t)
+	databaseURL := database.AppURL
 	binary := build(t)
 	listen := freePort(t)
-	cfg := settings(t, databaseURL, listen)
+	cfg := settings(t, database, listen)
 
 	// 1. An empty database is never served: migrations are an explicit step (ADR-0002).
 	unmigrated := start(t, binary, cfg)
@@ -260,4 +272,75 @@ func TestDeployOnEmptyDatabaseAndKeepDataAcrossRestarts(t *testing.T) {
 	}
 	second.stop(t)
 	t.Logf("deployed on an empty database; data kept across panel restart (PostgreSQL restarted: %v)", restarted)
+}
+
+// ADR-0025, В19: serve given the schema owner's connection does not start.
+func TestServeRefusesTheOwnersConnection(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the panel runs on Linux")
+	}
+	database := dbtest.Fresh(t)
+	binary := build(t)
+	listen := freePort(t)
+	cfg := settings(t, database, listen)
+	migrate(t, binary, cfg)
+	owned := database
+	owned.AppURL = database.OwnerURL
+	wrong := settings(t, owned, listen)
+	p := start(t, binary, wrong)
+	select {
+	case err := <-p.exited:
+		if err == nil || !strings.Contains(p.output.String(), "not allowed to serve") || strings.Contains(p.output.String(), "migrate-database-url") {
+			t.Fatalf("serve as the owner: %v\n%s", err, p.output)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatalf("serve kept running as the owner\n%s", p.output)
+	}
+	right := start(t, binary, cfg)
+	right.ready(t, listen)
+	right.stop(t)
+}
+
+// ADR-0025: the running panel removes audit records older than the
+// retention through the owner's function and records what it removed.
+func TestServePurgesOldAuditRecords(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the panel runs on Linux")
+	}
+	database := dbtest.Fresh(t)
+	binary := build(t)
+	listen := freePort(t)
+	cfg := settings(t, database, listen)
+	migrate(t, binary, cfg)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	conn, err := pgx.Connect(ctx, database.AppURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	if _, err := conn.Exec(ctx, `INSERT INTO mimas.audit_events (occurred_at, actor_kind, action, target_id) VALUES
+		(now() - interval '400 days', 'system', 'test.old', 'old'), (now() - interval '100 days', 'system', 'test.old', 'young')`); err != nil {
+		t.Fatal(err)
+	}
+	p := start(t, binary, cfg)
+	p.ready(t, listen)
+	defer p.stop(t)
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		var left string
+		var purged int
+		if err := conn.QueryRow(ctx, `SELECT coalesce(string_agg(target_id, ',' ORDER BY id), ''),
+			(SELECT count(*) FROM mimas.audit_events WHERE action = 'audit.purge') FROM mimas.audit_events WHERE action = 'test.old'`).
+			Scan(&left, &purged); err != nil {
+			t.Fatal(err)
+		}
+		if left == "young" && purged == 1 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("after 30s: records %q, purge records %d\n%s", left, purged, p.output)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 }

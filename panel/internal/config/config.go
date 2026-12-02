@@ -3,7 +3,10 @@
 // The database URL contains credentials, so it is read from a separate file
 // that must be private to the service user; it is never part of the settings
 // JSON, an environment variable or a command-line argument (ADR-0003 rule for
-// secrets) and is never printed. The AuthorizationLease TTL is a required
+// secrets) and is never printed. ADR-0025: `serve` connects as the
+// application role (database_url_file) and never reads the owner's file;
+// `migrate` connects as the owner of the schema (migrate_database_url_file)
+// and does not need the application's file. The AuthorizationLease TTL is a required
 // parameter without a default: its value for a release is chosen only after
 // the recovery measurements of ADR-0013.
 package config
@@ -29,6 +32,11 @@ const (
 	MaxAuthorizationLeaseTTL = 7 * 24 * time.Hour
 	DefaultShutdownTimeout   = 10 * time.Second
 	maxSettingsBytes         = 1 << 16
+	// Audit retention (ADR-0025, owner 2026-12-02): a year by default,
+	// never under 90 days (the database function keeps that floor too).
+	DefaultAuditRetentionDays = 365
+	MinAuditRetentionDays     = 90
+	MaxAuditRetentionDays     = 3650
 )
 
 // Config is the validated panel configuration.
@@ -37,7 +45,9 @@ type Config struct {
 	AuthorizationLeaseTTL time.Duration
 	ShutdownTimeout       time.Duration
 	Control               *Control // nil: no node control endpoint
-	databaseURL           secret
+	AuditRetentionDays    int
+	databaseURL           secret // the application role (serve)
+	migrateDatabaseURL    secret // the owner of the schema (migrate)
 }
 
 // Control configures the node control endpoint (ADR-0019). The CA key file
@@ -55,78 +65,43 @@ type secret string
 func (secret) String() string   { return "[redacted]" }
 func (secret) GoString() string { return "[redacted]" }
 
-// DatabaseURL returns the PostgreSQL connection string.
+// DatabaseURL returns the application role's connection string (Load).
 func (c Config) DatabaseURL() string { return string(c.databaseURL) }
+
+// MigrateDatabaseURL returns the schema owner's connection string
+// (LoadForMigrate).
+func (c Config) MigrateDatabaseURL() string { return string(c.migrateDatabaseURL) }
 
 // fmt prints unexported fields by reflection and ignores their methods, so
 // Config itself must redact (found by TestTheDatabaseURLNeverAppears...).
 func (c Config) String() string {
-	return fmt.Sprintf("{Listen:%s AuthorizationLeaseTTL:%s ShutdownTimeout:%s DatabaseURL:[redacted]}",
-		c.Listen, c.AuthorizationLeaseTTL, c.ShutdownTimeout)
+	return fmt.Sprintf("{Listen:%s AuthorizationLeaseTTL:%s ShutdownTimeout:%s AuditRetentionDays:%d DatabaseURL:[redacted] MigrateDatabaseURL:[redacted]}",
+		c.Listen, c.AuthorizationLeaseTTL, c.ShutdownTimeout, c.AuditRetentionDays)
 }
 
 // GoString redacts %#v as well; it does not reuse String, so each verb is
 // guarded on its own (and each guard is mutation-tested).
 func (c Config) GoString() string {
-	return fmt.Sprintf("config.Config{Listen:%q, AuthorizationLeaseTTL:%d, ShutdownTimeout:%d, DatabaseURL:\"[redacted]\"}",
-		c.Listen, c.AuthorizationLeaseTTL, c.ShutdownTimeout)
+	return fmt.Sprintf("config.Config{Listen:%q, AuthorizationLeaseTTL:%d, ShutdownTimeout:%d, AuditRetentionDays:%d, DatabaseURL:\"[redacted]\", MigrateDatabaseURL:\"[redacted]\"}",
+		c.Listen, c.AuthorizationLeaseTTL, c.ShutdownTimeout, c.AuditRetentionDays)
 }
 
 type settings struct {
 	Listen                string   `json:"listen"`
 	DatabaseURLFile       string   `json:"database_url_file"`
+	MigrateURLFile        string   `json:"migrate_database_url_file"`
 	AuthorizationLeaseTTL string   `json:"authorization_lease_ttl"`
+	AuditRetentionDays    *int     `json:"audit_retention_days"`
 	ShutdownTimeout       string   `json:"shutdown_timeout"`
 	Control               *Control `json:"control"`
 }
 
-// Load reads and validates the settings file at path.
+// Load reads the settings for `serve` and the other commands that work as
+// the application role: it reads database_url_file and never the owner's file.
 func Load(path string) (Config, error) {
-	data, err := os.ReadFile(path)
+	cfg, s, err := parse(path)
 	if err != nil {
-		return Config{}, fmt.Errorf("read settings: %w", err)
-	}
-	if len(data) > maxSettingsBytes {
-		return Config{}, errors.New("settings file is too large")
-	}
-	var s settings
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&s); err != nil {
-		return Config{}, fmt.Errorf("settings: %w", err)
-	}
-	var trailing any
-	if err := decoder.Decode(&trailing); err != io.EOF {
-		return Config{}, errors.New("settings: trailing data after the JSON object")
-	}
-	cfg := Config{Listen: s.Listen, ShutdownTimeout: DefaultShutdownTimeout}
-	if err := validateListen(s.Listen); err != nil {
 		return Config{}, err
-	}
-	if s.AuthorizationLeaseTTL == "" {
-		return Config{}, errors.New("settings: authorization_lease_ttl is required (no default; ADR-0013)")
-	}
-	ttl, err := time.ParseDuration(s.AuthorizationLeaseTTL)
-	if err != nil {
-		return Config{}, fmt.Errorf("settings: authorization_lease_ttl: %w", err)
-	}
-	if ttl < MinAuthorizationLeaseTTL || ttl > MaxAuthorizationLeaseTTL {
-		return Config{}, fmt.Errorf("settings: authorization_lease_ttl must be between %v and %v",
-			MinAuthorizationLeaseTTL, MaxAuthorizationLeaseTTL)
-	}
-	cfg.AuthorizationLeaseTTL = ttl
-	if s.ShutdownTimeout != "" {
-		timeout, err := time.ParseDuration(s.ShutdownTimeout)
-		if err != nil || timeout <= 0 || timeout > 5*time.Minute {
-			return Config{}, errors.New("settings: shutdown_timeout must be a positive duration up to 5m")
-		}
-		cfg.ShutdownTimeout = timeout
-	}
-	if s.Control != nil {
-		if err := validateControl(*s.Control); err != nil {
-			return Config{}, err
-		}
-		cfg.Control = s.Control
 	}
 	url, err := readPrivate(s.DatabaseURLFile)
 	if err != nil {
@@ -134,6 +109,95 @@ func Load(path string) (Config, error) {
 	}
 	cfg.databaseURL = secret(url)
 	return cfg, nil
+}
+
+// LoadForMigrate reads the settings for `migrate`: it reads only
+// migrate_database_url_file, the schema owner's connection string.
+func LoadForMigrate(path string) (Config, error) {
+	cfg, s, err := parse(path)
+	if err != nil {
+		return Config{}, err
+	}
+	if s.MigrateURLFile == "" {
+		return Config{}, errors.New("settings: migrate_database_url_file is required for migrate (the schema owner, ADR-0025)")
+	}
+	url, err := readPrivate(s.MigrateURLFile)
+	if err != nil {
+		return Config{}, fmt.Errorf("settings: migrate_database_url_file: %w", err)
+	}
+	cfg.migrateDatabaseURL = secret(url)
+	return cfg, nil
+}
+
+// parse reads and validates the settings file without reading any secret.
+func parse(path string) (Config, settings, error) {
+	cfg, s, err := parseSettings(path)
+	if err != nil {
+		return Config{}, settings{}, err
+	}
+	if s.MigrateURLFile != "" && s.MigrateURLFile == s.DatabaseURLFile {
+		return Config{}, settings{}, errors.New("settings: migrate_database_url_file and database_url_file must be different files (two roles, ADR-0025)")
+	}
+	cfg.AuditRetentionDays = DefaultAuditRetentionDays
+	if s.AuditRetentionDays != nil {
+		days := *s.AuditRetentionDays
+		if days < MinAuditRetentionDays || days > MaxAuditRetentionDays {
+			return Config{}, settings{}, fmt.Errorf("settings: audit_retention_days must be between %d and %d",
+				MinAuditRetentionDays, MaxAuditRetentionDays)
+		}
+		cfg.AuditRetentionDays = days
+	}
+	return cfg, s, nil
+}
+
+func parseSettings(path string) (Config, settings, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Config{}, settings{}, fmt.Errorf("read settings: %w", err)
+	}
+	if len(data) > maxSettingsBytes {
+		return Config{}, settings{}, errors.New("settings file is too large")
+	}
+	var s settings
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&s); err != nil {
+		return Config{}, settings{}, fmt.Errorf("settings: %w", err)
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		return Config{}, settings{}, errors.New("settings: trailing data after the JSON object")
+	}
+	cfg := Config{Listen: s.Listen, ShutdownTimeout: DefaultShutdownTimeout}
+	if err := validateListen(s.Listen); err != nil {
+		return Config{}, settings{}, err
+	}
+	if s.AuthorizationLeaseTTL == "" {
+		return Config{}, settings{}, errors.New("settings: authorization_lease_ttl is required (no default; ADR-0013)")
+	}
+	ttl, err := time.ParseDuration(s.AuthorizationLeaseTTL)
+	if err != nil {
+		return Config{}, settings{}, fmt.Errorf("settings: authorization_lease_ttl: %w", err)
+	}
+	if ttl < MinAuthorizationLeaseTTL || ttl > MaxAuthorizationLeaseTTL {
+		return Config{}, settings{}, fmt.Errorf("settings: authorization_lease_ttl must be between %v and %v",
+			MinAuthorizationLeaseTTL, MaxAuthorizationLeaseTTL)
+	}
+	cfg.AuthorizationLeaseTTL = ttl
+	if s.ShutdownTimeout != "" {
+		timeout, err := time.ParseDuration(s.ShutdownTimeout)
+		if err != nil || timeout <= 0 || timeout > 5*time.Minute {
+			return Config{}, settings{}, errors.New("settings: shutdown_timeout must be a positive duration up to 5m")
+		}
+		cfg.ShutdownTimeout = timeout
+	}
+	if s.Control != nil {
+		if err := validateControl(*s.Control); err != nil {
+			return Config{}, settings{}, err
+		}
+		cfg.Control = s.Control
+	}
+	return cfg, s, nil
 }
 
 func validateListen(listen string) error {

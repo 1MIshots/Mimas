@@ -116,8 +116,9 @@ type Collection struct {
 // IngestCollected is Ingest for a delivery that carries the mark of the
 // node's latest successful reading, if any. The node's usage becomes fresh
 // (collected_at, by the panel's clock) only when the acknowledged sequence
-// reaches the reading's last batch, and only once per reading: a part of a
-// reading, a gap, or the same reading sent again after a lost answer does
+// reaches the reading's last batch, and only for a reading newer than the
+// last one that refreshed it: a part of a reading, a gap, the same reading
+// sent again after a lost answer, or an older reading delivered late does
 // not refresh it (Codex review of the chain #28-#33: the first part of a
 // reading made every right of the node a fresh, confirmed zero). The
 // freshness is for display and changes nothing else.
@@ -241,8 +242,14 @@ func (s *Store) IngestCollected(ctx context.Context, guard Guard, nodeID string,
 				return err
 			}
 		}
-		// Fresh only when every batch of the reading is stored, once.
-		fresh := c != nil && c.Through <= acked && (seenID == nil || *seenID != c.ID)
+		// Fresh only when every batch of the reading is stored, and only for
+		// a reading newer than the one that last refreshed the node: the
+		// same reading again (a lost answer) or an older one delivered late
+		// changes neither the time nor the stored reading (Codex follow-up
+		// 2026-12-02: reading 1 after reading 2 made aged usage confirmed
+		// again and moved collected_id back). The node numbers its readings
+		// upwards across restarts (R12 for the real agent's journal).
+		fresh := c != nil && c.Through <= acked && (seenID == nil || c.ID > *seenID)
 		var id *int64
 		if fresh {
 			id = &c.ID

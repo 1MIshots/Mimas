@@ -686,19 +686,30 @@ CASES = [
     # Codex review of the chain #28-#33: fresh only once the whole reading is
     # stored, once per reading.
     ("fresh only once the reading's last batch is stored", USAGE, "store.go",
-     "fresh := c != nil && c.Through <= acked && (seenID == nil || *seenID != c.ID)",
-     "fresh := c != nil && (seenID == nil || *seenID != c.ID)", "TestFreshnessWaitsForTheWholeReadingOnce"),
+     "fresh := c != nil && c.Through <= acked && (seenID == nil || c.ID > *seenID)",
+     "fresh := c != nil && (seenID == nil || c.ID > *seenID)", "TestFreshnessWaitsForTheWholeReadingOnce"),
     ("a reading refreshes once", USAGE, "store.go",
-     "fresh := c != nil && c.Through <= acked && (seenID == nil || *seenID != c.ID)",
+     "fresh := c != nil && c.Through <= acked && (seenID == nil || c.ID > *seenID)",
      "fresh := c != nil && c.Through <= acked", "TestFreshnessWaitsForTheWholeReadingOnce"),
+    # Codex follow-up 2026-12-02: an older reading after a newer one neither
+    # refreshes nor moves collected_id back; "not equal" is not "newer".
+    ("an older reading does not refresh", USAGE, "store.go",
+     "(seenID == nil || c.ID > *seenID)", "(seenID == nil || c.ID != *seenID)",
+     "TestAnOlderOrRepeatedReadingNeverRefreshesOrRewinds|TestCodexReviewOldCollectionAfterNewerDoesNotRefresh"),
+    ("the same reading again does not refresh", USAGE, "store.go",
+     "(seenID == nil || c.ID > *seenID)", "(seenID == nil || c.ID >= *seenID)",
+     "TestAnOlderOrRepeatedReadingNeverRefreshesOrRewinds"),
+    ("a newer reading still waits for its last batch", USAGE, "store.go",
+     "fresh := c != nil && c.Through <= acked && (seenID == nil || c.ID > *seenID)",
+     "fresh := c != nil && (seenID == nil || c.ID > *seenID)", "TestAnOlderOrRepeatedReadingNeverRefreshesOrRewinds"),
     ("the reading that refreshed is stored", USAGE, "store.go",
      "collected_id = CASE WHEN $4 THEN $5 ELSE collected_id END", "collected_id = CASE WHEN $4 AND $5 IS NULL THEN $5 ELSE collected_id END",
      "TestFreshnessWaitsForTheWholeReadingOnce"),
     ("a reading mark is checked", USAGE, "store.go", "if c != nil && (c.ID < 1 || c.Through < 0) {", "if false {",
      "TestFreshnessWaitsForTheWholeReadingOnce"),
     ("over the endpoint a part of a reading is not fresh", CONTROL, "../usage/store.go",
-     "fresh := c != nil && c.Through <= acked && (seenID == nil || *seenID != c.ID)",
-     "fresh := c != nil && (seenID == nil || *seenID != c.ID)", "TestFreshnessWaitsForEveryBatchOfTheReading"),
+     "fresh := c != nil && c.Through <= acked && (seenID == nil || c.ID > *seenID)",
+     "fresh := c != nil && (seenID == nil || c.ID > *seenID)", "TestFreshnessWaitsForEveryBatchOfTheReading"),
 ]
 
 

@@ -413,7 +413,8 @@ CASES = [
      "return slices.Contains(d.Open, id)", "TestStreamDeliversCommandsAndAcceptsAcknowledgements"),
     # Step 6: Access State by version (ADR-0011, ADR-0020).
     ("canonical order of entries", ACCESS, "access.go", "case a.EntitlementID < b.EntitlementID:\n\t\t\treturn -1",
-     "case a.EntitlementID < b.EntitlementID:\n\t\t\treturn 1", "TestCanonicalBytesAndHashAreFixed"),
+     "case a.EntitlementID < b.EntitlementID:\n\t\t\treturn 1",
+     "TestCanonicalBytesAndHashAreFixed|TestEntriesAreSortedWhateverTheMapOrder"),
     ("a newline after every entry", ACCESS, "access.go", "\t\tb.WriteByte('\\n')\n", "", "TestCanonicalBytesAndHashAreFixed"),
     ("valid_until in canonical form", ACCESS, "access.go", "if _, err := time.Parse(TimeLayout, *e.ValidUntil); err != nil {",
      "if _, err := time.Parse(TimeLayout, *e.ValidUntil); err != nil && false {", "TestApplyChangesACopyAndRefusesDivergence"),

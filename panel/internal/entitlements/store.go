@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/1mishots/mimas/panel/internal/accessstate"
+	"github.com/1mishots/mimas/panel/internal/audit"
 )
 
 // States of a right as written by the integration.
@@ -304,6 +305,14 @@ func (s *Store) apply(ctx context.Context, tx pgx.Tx, ev Event) (Result, error) 
 	}
 	if s.pause != nil {
 		s.pause(ev, "written")
+	}
+	// MIM-SEC-004: the event and its outcome (a replay of the same event
+	// returned above and is not a new change). Last in the transaction: the
+	// audit order lock is held from here to commit.
+	if err := audit.Record(ctx, tx, audit.Event{Action: "entitlement.event", TargetKind: "entitlement", TargetID: id,
+		Outcome: string(verdict), Details: map[string]any{"integration": ev.Integration, "external_id": ev.ExternalID,
+			"event_id": ev.EventID, "version": ev.Version, "state": ev.State}}); err != nil {
+		return Result{}, err
 	}
 	e, err := get(ctx, tx, ev.Integration, ev.ExternalID)
 	return Result{Event: EventResult{EventID: ev.EventID, Version: ev.Version, Outcome: verdict}, Current: e}, err

@@ -11,6 +11,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/1mishots/mimas/panel/internal/audit"
 )
 
 // Scopes of API tokens (ADR-0017). An administrator session holds all of them.
@@ -198,8 +200,14 @@ func (s *Service) CreateSetupToken(ctx context.Context, ttl time.Duration) (stri
 	if err != nil {
 		return "", err
 	}
-	if _, err := s.pool.Exec(ctx, `INSERT INTO mimas.setup_tokens (token_hash, expires_at) VALUES ($1, now() + $2::interval)`,
-		digest(token), interval(ttl)); err != nil {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO mimas.setup_tokens (token_hash, expires_at) VALUES ($1, now() + $2::interval)`,
+			digest(token), interval(ttl)); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, audit.Event{Action: "setup_token.create", Details: map[string]any{"lifetime_seconds": int64(ttl.Seconds())}})
+	})
+	if err != nil {
 		return "", err
 	}
 	return token, nil
@@ -264,8 +272,11 @@ func (s *Service) CompleteSetup(ctx context.Context, setupToken, username, passw
 			username, hash).Scan(&admin.ID); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO mimas.panel_setup (admin_id, setup_token_id) VALUES ($1, $2)`, admin.ID, tokenID)
-		return err
+		if _, err := tx.Exec(ctx, `INSERT INTO mimas.panel_setup (admin_id, setup_token_id) VALUES ($1, $2)`, admin.ID, tokenID); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, audit.Event{Action: "admin.setup", TargetKind: "admin", TargetID: admin.ID,
+			Details: map[string]any{"username": username}, Actor: &audit.Actor{Kind: audit.ActorAdmin, ID: username}})
 	})
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) && pg.Code == "23505" { // unique_violation: another setup won
@@ -340,6 +351,10 @@ func (s *Service) Login(ctx context.Context, username, password string) (Session
 		return Session{}, ErrInvalidCredentials
 	}
 	if err := s.reserveAttempt(ctx, username); err != nil {
+		var locked *LockedError
+		if errors.As(err, &locked) {
+			s.loginFailed(ctx, username, "locked")
+		}
 		return Session{}, err
 	}
 	var adminID, stored string
@@ -356,21 +371,39 @@ func (s *Service) Login(ctx context.Context, username, password string) (Session
 	ok, verr := s.verify(stored, password)
 	s.release()
 	if !known || verr != nil || !ok {
+		s.loginFailed(ctx, username, "invalid_credentials")
 		return Session{}, ErrInvalidCredentials
-	}
-	if _, err := s.pool.Exec(ctx, `DELETE FROM mimas.login_throttle WHERE username = $1`, username); err != nil {
-		return Session{}, err
 	}
 	token, err := newToken(KindSession)
 	if err != nil {
 		return Session{}, err
 	}
 	session := Session{Token: token}
-	if err := s.pool.QueryRow(ctx, `INSERT INTO mimas.admin_sessions (admin_id, token_hash, expires_at)
-		VALUES ($1, $2, now() + $3::interval) RETURNING expires_at`, adminID, digest(token), interval(s.policy.SessionTTL)).Scan(&session.ExpiresAt); err != nil {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `DELETE FROM mimas.login_throttle WHERE username = $1`, username); err != nil {
+			return err
+		}
+		var sessionID string
+		if err := tx.QueryRow(ctx, `INSERT INTO mimas.admin_sessions (admin_id, token_hash, expires_at)
+			VALUES ($1, $2, now() + $3::interval) RETURNING id, expires_at`, adminID, digest(token), interval(s.policy.SessionTTL)).
+			Scan(&sessionID, &session.ExpiresAt); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, audit.Event{Action: "session.create", TargetKind: "session", TargetID: sessionID,
+			Actor: &audit.Actor{Kind: audit.ActorAdmin, ID: username}})
+	})
+	if err != nil {
 		return Session{}, err
 	}
 	return session, nil
+}
+
+// loginFailed records a refused login (MIM-SEC-004). The record is best
+// effort: a failure to write it is logged by nobody here and does not turn
+// the refusal into an internal error, so it cannot help an attacker either.
+func (s *Service) loginFailed(ctx context.Context, username, reason string) {
+	_ = audit.RecordAlone(ctx, s.pool, audit.Event{Action: "login.failed", Outcome: reason,
+		Details: map[string]any{"username": username}, Actor: &audit.Actor{Kind: audit.ActorAnonymous}})
 }
 
 // Authenticate resolves a bearer token. Missing, malformed, unknown,
@@ -415,8 +448,13 @@ func (s *Service) Logout(ctx context.Context, p Principal) error {
 	if p.Kind != KindSession {
 		return ErrForbidden
 	}
-	_, err := s.pool.Exec(ctx, `UPDATE mimas.admin_sessions SET revoked_at = coalesce(revoked_at, now()) WHERE id = $1`, p.CredentialID)
-	return err
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE mimas.admin_sessions SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL`, p.CredentialID)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		return audit.Record(ctx, tx, audit.Event{Action: "session.end", TargetKind: "session", TargetID: p.CredentialID})
+	})
 }
 
 // CreateAPIToken issues a scoped token; only an administrator session may.
@@ -451,22 +489,41 @@ func (s *Service) CreateAPIToken(ctx context.Context, p Principal, req APITokenR
 		return APIToken{}, err
 	}
 	created := APIToken{Token: token, Name: name, Scopes: slices.Clone(scopes), Integration: req.Integration}
-	err = s.pool.QueryRow(ctx, `INSERT INTO mimas.api_tokens (name, token_hash, scopes, created_by, expires_at, integration)
-		VALUES ($1, $2, $3, $4, now() + $5::interval, nullif($6, '')) RETURNING id, expires_at`,
-		name, digest(token), scopes, p.AdminID, interval(ttl), req.Integration).Scan(&created.ID, &created.ExpiresAt)
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO mimas.api_tokens (name, token_hash, scopes, created_by, expires_at, integration)
+			VALUES ($1, $2, $3, $4, now() + $5::interval, nullif($6, '')) RETURNING id, expires_at`,
+			name, digest(token), scopes, p.AdminID, interval(ttl), req.Integration).Scan(&created.ID, &created.ExpiresAt); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, audit.Event{Action: "api_token.create", TargetKind: "api_token", TargetID: created.ID,
+			Details: map[string]any{"name": name, "scopes": scopes, "integration": req.Integration, "expires_at": created.ExpiresAt.UTC()}})
+	})
 	if err != nil {
 		return APIToken{}, err
 	}
 	return created, nil
 }
 
-// ListAPITokens lists tokens without their secrets.
-func (s *Service) ListAPITokens(ctx context.Context, p Principal) ([]APITokenInfo, error) {
+// ListAPITokens returns at most limit tokens after the token after (from the
+// start when empty), in creation order (created_at, id).
+func (s *Service) ListAPITokens(ctx context.Context, p Principal, after string, limit int) ([]APITokenInfo, error) {
 	if p.Kind != KindSession {
 		return nil, ErrForbidden
 	}
+	if after != "" {
+		var known bool
+		if uuidPattern.MatchString(after) {
+			if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM mimas.api_tokens WHERE id = $1)`, after).Scan(&known); err != nil {
+				return nil, err
+			}
+		}
+		if !known {
+			return nil, fmt.Errorf("%w: after must be a token id", ErrInvalidPage)
+		}
+	}
 	rows, err := s.pool.Query(ctx, `SELECT id, name, scopes, created_at, expires_at, revoked_at, last_used_at
-		FROM mimas.api_tokens ORDER BY created_at, id`)
+		FROM mimas.api_tokens WHERE $1 = '' OR (created_at, id) > (SELECT created_at, id FROM mimas.api_tokens WHERE id::text = $1)
+		ORDER BY created_at, id LIMIT $2`, after, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -485,12 +542,21 @@ func (s *Service) RevokeAPIToken(ctx context.Context, p Principal, id string) er
 	if !uuidPattern.MatchString(id) {
 		return ErrNotFound
 	}
-	tag, err := s.pool.Exec(ctx, `UPDATE mimas.api_tokens SET revoked_at = coalesce(revoked_at, now()) WHERE id = $1`, id)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var revokedBefore bool
+		err := tx.QueryRow(ctx, `SELECT revoked_at IS NOT NULL FROM mimas.api_tokens WHERE id = $1 FOR UPDATE`, id).Scan(&revokedBefore)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil || revokedBefore {
+			return err // revoking twice is not an error and not a change
+		}
+		if _, err := tx.Exec(ctx, `UPDATE mimas.api_tokens SET revoked_at = now() WHERE id = $1`, id); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, audit.Event{Action: "api_token.revoke", TargetKind: "api_token", TargetID: id})
+	})
 }
+
+// ErrInvalidPage: a token list cursor that names no token.
+var ErrInvalidPage = errors.New("invalid page request")

@@ -61,7 +61,7 @@ func TestPollDoesNotFailWhenAnAckCommitsDuringDelivery(t *testing.T) {
 			t.Fatal("Poll returned a command finalized by a committed ACK")
 		}
 	}
-	stored, err := s.List(ctx, id)
+	stored, err := s.List(ctx, id, 0, 1000)
 	if err != nil || len(stored) != 1 || stored[0].State != StateApplied {
 		t.Fatalf("final command state was lost: %v %+v", err, stored)
 	}

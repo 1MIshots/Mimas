@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -78,9 +79,14 @@ func (b Batch) validate() error {
 // (nodes.Store.Guard); nil checks nothing.
 type Guard = func(ctx context.Context, tx pgx.Tx) error
 
-type Store struct{ pool *pgxpool.Pool }
+type Store struct {
+	pool *pgxpool.Pool
+	// StaleAfter: a node serving a right without a usage delivery for
+	// longer makes the right's usage stale (Report).
+	StaleAfter time.Duration
+}
 
-func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
+func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool, StaleAfter: DefaultStaleAfter} }
 
 type chainKey struct {
 	epoch int64
@@ -95,8 +101,33 @@ type counters struct{ up, down int64 }
 // the same content; a batch after a gap is not stored (the node resends in
 // order). Any error rolls the whole delivery back.
 func (s *Store) Ingest(ctx context.Context, guard Guard, nodeID string, batches []Batch) (int64, error) {
+	return s.IngestCollected(ctx, guard, nodeID, batches, nil)
+}
+
+// Collection marks a successful reading of a node's engine counters
+// (ADR-0021 У1): ID numbers the node's readings, Through is the sequence
+// number of the reading's last batch, or of the last batch before it when
+// the reading produced none (a confirmed zero).
+type Collection struct {
+	ID      int64 `json:"id"`
+	Through int64 `json:"through"`
+}
+
+// IngestCollected is Ingest for a delivery that carries the mark of the
+// node's latest successful reading, if any. The node's usage becomes fresh
+// (collected_at, by the panel's clock) only when the acknowledged sequence
+// reaches the reading's last batch, and only for a reading newer than the
+// last one that refreshed it: a part of a reading, a gap, the same reading
+// sent again after a lost answer, or an older reading delivered late does
+// not refresh it (Codex review of the chain #28-#33: the first part of a
+// reading made every right of the node a fresh, confirmed zero). The
+// freshness is for display and changes nothing else.
+func (s *Store) IngestCollected(ctx context.Context, guard Guard, nodeID string, batches []Batch, c *Collection) (int64, error) {
 	if len(batches) > MaxBatches {
 		return 0, fmt.Errorf("%w: at most %d batches per delivery", ErrInvalid, MaxBatches)
+	}
+	if c != nil && (c.ID < 1 || c.Through < 0) {
+		return 0, fmt.Errorf("%w: a reading needs an id from 1 and a last batch from 0", ErrInvalid)
 	}
 	for _, b := range batches {
 		if err := b.validate(); err != nil {
@@ -117,8 +148,9 @@ func (s *Store) Ingest(ctx context.Context, guard Guard, nodeID string, batches 
 			return err
 		}
 		var epoch int64
-		if err := tx.QueryRow(ctx, `SELECT acked_seq, counter_epoch FROM mimas.usage_progress WHERE node_id = $1 FOR UPDATE`,
-			nodeID).Scan(&acked, &epoch); err != nil {
+		var seenID *int64 // the reading that last refreshed the node
+		if err := tx.QueryRow(ctx, `SELECT acked_seq, counter_epoch, collected_id FROM mimas.usage_progress WHERE node_id = $1 FOR UPDATE`,
+			nodeID).Scan(&acked, &epoch, &seenID); err != nil {
 			return err
 		}
 		chains := map[chainKey]counters{}
@@ -210,8 +242,21 @@ func (s *Store) Ingest(ctx context.Context, guard Guard, nodeID string, batches 
 				return err
 			}
 		}
-		_, err := tx.Exec(ctx, `UPDATE mimas.usage_progress SET acked_seq = $2, counter_epoch = $3, updated_at = now() WHERE node_id = $1`,
-			nodeID, acked, epoch)
+		// Fresh only when every batch of the reading is stored, and only for
+		// a reading newer than the one that last refreshed the node: the
+		// same reading again (a lost answer) or an older one delivered late
+		// changes neither the time nor the stored reading (Codex follow-up
+		// 2026-12-02: reading 1 after reading 2 made aged usage confirmed
+		// again and moved collected_id back). The node numbers its readings
+		// upwards across restarts (R12 for the real agent's journal).
+		fresh := c != nil && c.Through <= acked && (seenID == nil || c.ID > *seenID)
+		var id *int64
+		if fresh {
+			id = &c.ID
+		}
+		_, err := tx.Exec(ctx, `UPDATE mimas.usage_progress SET acked_seq = $2, counter_epoch = $3, updated_at = now(),
+			collected_at = CASE WHEN $4 THEN now() ELSE collected_at END,
+			collected_id = CASE WHEN $4 THEN $5 ELSE collected_id END WHERE node_id = $1`, nodeID, acked, epoch, fresh, id)
 		return err
 	})
 	if err != nil {
@@ -276,4 +321,88 @@ func (s *Store) Acked(ctx context.Context, nodeID string) (int64, error) {
 		return 0, nil
 	}
 	return acked, err
+}
+
+// Usage states for reading (Codex upstream review 2026-11-30, §8.1).
+const (
+	// StateNoReports: no node serving the right has delivered usage yet,
+	// and nothing is counted.
+	StateNoReports = "no_reports"
+	// StateConfirmed: every node serving the right delivered within
+	// StaleAfter; zero bytes is a confirmed zero.
+	StateConfirmed = "confirmed"
+	// StateStale: some node serving the right has not delivered within
+	// StaleAfter (or never); its usage since then is not known yet.
+	StateStale = "stale"
+	// StateUncertain: a lost record left a tail whose bytes are unknown.
+	StateUncertain = "uncertain"
+)
+
+// DefaultStaleAfter is how long a node may stay without a delivery after a
+// successful reading of its counters (an empty one counts, a heartbeat does
+// not) before its data is called stale. A mark for display only (ADR-0021
+// У1): quotas, usage, leases and the node's online state do not depend on it.
+const DefaultStaleAfter = 10 * time.Minute
+
+// Report is the usage of a right as read by the external panel: the
+// confirmed bytes and how far they can be trusted.
+type Report struct {
+	Usage
+	State        string     `json:"state"`
+	LastReportAt *time.Time `json:"last_report_at"` // the latest delivery of a node serving the right
+	StaleNodes   []string   `json:"stale_nodes"`    // nodes serving the right without a fresh delivery
+}
+
+// Report reads the usage of a right and its state. It only reads; the
+// ledger is not changed.
+func (s *Store) Report(ctx context.Context, entitlementID string) (Report, error) {
+	u, err := s.Of(ctx, entitlementID)
+	if err != nil {
+		return Report{}, err
+	}
+	r := Report{Usage: u, StaleNodes: []string{}}
+	var counted bool
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM mimas.quota_ledger WHERE entitlement_id = $1)`, entitlementID).
+		Scan(&counted); err != nil {
+		return Report{}, err
+	}
+	// The nodes whose Access State grants the right, and their last delivery.
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT i.node_id, p.collected_at, p.collected_at > now() - $2::interval
+		FROM mimas.access_entries a JOIN mimas.engine_instances i ON i.id = a.engine_instance_id
+		LEFT JOIN mimas.usage_progress p ON p.node_id = i.node_id
+		WHERE a.entitlement_id = $1 AND a.entry IS NOT NULL ORDER BY i.node_id`,
+		entitlementID, fmt.Sprintf("%d milliseconds", s.StaleAfter.Milliseconds()))
+	if err != nil {
+		return Report{}, err
+	}
+	delivered := false
+	var node string
+	var last *time.Time
+	var fresh *bool
+	if _, err := pgx.ForEachRow(rows, []any{&node, &last, &fresh}, func() error {
+		if last != nil {
+			delivered = true
+			if r.LastReportAt == nil || last.After(*r.LastReportAt) {
+				t := last.UTC()
+				r.LastReportAt = &t
+			}
+		}
+		if fresh == nil || !*fresh {
+			r.StaleNodes = append(r.StaleNodes, node)
+		}
+		return nil
+	}); err != nil {
+		return Report{}, err
+	}
+	switch {
+	case u.Uncertain:
+		r.State = StateUncertain
+	case !counted && !delivered:
+		r.State = StateNoReports
+	case len(r.StaleNodes) > 0:
+		r.State = StateStale
+	default:
+		r.State = StateConfirmed
+	}
+	return r, nil
 }

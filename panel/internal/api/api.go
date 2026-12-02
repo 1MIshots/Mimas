@@ -17,6 +17,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -26,10 +27,12 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/1mishots/mimas/panel/internal/accessstate"
+	"github.com/1mishots/mimas/panel/internal/audit"
 	"github.com/1mishots/mimas/panel/internal/auth"
 	"github.com/1mishots/mimas/panel/internal/commands"
 	"github.com/1mishots/mimas/panel/internal/entitlements"
 	"github.com/1mishots/mimas/panel/internal/nodes"
+	"github.com/1mishots/mimas/panel/internal/page"
 	"github.com/1mishots/mimas/panel/internal/usage"
 )
 
@@ -58,6 +61,7 @@ func New(svc *auth.Service, pool *pgxpool.Pool, nodeStore *nodes.Store, logger *
 	mux.HandleFunc("GET /api/v1/api-tokens", h.authenticated(h.listTokens))
 	mux.HandleFunc("DELETE /api/v1/api-tokens/{id}", h.authenticated(h.revokeToken))
 	mux.HandleFunc("GET /api/v1/users", h.authenticated(h.requireScope(auth.ScopeUsersRead, h.listUsers)))
+	mux.HandleFunc("GET /api/v1/audit", h.authenticated(h.listAudit))
 	mux.HandleFunc("PUT /api/v1/entitlements/{external_id}", h.authenticated(h.requireScope(auth.ScopeEntitlementsWrite, h.integration(h.putEntitlement))))
 	mux.HandleFunc("GET /api/v1/entitlements/{external_id}", h.authenticated(h.requireScope(auth.ScopeEntitlementsRead, h.integration(h.getEntitlement))))
 	mux.HandleFunc("GET /api/v1/entitlements", h.authenticated(h.requireScope(auth.ScopeEntitlementsRead, h.integration(h.listEntitlements))))
@@ -98,7 +102,13 @@ func (h *handler) authenticated(next func(http.ResponseWriter, *http.Request)) h
 			h.fail(w, "authenticate", err)
 			return
 		}
-		next(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, p)))
+		ctx := context.WithValue(r.Context(), principalKey{}, p)
+		// The actor of every change made for this request (MIM-SEC-004).
+		actor := audit.Actor{Kind: audit.ActorAdmin, ID: p.Username}
+		if p.Kind == auth.KindAPI {
+			actor = audit.Actor{Kind: audit.ActorAPIToken, ID: p.CredentialID}
+		}
+		next(w, r.WithContext(audit.WithActor(ctx, actor)))
 	}
 }
 
@@ -218,7 +228,12 @@ func (h *handler) createToken(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) listTokens(w http.ResponseWriter, r *http.Request) {
-	tokens, err := h.svc.ListAPITokens(r.Context(), principal(r))
+	pg, err := page.Parse(r.URL.Query())
+	if err != nil {
+		h.fail(w, "list tokens", err)
+		return
+	}
+	tokens, err := h.svc.ListAPITokens(r.Context(), principal(r), pg.After, pg.Limit)
 	if err != nil {
 		h.fail(w, "list tokens", err)
 		return
@@ -228,7 +243,11 @@ func (h *handler) listTokens(w http.ResponseWriter, r *http.Request) {
 		out = append(out, map[string]any{"id": t.ID, "name": t.Name, "scopes": t.Scopes, "created_at": t.CreatedAt.UTC(),
 			"expires_at": t.ExpiresAt.UTC(), "revoked_at": t.RevokedAt, "last_used_at": t.LastUsedAt})
 	}
-	reply(w, http.StatusOK, map[string]any{"api_tokens": out})
+	last := ""
+	if len(tokens) > 0 {
+		last = tokens[len(tokens)-1].ID
+	}
+	reply(w, http.StatusOK, map[string]any{"api_tokens": out, "next_after": page.Next(len(tokens), pg.Limit, last)})
 }
 
 func (h *handler) revokeToken(w http.ResponseWriter, r *http.Request) {
@@ -242,8 +261,18 @@ func (h *handler) revokeToken(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// listUsers returns a page of users in handle order (handles are unique).
 func (h *handler) listUsers(w http.ResponseWriter, r *http.Request) {
-	rows, err := h.pool.Query(r.Context(), `SELECT id, handle, display_name FROM mimas.users ORDER BY handle LIMIT 1000`)
+	pg, err := page.Parse(r.URL.Query())
+	if err == nil && pg.After != "" && !handlePattern.MatchString(pg.After) {
+		err = fmt.Errorf("%w: after must be a user handle", page.ErrInvalid)
+	}
+	if err != nil {
+		h.fail(w, "list users", err)
+		return
+	}
+	rows, err := h.pool.Query(r.Context(), `SELECT id, handle, display_name FROM mimas.users WHERE $1 = '' OR handle > $1
+		ORDER BY handle LIMIT $2`, pg.After, pg.Limit)
 	if err != nil {
 		h.fail(w, "list users", err)
 		return
@@ -258,7 +287,11 @@ func (h *handler) listUsers(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "list users", err)
 		return
 	}
-	reply(w, http.StatusOK, map[string]any{"users": users})
+	last := ""
+	if len(users) > 0 {
+		last = users[len(users)-1]["handle"].(string)
+	}
+	reply(w, http.StatusOK, map[string]any{"users": users, "next_after": page.Next(len(users), pg.Limit, last)})
 }
 
 // fail maps an error to a status. Messages are fixed texts from the auth
@@ -271,7 +304,8 @@ func (h *handler) fail(w http.ResponseWriter, operation string, err error) {
 	switch {
 	case errors.As(err, &tooLarge):
 		status, code, message = http.StatusRequestEntityTooLarge, "too_large", "request body is too large"
-	case errors.Is(err, errBadJSON):
+	case errors.Is(err, errBadJSON), errors.Is(err, page.ErrInvalid), errors.Is(err, auth.ErrInvalidPage), errors.Is(err, audit.ErrInvalid),
+		errors.Is(err, accessstate.ErrInvalid):
 		status, code, message = http.StatusBadRequest, "bad_request", err.Error()
 	case errors.Is(err, auth.ErrInvalidRequest), errors.Is(err, auth.ErrWeakPassword), errors.Is(err, auth.ErrInvalidUsername):
 		status, code, message = http.StatusBadRequest, "bad_request", err.Error()
@@ -306,6 +340,10 @@ func (h *handler) fail(w http.ResponseWriter, operation string, err error) {
 		status, code, message = http.StatusBadRequest, "bad_request", err.Error()
 	case errors.Is(err, commands.ErrUnsupported):
 		status, code, message = http.StatusConflict, "unsupported_by_node", err.Error()
+	case errors.Is(err, commands.ErrBacklog):
+		// The node's queue is full: retry after it delivers and finishes.
+		w.Header().Set("Retry-After", "30")
+		status, code, message = http.StatusTooManyRequests, "queue_full", err.Error()
 	case errors.Is(err, commands.ErrNotFound):
 		status, code, message = http.StatusNotFound, "not_found", err.Error()
 	case errors.Is(err, errControlOff):
@@ -359,4 +397,39 @@ func AccessLog(logger *slog.Logger, next http.Handler) http.Handler {
 		logger.Info("http request", "method", r.Method, "path", r.URL.Path, "status", rec.status,
 			"duration_ms", time.Since(start).Milliseconds())
 	})
+}
+
+// handlePattern is the users.handle rule of the schema (00001).
+var handlePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+
+// listAudit returns a page of the audit log (MIM-SEC-004): only an
+// administrator session reads it; filters by action and target.
+func (h *handler) listAudit(w http.ResponseWriter, r *http.Request) {
+	if principal(r).Kind != auth.KindSession {
+		h.fail(w, "audit", auth.ErrForbidden)
+		return
+	}
+	pg, err := page.Parse(r.URL.Query())
+	var after int64
+	if err == nil && pg.After != "" {
+		after, err = strconv.ParseInt(pg.After, 10, 64)
+		if err != nil {
+			err = fmt.Errorf("%w: after must be an audit record id", page.ErrInvalid)
+		}
+	}
+	if err != nil {
+		h.fail(w, "audit", err)
+		return
+	}
+	f := audit.Filter{Action: r.URL.Query().Get("action"), TargetID: r.URL.Query().Get("target_id")}
+	list, err := audit.New(h.pool).List(r.Context(), f, after, pg.Limit)
+	if err != nil {
+		h.fail(w, "audit", err)
+		return
+	}
+	last := ""
+	if len(list) > 0 {
+		last = strconv.FormatInt(list[len(list)-1].ID, 10)
+	}
+	reply(w, http.StatusOK, map[string]any{"events": list, "next_after": page.Next(len(list), pg.Limit, last)})
 }

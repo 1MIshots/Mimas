@@ -91,7 +91,7 @@ func TestARequestRacingARevocationChangesNothing(t *testing.T) {
 			if code := <-status; code != 401 {
 				t.Fatalf("%s after the revocation committed: %d, want 401", tc.path, code)
 			}
-			stored, err := e.cmds.List(testCtx(t), id)
+			stored, err := e.cmds.List(testCtx(t), id, 0, 1000)
 			if err != nil || len(stored) != 2 {
 				t.Fatalf("commands: %v %d", err, len(stored))
 			}

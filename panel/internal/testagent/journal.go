@@ -67,6 +67,13 @@ type journal struct {
 	nextSeq  int64
 	pending  []usage.Batch
 	maxQueue int
+	// mark: the last reading of the counters succeeded; its number and its
+	// last batch go with every delivery until the panel acknowledged that
+	// batch (ADR-0021 У1; Codex review of the chain #28-#33: a part of a
+	// reading must not make the node fresh). The panel refreshes once per
+	// reading, so sending it again after a lost answer is harmless.
+	mark     *usage.Collection
+	readings int64 // successful readings so far
 }
 
 func (j *journal) issue(right, kind string, up, down int64, cum [2]int64) usage.Batch {
@@ -119,6 +126,7 @@ func (a *Agent) Collect() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	j := &a.journal
+	j.mark = nil // set again only if this reading succeeds
 	run, counters := a.Engine.read()
 	if run != j.run {
 		return fmt.Errorf("reading of engine run %q, journal at %q", run, j.run)
@@ -163,6 +171,8 @@ func (a *Agent) Collect() error {
 	for _, c := range changes {
 		j.issue(c.right, usage.KindUsage, c.up, c.down, c.cum)
 	}
+	j.readings++
+	j.mark = &usage.Collection{ID: j.readings, Through: j.nextSeq}
 	return nil
 }
 
@@ -216,6 +226,7 @@ func (a *Agent) Deliver(ctx context.Context, send func([]usage.Batch) []usage.Ba
 	batches := slices.Clone(a.journal.pending)
 	lose := a.loseAck
 	a.loseAck = false
+	mark := a.journal.mark
 	a.mu.Unlock()
 	if len(batches) > usage.MaxBatches {
 		batches = batches[:usage.MaxBatches]
@@ -227,7 +238,7 @@ func (a *Agent) Deliver(ctx context.Context, send func([]usage.Batch) []usage.Ba
 		AckedSeq int64  `json:"acked_seq"`
 		Error    string `json:"error"`
 	}
-	status, err := a.post(ctx, "/v1/usage", map[string]any{"batches": batches}, &out)
+	status, err := a.post(ctx, "/v1/usage", map[string]any{"batches": batches, "collected": mark}, &out)
 	if err != nil {
 		return 0, err
 	}
@@ -243,6 +254,10 @@ func (a *Agent) Deliver(ctx context.Context, send func([]usage.Batch) []usage.Ba
 		return 0, fmt.Errorf("the panel acknowledged %d, beyond the last batch %d", out.AckedSeq, a.journal.nextSeq)
 	}
 	a.journal.pending = slices.DeleteFunc(a.journal.pending, func(b usage.Batch) bool { return b.Seq <= out.AckedSeq })
+	// The panel stored the whole reading: its mark has done its work.
+	if mark != nil && a.journal.mark == mark && out.AckedSeq >= mark.Through {
+		a.journal.mark = nil
+	}
 	return out.AckedSeq, nil
 }
 

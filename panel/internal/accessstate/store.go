@@ -457,9 +457,13 @@ type Right struct {
 	LeaseExpiresAt *time.Time `json:"lease_expires_at"`
 }
 
-// Status returns the instances of a node and the state of every right that
-// is or was in their sets.
-func (s *Store) Status(ctx context.Context, nodeID string) ([]InstanceStatus, error) {
+// Status returns the instances of a node and a page of the rights that are
+// or were in their sets: at most limit rights after the right after, in
+// entitlement_id order.
+func (s *Store) Status(ctx context.Context, nodeID, after string, limit int) ([]InstanceStatus, error) {
+	if after != "" && !uuidPattern.MatchString(after) {
+		return nil, fmt.Errorf("%w: after must be an entitlement id", ErrInvalid)
+	}
 	var exists bool
 	if !uuidPattern.MatchString(nodeID) {
 		return nil, ErrNotFound
@@ -496,7 +500,8 @@ func (s *Store) Status(ctx context.Context, nodeID string) ([]InstanceStatus, er
 			JOIN mimas.entitlements e ON e.id = a.entitlement_id
 			JOIN mimas.engine_instances i ON i.id = a.engine_instance_id
 			LEFT JOIN mimas.authorization_leases l ON l.node_id = i.node_id AND l.entitlement_id = a.entitlement_id
-			WHERE a.engine_instance_id = $1 ORDER BY a.entitlement_id`, x.id)
+			WHERE a.engine_instance_id = $1 AND ($2 = '' OR a.entitlement_id::text > $2) ORDER BY a.entitlement_id LIMIT $3`,
+			x.id, after, limit)
 		if err != nil {
 			return nil, err
 		}

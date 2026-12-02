@@ -20,6 +20,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/1mishots/mimas/panel/internal/audit"
 )
 
 // Command kinds: a closed list, there is no shell command. Step 6 adds the
@@ -56,6 +58,17 @@ var (
 	ErrForbidden    = errors.New("the command belongs to another node")
 	ErrNotDelivered = errors.New("the command has not been delivered")
 	ErrConflict     = errors.New("the acknowledgement contradicts the command's state")
+	// ErrBacklog: the node's queue holds as many unfinished commands, or as
+	// many payload bytes, as allowed; nothing is queued until some finish.
+	ErrBacklog = errors.New("the node's command queue is full")
+)
+
+// The queue of one node is bounded (Codex upstream review 2026-11-30): the
+// delivery window bounds what is in flight, these bound what waits. A
+// release value needs the load run (R10, §2.1); variables only for tests.
+var (
+	MaxBacklog            = 256     // unfinished commands per node
+	MaxBacklogBytes int64 = 1 << 20 // their payload bytes per node
 )
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
@@ -181,7 +194,7 @@ func (s *Store) Enqueue(ctx context.Context, nodeID, kind string, payload json.R
 	sum := sha256.Sum256(canonical)
 	var c Command
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		// The node row lock serializes numbering per node.
+		// The node row lock serializes numbering and the backlog check per node.
 		var kinds []string
 		err := tx.QueryRow(ctx, `SELECT command_kinds FROM mimas.nodes WHERE id = $1 FOR UPDATE`, nodeID).Scan(&kinds)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -193,10 +206,30 @@ func (s *Store) Enqueue(ctx context.Context, nodeID, kind string, payload json.R
 		if !slices.Contains(kinds, kind) {
 			return ErrUnsupported
 		}
+		var count int
+		var bytes int64
+		if err := tx.QueryRow(ctx, `SELECT count(*), coalesce(sum(octet_length(payload)), 0) FROM mimas.commands
+			WHERE node_id = $1 AND finished_at IS NULL`, nodeID).Scan(&count, &bytes); err != nil {
+			return err
+		}
+		if count >= MaxBacklog || bytes+int64(len(canonical)) > MaxBacklogBytes {
+			return fmt.Errorf("%w: %d commands, %d payload bytes unfinished", ErrBacklog, count, bytes)
+		}
+		// The number comes from the node's counter, never from the stored
+		// history: removing old commands does not reuse numbers.
+		var seq int64
+		if err := tx.QueryRow(ctx, `UPDATE mimas.nodes SET command_seq = command_seq + 1 WHERE id = $1 RETURNING command_seq`,
+			nodeID).Scan(&seq); err != nil {
+			return err
+		}
 		c, err = scan(tx.QueryRow(ctx, `INSERT INTO mimas.commands (node_id, seq, kind, payload, checksum, deadline)
-			SELECT $1, coalesce(max(seq), 0) + 1, $2, $3, $4, now() + $5::interval FROM mimas.commands WHERE node_id = $1
-			RETURNING `+columns, nodeID, kind, string(canonical), sum[:], interval(ttl)))
-		return err
+			VALUES ($1, $2, $3, $4, $5, now() + $6::interval) RETURNING `+columns, nodeID, seq, kind, string(canonical), sum[:], interval(ttl)))
+		if err != nil {
+			return err
+		}
+		// The checksum names the payload; the payload itself is not logged.
+		return audit.Record(ctx, tx, audit.Event{Action: "command.enqueue", TargetKind: "command", TargetID: c.ID,
+			Details: map[string]any{"node_id": nodeID, "kind": kind, "seq": c.Seq, "checksum": c.Checksum, "deadline": c.Deadline.UTC()}})
 	})
 	return c, err
 }
@@ -338,18 +371,27 @@ func (s *Store) AckAs(ctx context.Context, guard Guard, nodeID string, ack Ack) 
 		case state != StateDelivered:
 			return fmt.Errorf("%w: the command already finished as %s", ErrConflict, state)
 		}
-		_, err = tx.Exec(ctx, `UPDATE mimas.commands SET state = $2, finished_at = now(), reason = nullif($3, '') WHERE id = $1`,
-			ack.CommandID, ack.State, ack.Reason)
-		return err
+		if _, err = tx.Exec(ctx, `UPDATE mimas.commands SET state = $2, finished_at = now(), reason = nullif($3, '') WHERE id = $1`,
+			ack.CommandID, ack.State, ack.Reason); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, audit.Event{Action: "command.finish", TargetKind: "command", TargetID: ack.CommandID,
+			Outcome: ack.State, Details: map[string]any{"node_id": nodeID, "seq": seq, "reason": ack.Reason}})
 	})
 }
 
 // List returns all commands of a node in sequence order.
-func (s *Store) List(ctx context.Context, nodeID string) ([]Command, error) {
+// List returns at most limit commands of a node after sequence number
+// after, in sequence order: a page, never the whole history.
+func (s *Store) List(ctx context.Context, nodeID string, after int64, limit int) ([]Command, error) {
 	if !uuidPattern.MatchString(nodeID) {
 		return nil, ErrNotFound
 	}
-	rows, err := s.pool.Query(ctx, `SELECT `+columns+` FROM mimas.commands WHERE node_id = $1 ORDER BY seq`, nodeID)
+	if after < 0 || limit < 1 {
+		return nil, fmt.Errorf("%w: after must not be negative and limit positive", ErrInvalid)
+	}
+	rows, err := s.pool.Query(ctx, `SELECT `+columns+` FROM mimas.commands WHERE node_id = $1 AND seq > $2 ORDER BY seq LIMIT $3`,
+		nodeID, after, limit)
 	if err != nil {
 		return nil, err
 	}

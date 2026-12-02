@@ -1,7 +1,15 @@
 package testagent
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/1mishots/mimas/panel/internal/access"
@@ -252,5 +260,75 @@ func TestARestartWaitsForRoomForTheLostRecords(t *testing.T) {
 	}
 	if p := a.Pending(); len(p) != 2 || p[0].Kind != usage.KindLost {
 		t.Fatalf("lost records: %+v", p)
+	}
+}
+
+// ADR-0021 У1: a delivery carries the mark of the latest successful reading
+// (its number and last batch) until the panel acknowledged that batch; a
+// failed reading clears it (Codex review of the chain #28-#33: the panel
+// must see which batches make the reading whole).
+func TestADeliveryCarriesTheReadingUntilItIsStored(t *testing.T) {
+	var mu sync.Mutex
+	var seen []string
+	acked := int64(0)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Collected *usage.Collection `json:"collected"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		mu.Lock()
+		mark := "none"
+		if in.Collected != nil {
+			mark = fmt.Sprintf("%d/%d", in.Collected.ID, in.Collected.Through)
+		}
+		seen = append(seen, mark)
+		answer := acked
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"acked_seq": answer})
+	}))
+	defer srv.Close()
+	a := newJournalAgent()
+	a.addr, a.client = strings.TrimPrefix(srv.URL, "https://"), srv.Client()
+	if err := a.StartEngine("run-1", []string{rightA}); err != nil {
+		t.Fatal(err)
+	}
+	deliver := func() {
+		t.Helper()
+		if _, err := a.Deliver(context.Background(), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deliver() // no reading yet
+	if err := a.Collect(); err != nil {
+		t.Fatal(err)
+	}
+	deliver() // a reading without batches: whole at once
+	deliver() // nothing new
+	a.Engine.Traffic(rightA, 5, 5)
+	if err := a.Collect(); err != nil {
+		t.Fatal(err)
+	}
+	deliver() // its batch 1 is not acknowledged yet: the mark goes again
+	mu.Lock()
+	acked = 1
+	mu.Unlock()
+	deliver() // acknowledged now
+	deliver() // the mark is done
+	a.Engine.Traffic(rightA, 1, 1)
+	if err := a.Collect(); err != nil {
+		t.Fatal(err)
+	}
+	deliver()                                  // a new reading, its batch 2 not acknowledged
+	a.Engine.counters[rightA] = [2]int64{1, 1} // the next reading fails
+	if err := a.Collect(); !errors.Is(err, ErrCounterRegressed) {
+		t.Fatalf("regressed counter: %v", err)
+	}
+	deliver() // after a failed reading: the earlier mark is gone too
+	want := []string{"none", "1/0", "none", "2/1", "2/1", "none", "3/2", "none"}
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(seen, want) {
+		t.Fatalf("reading marks %v, want %v", seen, want)
 	}
 }

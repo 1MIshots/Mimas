@@ -23,7 +23,7 @@ func TestReviewRevokedStreamCannotFinalizeACommand(t *testing.T) {
 	}
 	s.send(map[string]any{"type": "ack", "command_id": command.ID, "seq": command.Seq, "state": "applied"})
 	reason := s.ended(3 * time.Second)
-	stored, err := e.cmds.List(testCtx(t), id)
+	stored, err := e.cmds.List(testCtx(t), id, 0, 1000)
 	if err != nil || len(stored) != 1 {
 		t.Fatalf("read command: %v, %d rows", err, len(stored))
 	}

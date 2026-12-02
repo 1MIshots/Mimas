@@ -90,7 +90,7 @@ func TestEnqueueNumbersCommandsPerNodeWithoutGaps(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	list, _ := s.List(testCtx(t), b)
+	list, _ := s.List(testCtx(t), b, 0, 1000)
 	for i, c := range list {
 		if c.Seq != int64(i+1) {
 			t.Fatalf("seq %d at position %d: a gap or a duplicate", c.Seq, i)
@@ -146,7 +146,7 @@ func TestEnqueueRefusesWhatTheNodeDidNotDeclareWithoutTakingANumber(t *testing.T
 	if _, err := s.Enqueue(testCtx(t), "00000000-0000-0000-0000-000000000000", KindPing, json.RawMessage(`{}`), time.Hour); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown node: %v", err)
 	}
-	if list, _ := s.List(testCtx(t), silent); len(list) != 1 {
+	if list, _ := s.List(testCtx(t), silent, 0, 1000); len(list) != 1 {
 		t.Fatalf("refused commands were stored: %+v", list)
 	}
 }
@@ -229,7 +229,7 @@ func TestOnlyAFinalAcknowledgementFinishesACommandAndOnlyOnce(t *testing.T) {
 	if err := s.Ack(testCtx(t), n, Ack{CommandID: queued.ID, Seq: 2, State: StateNeedsCheck, Reason: "crashed after accepting"}); err != nil {
 		t.Fatal(err)
 	}
-	list, _ := s.List(testCtx(t), n)
+	list, _ := s.List(testCtx(t), n, 0, 1000)
 	if list[0].State != StateApplied || list[0].FinishedAt == nil || list[1].State != StateNeedsCheck || list[1].Reason != "crashed after accepting" {
 		t.Fatalf("states: %+v", list)
 	}
@@ -255,7 +255,7 @@ func TestANodeCannotAcknowledgeOrReceiveAnotherNodesCommands(t *testing.T) {
 	if err := s.Ack(testCtx(t), b, Ack{CommandID: c.ID, Seq: 1, State: StateApplied}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("b acknowledged a's command: %v", err)
 	}
-	if list, _ := s.List(testCtx(t), a); list[0].State != StateDelivered {
+	if list, _ := s.List(testCtx(t), a, 0, 1000); list[0].State != StateDelivered {
 		t.Fatalf("a's command after b's ack: %+v", list[0])
 	}
 }
@@ -276,7 +276,7 @@ func TestAnUnsupportedPendingCommandBlocksTheQueueVisibly(t *testing.T) {
 	if err != nil || len(got) != 0 || blocked == nil || blocked.Seq != 1 || blocked.Reason == "" {
 		t.Fatalf("poll by a node without ping: %+v %+v %v", got, blocked, err)
 	}
-	list, _ := s.List(testCtx(t), n)
+	list, _ := s.List(testCtx(t), n, 0, 1000)
 	if list[0].State != StateQueued || list[0].BlockedReason == "" || list[0].DeliveryCount != 0 {
 		t.Fatalf("blocked command: %+v", list[0])
 	}
@@ -287,7 +287,7 @@ func TestAnUnsupportedPendingCommandBlocksTheQueueVisibly(t *testing.T) {
 	if len(got) != 2 || blocked != nil {
 		t.Fatalf("after the node declared ping again: %+v %+v", got, blocked)
 	}
-	if list, _ = s.List(testCtx(t), n); list[0].BlockedReason != "" {
+	if list, _ = s.List(testCtx(t), n, 0, 1000); list[0].BlockedReason != "" {
 		t.Fatal("blocked reason not cleared on delivery")
 	}
 }
@@ -352,7 +352,7 @@ func TestPollExceptSkipsCommandsAlreadySentOnTheStream(t *testing.T) {
 	if err != nil || len(next) != 1 || next[0].Seq != Window+1 {
 		t.Fatalf("after one ack: %+v %v", next, err)
 	}
-	list, _ := s.List(testCtx(t), n)
+	list, _ := s.List(testCtx(t), n, 0, 1000)
 	for _, c := range list[:Window] {
 		if c.DeliveryCount != 1 {
 			t.Fatalf("seq %d delivered %d times on one stream", c.Seq, c.DeliveryCount)

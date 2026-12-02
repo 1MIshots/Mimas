@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/1mishots/mimas/panel/internal/audit"
 	"github.com/1mishots/mimas/panel/internal/pki"
 )
 
@@ -110,7 +111,12 @@ func (s *Store) CreateNode(ctx context.Context, name string) (Node, error) {
 		return Node{}, fmt.Errorf("%w: name must be 1-63 characters: a-z, 0-9, '-', starting with a letter or digit", ErrInvalid)
 	}
 	n := Node{Name: name}
-	err := s.pool.QueryRow(ctx, `INSERT INTO mimas.nodes (name) VALUES ($1) RETURNING id, created_at`, name).Scan(&n.ID, &n.CreatedAt)
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO mimas.nodes (name) VALUES ($1) RETURNING id, created_at`, name).Scan(&n.ID, &n.CreatedAt); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, audit.Event{Action: "node.create", TargetKind: "node", TargetID: n.ID, Details: map[string]any{"name": name}})
+	})
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) && pg.Code == "23505" {
 		return Node{}, ErrExists
@@ -119,12 +125,17 @@ func (s *Store) CreateNode(ctx context.Context, name string) (Node, error) {
 }
 
 // List returns all nodes with their online state and current certificate.
-func (s *Store) List(ctx context.Context) ([]Node, error) {
+// List returns at most limit nodes after the name after (from the start
+// when empty), in name order.
+func (s *Store) List(ctx context.Context, after string, limit int) ([]Node, error) {
+	if after != "" && !namePattern.MatchString(after) {
+		return nil, fmt.Errorf("%w: after must be a node name", ErrInvalid)
+	}
 	rows, err := s.pool.Query(ctx, `SELECT n.id, n.name, n.created_at, n.last_seen_at,
 			coalesce(n.last_seen_at > now() - $1::interval, false), coalesce(n.agent_version, ''), coalesce(n.protocol_version, 0),
 			c.serial, c.issued_at, c.not_after
 		FROM mimas.nodes n LEFT JOIN mimas.node_certificates c ON c.node_id = n.id AND c.revoked_at IS NULL
-		ORDER BY n.name`, interval(onlineWindow))
+		WHERE $2 = '' OR n.name > $2 ORDER BY n.name LIMIT $3`, interval(onlineWindow), after, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -154,13 +165,22 @@ func (s *Store) IssueEnrollmentToken(ctx context.Context, nodeID string, ttl tim
 	}
 	token := tokenPrefix + base64.RawURLEncoding.EncodeToString(raw)
 	var expires time.Time
-	err := s.pool.QueryRow(ctx, `INSERT INTO mimas.node_enrollment_tokens (node_id, token_hash, expires_at)
-		SELECT id, $2, now() + $3::interval FROM mimas.nodes WHERE id = $1 RETURNING expires_at`,
-		nodeID, digest(token), interval(ttl)).Scan(&expires)
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO mimas.node_enrollment_tokens (node_id, token_hash, expires_at)
+			SELECT id, $2, now() + $3::interval FROM mimas.nodes WHERE id = $1 RETURNING expires_at`,
+			nodeID, digest(token), interval(ttl)).Scan(&expires); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, audit.Event{Action: "node.enrollment_token.issue", TargetKind: "node", TargetID: nodeID,
+			Details: map[string]any{"expires_at": expires.UTC()}})
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", time.Time{}, ErrNotFound
 	}
-	return token, expires, err
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	return token, expires, nil
 }
 
 // Enroll signs the node's CSR for the node the token belongs to. The token
@@ -219,8 +239,11 @@ func (s *Store) Enroll(ctx context.Context, token string, csrDER []byte) (*x509.
 			return err
 		}
 		// The node starts at the panel's control epoch (ADR-0014).
-		_, err = tx.Exec(ctx, `UPDATE mimas.nodes SET control_epoch = (SELECT epoch FROM mimas.control_epoch) WHERE id = $1`, nodeID)
-		return err
+		if _, err = tx.Exec(ctx, `UPDATE mimas.nodes SET control_epoch = (SELECT epoch FROM mimas.control_epoch) WHERE id = $1`, nodeID); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, audit.Event{Action: "node.enroll", TargetKind: "node", TargetID: nodeID,
+			Details: map[string]any{"serial": pki.Serial(cert), "not_after": cert.NotAfter.UTC()}, Actor: &audit.Actor{Kind: audit.ActorNode, ID: nodeID}})
 	})
 	if err != nil {
 		return nil, err
@@ -331,8 +354,13 @@ func (s *Store) RevokeCertificate(ctx context.Context, nodeID string) error {
 	if !exists {
 		return ErrNotFound
 	}
-	_, err := s.pool.Exec(ctx, `UPDATE mimas.node_certificates SET revoked_at = now() WHERE node_id = $1 AND revoked_at IS NULL`, nodeID)
-	return err
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE mimas.node_certificates SET revoked_at = now() WHERE node_id = $1 AND revoked_at IS NULL`, nodeID)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		return audit.Record(ctx, tx, audit.Event{Action: "node.certificate.revoke", TargetKind: "node", TargetID: nodeID})
+	})
 }
 
 // Heartbeat records that an authorized node is alive.
@@ -396,9 +424,17 @@ func (s *Store) Hello(ctx context.Context, cert *x509.Certificate, epoch int64, 
 		if err := tx.QueryRow(ctx, `SELECT epoch FROM mimas.control_epoch`).Scan(&panel); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `UPDATE mimas.nodes SET control_epoch = $2, last_seen_at = now(), agent_version = $3,
-			protocol_version = $4 WHERE id = $1`, nodeID, epoch, agentVersion, protocolVersion)
-		return err
+		if _, err := tx.Exec(ctx, `UPDATE mimas.nodes SET control_epoch = $2, last_seen_at = now(), agent_version = $3,
+			protocol_version = $4 WHERE id = $1`, nodeID, epoch, agentVersion, protocolVersion); err != nil {
+			return err
+		}
+		if mismatch := compareEpochs(epoch, panel); mismatch != nil {
+			// A node at another epoch: the panel may have been restored from
+			// an old copy, or the node from an old disk (ADR-0014).
+			return audit.Record(ctx, tx, audit.Event{Action: "node.epoch_mismatch", TargetKind: "node", TargetID: nodeID,
+				Details: map[string]any{"node_epoch": epoch, "panel_epoch": panel}, Actor: &audit.Actor{Kind: audit.ActorNode, ID: nodeID}})
+		}
+		return nil
 	})
 	if err != nil {
 		return 0, err

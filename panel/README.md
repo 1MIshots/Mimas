@@ -1,5 +1,11 @@
 # Mimas Panel (Foundation A1)
 
+Шаг 1 A2: для запуска `serve` обязателен `kek_file` — путь к приватному
+бинарному файлу из 32 байт. Создание: `mimas-panel init-keys -out <новый файл>`.
+Ротации и переход существующей установки описаны в
+[инструкции ключей](../docs/runbooks/encryption-keys.md); проверки —
+[KEYS-REPORT.md](KEYS-REPORT.md). Миграции применяются отдельно от запуска.
+
 Шаги 1–4 плана [a1-first-slice.md](../docs/plan/a1-first-slice.md): настройки,
 проверка PostgreSQL 18, схема и миграции, HTTP-сервер с `/healthz` и `/readyz`,
 вход администратора, сессии и API-токены (ADR-0017), права от внешней

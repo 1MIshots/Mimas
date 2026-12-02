@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"regexp"
@@ -38,6 +39,8 @@ var (
 	ErrInvalidRequest     = errors.New("invalid request")
 	ErrNotFound           = errors.New("not found")
 	ErrBusy               = errors.New("too many concurrent password checks")
+	// ErrCSRF: a cookie session's request without its own CSRF token (ADR-0023).
+	ErrCSRF = errors.New("the request failed the CSRF check")
 )
 
 // LockedError is returned while logins for a username are locked.
@@ -87,6 +90,7 @@ func DefaultPolicy() Policy {
 // Principal is an authenticated caller.
 type Principal struct {
 	Kind         Kind // KindSession or KindAPI
+	Role         Role // the account's role for a session (ADR-0023); empty for an API token
 	AdminID      string
 	Username     string
 	CredentialID string // session or API token id
@@ -109,11 +113,22 @@ type Admin struct {
 	Username string
 }
 
-// Session is a newly issued administrator session.
+// Session is a newly issued administrator session. A cookie session also
+// carries its CSRF token: a separate random value, never derived from Token.
 type Session struct {
 	Token     string
+	CSRF      string
+	Role      Role
 	ExpiresAt time.Time
 }
+
+// Transport is how a session travels; a session is accepted only that way.
+type Transport string
+
+const (
+	TransportBearer Transport = "bearer"
+	TransportCookie Transport = "cookie"
+)
 
 // APITokenRequest describes a token to issue. A token with a rights scope
 // must name the integration whose rights it reads or writes (ADR-0018).
@@ -294,8 +309,8 @@ func (s *Service) CompleteSetup(ctx context.Context, setupToken, username, passw
 		if err != nil {
 			return err
 		}
-		if err := tx.QueryRow(ctx, `INSERT INTO mimas.admins (username, password_hash) VALUES ($1, $2) RETURNING id`,
-			username, hash).Scan(&admin.ID); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO mimas.admins (username, password_hash, role) VALUES ($1, $2, $3) RETURNING id`,
+			username, hash, RoleAdministrator).Scan(&admin.ID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO mimas.panel_setup (admin_id, setup_token_id) VALUES ($1, $2)`, admin.ID, tokenID); err != nil {
@@ -474,8 +489,18 @@ func (s *Service) countAttempt(ctx context.Context, keys []panelcrypto.ThrottleK
 	return nil
 }
 
-// Login checks the password and issues a session.
+// Login checks the password and issues a session for the Authorization
+// header (scripts, ADR-0023 V14).
 func (s *Service) Login(ctx context.Context, username, password string) (Session, error) {
+	return s.login(ctx, username, password, TransportBearer)
+}
+
+// LoginWeb issues a session for the browser cookie, with its CSRF token.
+func (s *Service) LoginWeb(ctx context.Context, username, password string) (Session, error) {
+	return s.login(ctx, username, password, TransportCookie)
+}
+
+func (s *Service) login(ctx context.Context, username, password string, transport Transport) (Session, error) {
 	if !usernamePattern.MatchString(username) {
 		return Session{}, ErrInvalidCredentials
 	}
@@ -490,7 +515,10 @@ func (s *Service) Login(ctx context.Context, username, password string) (Session
 		return Session{}, err
 	}
 	var adminID, stored string
-	err := s.pool.QueryRow(ctx, `SELECT id, password_hash FROM mimas.admins WHERE username = $1`, username).Scan(&adminID, &stored)
+	var role Role
+	var disabled bool
+	err := s.pool.QueryRow(ctx, `SELECT id, password_hash, role, disabled_at IS NOT NULL FROM mimas.admins WHERE username = $1`,
+		username).Scan(&adminID, &stored, &role, &disabled)
 	known := err == nil
 	if errors.Is(err, pgx.ErrNoRows) {
 		stored = s.dummy
@@ -502,7 +530,8 @@ func (s *Service) Login(ctx context.Context, username, password string) (Session
 	}
 	ok, verr := s.verify(stored, password)
 	s.release()
-	if !known || verr != nil || !ok {
+	// A disabled account is refused like a wrong password, after the same work.
+	if !known || verr != nil || !ok || disabled {
 		s.loginFailed(ctx, username, "invalid_credentials", known)
 		return Session{}, ErrInvalidCredentials
 	}
@@ -510,7 +539,14 @@ func (s *Service) Login(ctx context.Context, username, password string) (Session
 	if err != nil {
 		return Session{}, err
 	}
-	session := Session{Token: token}
+	session := Session{Token: token, Role: role}
+	var csrfHash []byte
+	if transport == TransportCookie {
+		if session.CSRF, err = newToken(KindCSRF); err != nil {
+			return Session{}, err
+		}
+		csrfHash = digest(session.CSRF)
+	}
 	// The attempt is counted once, above. Finishing is repeated alone when
 	// a rotation makes the key snapshot old (review of #41): the session is
 	// created only together with clearing the counters of the versions that
@@ -533,13 +569,13 @@ func (s *Service) Login(ctx context.Context, username, password string) (Session
 				}
 			}
 			var sessionID string
-			if err := tx.QueryRow(ctx, `INSERT INTO mimas.admin_sessions (admin_id, token_hash, expires_at)
-				VALUES ($1, $2, now() + $3::interval) RETURNING id, expires_at`, adminID, digest(token), interval(s.policy.SessionTTL)).
-				Scan(&sessionID, &session.ExpiresAt); err != nil {
+			if err := tx.QueryRow(ctx, `INSERT INTO mimas.admin_sessions (admin_id, token_hash, expires_at, transport, csrf_hash)
+				VALUES ($1, $2, now() + $3::interval, $4, $5) RETURNING id, expires_at`, adminID, digest(token), interval(s.policy.SessionTTL),
+				transport, csrfHash).Scan(&sessionID, &session.ExpiresAt); err != nil {
 				return err
 			}
 			return audit.Record(ctx, tx, audit.Event{Action: "session.create", TargetKind: "session", TargetID: sessionID,
-				Actor: &audit.Actor{Kind: audit.ActorAdmin, ID: username}})
+				Details: map[string]any{"transport": string(transport)}, Actor: &audit.Actor{Kind: audit.ActorAdmin, ID: username}})
 		})
 		if try < 3 && staleKeys(err) {
 			continue
@@ -616,8 +652,10 @@ func (s *Service) FlushUnknownFailures(ctx context.Context, grace time.Duration)
 	}
 }
 
-// Authenticate resolves a bearer token. Missing, malformed, unknown,
-// expired, idle and revoked credentials all give ErrUnauthenticated.
+// Authenticate resolves a token from the Authorization header. Missing,
+// malformed, unknown, expired, idle and revoked credentials, sessions issued
+// for the cookie and sessions of disabled accounts all give
+// ErrUnauthenticated.
 func (s *Service) Authenticate(ctx context.Context, token string) (Principal, error) {
 	kind, ok := kindOf(token)
 	if !ok {
@@ -630,9 +668,9 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Principal, er
 		p.Kind = KindSession
 		err = s.pool.QueryRow(ctx, `UPDATE mimas.admin_sessions AS s SET last_seen_at = now()
 			FROM mimas.admins AS a
-			WHERE s.token_hash = $1 AND a.id = s.admin_id
+			WHERE s.token_hash = $1 AND a.id = s.admin_id AND s.transport = 'bearer' AND a.disabled_at IS NULL
 				AND s.revoked_at IS NULL AND s.expires_at > now() AND s.last_seen_at > now() - $2::interval
-			RETURNING s.id, a.id, a.username`, digest(token), interval(s.policy.SessionIdle)).Scan(&p.CredentialID, &p.AdminID, &p.Username)
+			RETURNING s.id, a.id, a.username, a.role`, digest(token), interval(s.policy.SessionIdle)).Scan(&p.CredentialID, &p.AdminID, &p.Username, &p.Role)
 	case KindAPI:
 		p.Kind = KindAPI
 		err = s.pool.QueryRow(ctx, `UPDATE mimas.api_tokens AS t SET last_used_at = now()
@@ -648,6 +686,38 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Principal, er
 		return Principal{}, ErrUnauthenticated
 	}
 	if err != nil {
+		return Principal{}, err
+	}
+	return p, nil
+}
+
+// AuthenticateCookie resolves a session token from the browser cookie. With
+// checkCSRF (every changing request) the session's own CSRF token must come
+// too; it is compared by digest in constant time. Only a session issued for
+// the cookie is accepted here.
+func (s *Service) AuthenticateCookie(ctx context.Context, token, csrf string, checkCSRF bool) (Principal, error) {
+	if kind, ok := kindOf(token); !ok || kind != KindSession {
+		return Principal{}, ErrUnauthenticated
+	}
+	p := Principal{Kind: KindSession}
+	var stored []byte
+	err := s.pool.QueryRow(ctx, `SELECT s.id, a.id, a.username, a.role, s.csrf_hash
+		FROM mimas.admin_sessions AS s JOIN mimas.admins AS a ON a.id = s.admin_id
+		WHERE s.token_hash = $1 AND s.transport = 'cookie' AND a.disabled_at IS NULL
+			AND s.revoked_at IS NULL AND s.expires_at > now() AND s.last_seen_at > now() - $2::interval`,
+		digest(token), interval(s.policy.SessionIdle)).Scan(&p.CredentialID, &p.AdminID, &p.Username, &p.Role, &stored)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Principal{}, ErrUnauthenticated
+	}
+	if err != nil {
+		return Principal{}, err
+	}
+	if checkCSRF {
+		if kind, ok := csrfKind(csrf); !ok || kind != KindCSRF || subtle.ConstantTimeCompare(digest(csrf), stored) != 1 {
+			return Principal{}, ErrCSRF
+		}
+	}
+	if _, err := s.pool.Exec(ctx, `UPDATE mimas.admin_sessions SET last_seen_at = now() WHERE id = $1`, p.CredentialID); err != nil {
 		return Principal{}, err
 	}
 	return p, nil

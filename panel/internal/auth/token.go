@@ -14,6 +14,9 @@ const (
 	KindSetup   Kind = "mimas_setup_"
 	KindSession Kind = "mimas_ses_"
 	KindAPI     Kind = "mimas_api_"
+	// KindCSRF is the CSRF token of a cookie session (ADR-0023): its own
+	// random value, never a credential (kindOf does not accept it).
+	KindCSRF    Kind = "mimas_csrf_"
 	randomBytes      = 32 // 256 bits: no pepper is needed for the digest (ADR-0003)
 )
 
@@ -39,6 +42,18 @@ func kindOf(token string) (Kind, bool) {
 		}
 	}
 	return "", false
+}
+
+// csrfKind validates the exact shape of a CSRF token.
+func csrfKind(token string) (Kind, bool) {
+	body, found := strings.CutPrefix(token, string(KindCSRF))
+	if !found || len(body) != encodedLength {
+		return "", false
+	}
+	if raw, err := base64.RawURLEncoding.Strict().DecodeString(body); err != nil || len(raw) != randomBytes {
+		return "", false
+	}
+	return KindCSRF, true
 }
 
 // digest is what the database stores and indexes; the token itself is never stored.

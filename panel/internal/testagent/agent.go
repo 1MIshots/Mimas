@@ -60,6 +60,9 @@ type Agent struct {
 	// failLeasePart: the part of the next lease renewal that fails (a test switch).
 	failLeasePart int
 
+	// Commands run at most once (ADR-0021 У3).
+	commands commandJournal
+
 	// Control epoch and leases (step 8).
 	epoch  int64
 	leases map[string]lease
@@ -389,11 +392,13 @@ func (a *Agent) Stream(ctx context.Context, interval time.Duration) (string, err
 	scanner.Buffer(make([]byte, 0, 1<<16), 1<<16)
 	for scanner.Scan() {
 		var m struct {
-			Type      string `json:"type"`
-			Reason    string `json:"reason"`
-			CommandID string `json:"command_id"`
-			Seq       int64  `json:"seq"`
-			Epoch     int64  `json:"control_epoch"`
+			Type      string    `json:"type"`
+			Reason    string    `json:"reason"`
+			CommandID string    `json:"command_id"`
+			Seq       int64     `json:"seq"`
+			Epoch     int64     `json:"control_epoch"`
+			Deadline  time.Time `json:"deadline"`
+			Status    string    `json:"status"`
 		}
 		if err := json.Unmarshal(scanner.Bytes(), &m); err != nil {
 			return "", err
@@ -406,11 +411,16 @@ func (a *Agent) Stream(ctx context.Context, interval time.Duration) (string, err
 				return "", err
 			}
 		case "command":
-			// A command at another control epoch is not applied (ADR-0014).
-			if a.checkEpoch(m.Epoch) != nil {
+			// Run at most once: epoch, high-water mark and deadline (ADR-0021 У3).
+			state, _, err := a.ApplyCommand(CommandMsg{ID: m.CommandID, Seq: m.Seq, Epoch: m.Epoch, Deadline: m.Deadline})
+			if err != nil {
 				continue
 			}
-			send(map[string]any{"type": "ack", "command_id": m.CommandID, "seq": m.Seq, "state": "applied"})
+			send(map[string]any{"type": "ack", "command_id": m.CommandID, "seq": m.Seq, "state": state})
+		case "ack_result":
+			if m.Status == "recorded" {
+				a.ConfirmCommand(m.CommandID)
+			}
 		}
 	}
 	if ctx.Err() != nil {

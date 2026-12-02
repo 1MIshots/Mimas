@@ -28,6 +28,7 @@ PAGE = "panel/internal/page"
 AUDIT = "panel/internal/audit"
 CRYPTO = "panel/internal/crypto"
 MIGRATION16 = "../../migrations/00016_encryption_keys.sql"
+MIGRATION18 = "../../migrations/00018_protect_key_registry.sql"
 MIGRATION11 = "../../migrations/00011_audit.sql"  # relative to a package under panel/internal
 MIGRATION4 = "../../migrations/00004_nodes.sql"  # relative to a package under panel/internal
 MIGRATION3 = "../../migrations/00003_entitlement_api.sql"  # relative to a package under panel/internal
@@ -985,6 +986,29 @@ CASES = [
     ('A2 keys: wrapped key binds version', CRYPTO, 'keyring.go', 'return fields("mimas-keywrap-v1", id, purpose, strconv.FormatInt(version, 10))', 'return fields("mimas-keywrap-v1", id, purpose, strconv.FormatInt(0, 10))', 'TestWrappedKeysBindIdentityPurposeAndVersion'),
     ('A2 keys: KEK is always redacted', CRYPTO, 'envelope.go', 'func (Key) Format(s fmt.State, _ rune) { _, _ = io.WriteString(s, "[redacted]") }', 'func (key Key) Format(s fmt.State, _ rune) { _, _ = fmt.Fprintf(s, "%x",key.value[:]) }', 'TestKeyFileIsExclusivePrivateAndNeverPrinted'),
     ('A2 keys: no plaintext SQL attempt before ciphertext', CRYPTO, 'records.go', 'tag, err := tx.Exec(ctx, `UPDATE `+pgx.Identifier{"mimas", col.table}.Sanitize()+` SET `+pgx.Identifier{col.column}.Sanitize()+`=$1 WHERE `+pgx.Identifier{col.pk}.Sanitize()+`=$2`, value, where.RowID)', '_, _ = tx.Exec(ctx, "SAVEPOINT plaintext_attempt")\n\t\t\t_, _ = tx.Exec(ctx, `UPDATE `+pgx.Identifier{"mimas", col.table}.Sanitize()+` SET `+pgx.Identifier{col.column}.Sanitize()+`=$1 WHERE `+pgx.Identifier{col.pk}.Sanitize()+`=$2`, plain, where.RowID)\n\t\t\t_, _ = tx.Exec(ctx, "ROLLBACK TO SAVEPOINT plaintext_attempt")\n\t\t\ttag, err := tx.Exec(ctx, `UPDATE `+pgx.Identifier{"mimas", col.table}.Sanitize()+` SET `+pgx.Identifier{col.column}.Sanitize()+`=$1 WHERE `+pgx.Identifier{col.pk}.Sanitize()+`=$2`, value, where.RowID)', 'TestKeyringWritesCiphertextAndSurvivesBothRotations'),
+    # Review #39: grants and bootstrap must independently protect existing ciphertext.
+    ("A2 key review: application cannot delete keys", SCHEMA, MIGRATION18,
+     "REVOKE DELETE, TRUNCATE ON mimas.encryption_keys, mimas.keyring_control FROM mimas_app;",
+     "REVOKE TRUNCATE ON mimas.encryption_keys, mimas.keyring_control FROM mimas_app;",
+     "TestKeyRegistryRightsAreRepairedOnUpgrade"),
+    ("A2 key review: upgrade removes accidental TRUNCATE", SCHEMA, MIGRATION18,
+     "REVOKE DELETE, TRUNCATE ON mimas.encryption_keys, mimas.keyring_control FROM mimas_app;",
+     "REVOKE DELETE ON mimas.encryption_keys, mimas.keyring_control FROM mimas_app;",
+     "TestKeyRegistryRightsAreRepairedOnUpgrade"),
+    ("A2 key review: registry table protected", CRYPTO, MIGRATION18,
+     "REVOKE DELETE, TRUNCATE ON mimas.encryption_keys, mimas.keyring_control FROM mimas_app;",
+     "REVOKE DELETE, TRUNCATE ON mimas.keyring_control FROM mimas_app;",
+     "TestKeyRegistryCannotBeDeletedByTheApplication"),
+    ("A2 key review: control table protected", CRYPTO, MIGRATION18,
+     "REVOKE DELETE, TRUNCATE ON mimas.encryption_keys, mimas.keyring_control FROM mimas_app;",
+     "REVOKE DELETE, TRUNCATE ON mimas.encryption_keys FROM mimas_app;",
+     "TestKeyRegistryCannotBeDeletedByTheApplication"),
+    ("A2 key review: missing keys do not replace ciphertext keys", CRYPTO, "keyring.go",
+     '\t\t\tif present {\n\t\t\t\treturn fmt.Errorf("%w: keyring metadata is missing',
+     '\t\t\tif present && false {\n\t\t\t\treturn fmt.Errorf("%w: keyring metadata is missing',
+     "TestMissingKeyRegistryRefusesExistingCiphertext"),
+    ("A2 key review: startup refuses accidental key deletion grants", SCHEMA, "roles.go",
+     "\tif keyDelete {", "\tif keyDelete && false {", "TestServeRefusesAccidentalDeleteGrantOnKeyTables"),
 ]
 
 

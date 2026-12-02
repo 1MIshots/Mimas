@@ -1,5 +1,7 @@
 // Package crypto implements ADR-0003/0027: envelope encryption in the
 // application. Keys and plaintext never become SQL parameters or log fields.
+// All Ring methods use their own connection/transaction: call them before
+// opening a service transaction, never while holding its locks.
 package crypto
 
 import (
@@ -19,6 +21,7 @@ import (
 )
 
 var ErrKey = errors.New("encryption key is unavailable or invalid")
+var errKeyFile = fmt.Errorf("%w: check kek_file (private 32-byte file or protected systemd credential)", ErrKey)
 var ErrCiphertext = errors.New("encrypted value or its context is invalid")
 
 type Key struct{ value [32]byte }
@@ -80,17 +83,17 @@ func InitKeyFile(path string) error {
 func LoadKeyFile(path string) (Key, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return Key{}, ErrKey
+		return Key{}, errKeyFile
 	}
 	defer f.Close()
 	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || (runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0) {
-		return Key{}, ErrKey
+	if err != nil || !info.Mode().IsRegular() || (runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0 && !systemdCredentialFile(path, info)) {
+		return Key{}, errKeyFile
 	}
 	data, err := io.ReadAll(io.LimitReader(f, 33))
 	defer clear(data)
 	if err != nil || len(data) != 32 {
-		return Key{}, ErrKey
+		return Key{}, errKeyFile
 	}
 	var key Key
 	copy(key.value[:], data)

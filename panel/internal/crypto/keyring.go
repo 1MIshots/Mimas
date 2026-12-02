@@ -14,6 +14,10 @@ import (
 // Ring deliberately does not cache DEKs: another panel process may rotate
 // them. Every operation shares the transaction lock with rotations. An old
 // process with an old KEK fails closed after rewrapping.
+// Every method opens its OWN transaction. Never call any Ring method while
+// holding a service transaction/row lock: the second connection may wait on
+// a key lock whose holder is waiting on the service's row. PostgreSQL cannot
+// detect that Go-side wait cycle. Encrypt before starting the service tx.
 type Ring struct {
 	pool *pgxpool.Pool
 	kek  Key
@@ -79,6 +83,13 @@ func Open(ctx context.Context, pool *pgxpool.Pool, kek Key) (*Ring, error) {
 			if count != 0 {
 				return ErrKey
 			}
+			present, err := hasEncryptedValues(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if present {
+				return fmt.Errorf("%w: keyring metadata is missing while encrypted values exist; restore the key registry", ErrKey)
+			}
 			control, err = encrypt(kek, []byte("mimas-kek-check-v1"), []byte(controlValue))
 			if err != nil {
 				return err
@@ -104,6 +115,24 @@ func Open(ctx context.Context, pool *pgxpool.Pool, kek Key) (*Ring, error) {
 		return nil, err
 	}
 	return ring, nil
+}
+
+func hasEncryptedValues(ctx context.Context, tx pgx.Tx) (bool, error) {
+	cols, err := encryptedColumns(ctx, tx)
+	if err != nil {
+		return false, err
+	}
+	for _, col := range cols {
+		var present bool
+		query := `SELECT EXISTS (SELECT 1 FROM ` + pgx.Identifier{"mimas", col.table}.Sanitize() + ` WHERE ` + pgx.Identifier{col.column}.Sanitize() + ` IS NOT NULL)`
+		if err := tx.QueryRow(ctx, query).Scan(&present); err != nil {
+			return false, errors.New("cannot check existing encrypted values")
+		}
+		if present {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (r *Ring) readKeys(ctx context.Context, tx pgx.Tx) ([]dataKey, error) {

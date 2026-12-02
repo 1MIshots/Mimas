@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/1mishots/mimas/panel/internal/audit"
+	panelcrypto "github.com/1mishots/mimas/panel/internal/crypto"
 )
 
 // Scopes of API tokens (ADR-0017). An administrator session holds all of them.
@@ -150,6 +151,7 @@ type Service struct {
 	pool   *pgxpool.Pool
 	hasher Hasher
 	policy Policy
+	keys   ThrottleKeys
 	hashes chan struct{}
 	dummy  string
 	// Seams for tests that count PBKDF2 computations.
@@ -166,17 +168,34 @@ var (
 	uuidPattern     = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 )
 
+// ThrottleKeys gives the counter keys of a name under every key version
+// that acts, the current one first (ADR-0028); *crypto.Ring is one. It is
+// called before a login transaction opens, never inside one.
+type ThrottleKeys interface {
+	LoginThrottleKeys(ctx context.Context, username string) ([]panelcrypto.ThrottleKey, error)
+}
+
+var errNoThrottleKeys = errors.New("login counters have no key: this service cannot log in")
+
 // NewService prepares the service; it computes one dummy hash so that a
-// login for an unknown username costs the same as for a real one.
-func NewService(pool *pgxpool.Pool, hasher Hasher, policy Policy) (*Service, error) {
+// login for an unknown username costs the same as for a real one. Without
+// keys (nil) the service works but refuses every login.
+func NewService(pool *pgxpool.Pool, hasher Hasher, policy Policy, keys ThrottleKeys) (*Service, error) {
 	if policy.MaxConcurrentHashes < 1 || policy.MaxFailures < 1 || policy.UnknownFailureWindow < time.Minute {
 		return nil, errors.New("auth policy: limits must be positive")
+	}
+	// An old key version is retired a fixed window after the switch; any
+	// counter that can still matter must be younger than that (ADR-0028).
+	if policy.FailureWindow <= 0 || policy.Lockout <= 0 || policy.ThrottleRetention <= 0 ||
+		policy.FailureWindow >= panelcrypto.ThrottleTransition || policy.Lockout >= panelcrypto.ThrottleTransition ||
+		policy.ThrottleRetention+time.Hour > panelcrypto.ThrottleTransition {
+		return nil, errors.New("auth policy: the throttle windows must fit the login-throttle key transition window")
 	}
 	dummy, err := hasher.Hash(dummyPassword)
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{pool: pool, hasher: hasher, policy: policy, hashes: make(chan struct{}, policy.MaxConcurrentHashes), dummy: dummy}
+	s := &Service{pool: pool, hasher: hasher, policy: policy, keys: keys, hashes: make(chan struct{}, policy.MaxConcurrentHashes), dummy: dummy}
 	s.verify, s.newHash = hasher.Verify, hasher.Hash
 	return s, nil
 }
@@ -317,48 +336,140 @@ func (s *Service) hash(ctx context.Context, password string) (string, error) {
 	return s.newHash(password)
 }
 
-// throttleKey is the key of a name's failure counter (Codex review of #38):
-// the throttle counts every attempt, unknown names included, and people type
-// passwords into the name field, so the typed string is not stored. The
-// key is unkeyed: with the database, a short or common string can be found
-// again by trying candidates (migration 00015 says so too).
-func throttleKey(username string) []byte {
-	return digest("mimas-login-throttle-v1\n" + username)
+// throttleKeys gives the counter keys of username (ADR-0028): HMAC-SHA-256
+// under the current login-throttle key first, then the version being
+// retired, if any (the unkeyed SHA-256 version 0 during the switch). The
+// typed name is never stored: people type passwords into the name field.
+// Keys come from the key ring before any transaction of the service opens.
+func (s *Service) throttleKeys(ctx context.Context, username string) ([]panelcrypto.ThrottleKey, error) {
+	if s.keys == nil {
+		return nil, errNoThrottleKeys
+	}
+	keys, err := s.keys.LoginThrottleKeys(ctx, username)
+	if err != nil {
+		return nil, err
+	}
+	if len(keys) < 1 || len(keys) > 2 {
+		return nil, errors.New("login counters: unexpected number of key versions")
+	}
+	return keys, nil
+}
+
+// errStaleThrottleKeys: the key snapshot of a login is older than the
+// login-throttle version the database writes now (a rotation came between).
+var errStaleThrottleKeys = errors.New("login counter keys changed; read them again")
+
+func staleKeys(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.Is(err, errStaleThrottleKeys) || errors.As(err, &pgErr) && pgErr.Code == "40001"
+}
+
+// holdCurrentVersion share-locks the login-throttle key row of version until
+// the transaction ends, if it is still the writing one; a rotation waits for
+// the lock. A login transaction takes it before any counter row, so all of
+// them lock in one order (key row, then counters) and a rotation queued on
+// the key row cannot close a wait cycle with them.
+func holdCurrentVersion(ctx context.Context, tx pgx.Tx, version int64) error {
+	var current bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM mimas.encryption_keys
+		WHERE purpose = 'login-throttle' AND version = $1 AND write_active FOR SHARE)`, version).Scan(&current); err != nil {
+		return err
+	}
+	if !current {
+		return errStaleThrottleKeys
+	}
+	return nil
 }
 
 // reserveAttempt counts this attempt before any password is checked, so
 // parallel guesses cannot pass the limit. It returns a LockedError when the
-// username is locked or this attempt exceeds the limit. The counter is kept
-// per name, under throttleKey of it.
+// username is locked or this attempt exceeds the limit. Keys obtained just
+// before a rotation are refused by the database (only the current version
+// is written); the attempt is then counted again with the new keys.
 func (s *Service) reserveAttempt(ctx context.Context, username string) error {
-	key := throttleKey(username)
-	if _, err := s.pool.Exec(ctx, `DELETE FROM mimas.login_throttle WHERE last_failure_at < now() - $1::interval
-		AND (locked_until IS NULL OR locked_until < now())`, interval(s.policy.ThrottleRetention)); err != nil {
+	for try := 1; ; try++ {
+		keys, err := s.throttleKeys(ctx, username)
+		if err != nil {
+			return err
+		}
+		err = s.countAttempt(ctx, keys)
+		if try < 3 && staleKeys(err) {
+			continue
+		}
 		return err
 	}
-	var attempts int
-	err := s.pool.QueryRow(ctx, `INSERT INTO mimas.login_throttle AS t (name_key, failures, window_started_at, last_failure_at)
-		VALUES ($1, 1, now(), now())
-		ON CONFLICT (name_key) DO UPDATE SET
-			failures = CASE WHEN t.locked_until <= now() OR (t.locked_until IS NULL AND t.window_started_at <= now() - $2::interval) THEN 1 ELSE t.failures + 1 END,
-			window_started_at = CASE WHEN t.locked_until <= now() OR (t.locked_until IS NULL AND t.window_started_at <= now() - $2::interval) THEN now() ELSE t.window_started_at END,
-			locked_until = CASE WHEN t.locked_until <= now() THEN NULL ELSE t.locked_until END,
-			last_failure_at = now()
-		RETURNING failures`, key, interval(s.policy.FailureWindow)).Scan(&attempts)
+}
+
+// countAttempt merges the counter of the version being retired into the
+// current one, then counts the attempt (ADR-0028 clarification 1): every
+// attempt looks at both versions, even when the current counter exists,
+// so a lock or failures kept under the old key are never skipped. While a
+// counter acts (its window or its lock lasts) the failures add up, the
+// earlier window start and the later lock win; an expired one is dropped,
+// as ADR-0017 drops it anyway. One transaction does all of it.
+func (s *Service) countAttempt(ctx context.Context, keys []panelcrypto.ThrottleKey) error {
+	current := keys[0]
+	// Stale counters go away without waiting for rows a login holds.
+	if _, err := s.pool.Exec(ctx, `DELETE FROM mimas.login_throttle WHERE (key_version, name_key) IN (
+			SELECT key_version, name_key FROM mimas.login_throttle
+			WHERE last_failure_at < now() - $1::interval AND (locked_until IS NULL OR locked_until < now())
+			FOR UPDATE SKIP LOCKED)`, interval(s.policy.ThrottleRetention)); err != nil {
+		return err
+	}
+	var locked *LockedError
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := holdCurrentVersion(ctx, tx, current.Version); err != nil {
+			return err
+		}
+		for _, old := range keys[1:] {
+			if _, err := tx.Exec(ctx, `WITH old AS (
+					DELETE FROM mimas.login_throttle WHERE key_version = $3 AND name_key = $4
+					RETURNING failures, window_started_at, locked_until, last_failure_at)
+				INSERT INTO mimas.login_throttle AS t (key_version, name_key, failures, window_started_at, locked_until, last_failure_at)
+				SELECT $1, $2, failures, window_started_at, locked_until, last_failure_at FROM old
+				WHERE locked_until > now() OR (locked_until IS NULL AND window_started_at > now() - $5::interval)
+				ON CONFLICT (key_version, name_key) DO UPDATE SET
+					failures = CASE WHEN t.locked_until > now() OR (t.locked_until IS NULL AND t.window_started_at > now() - $5::interval)
+						THEN t.failures + EXCLUDED.failures ELSE EXCLUDED.failures END,
+					window_started_at = CASE WHEN t.locked_until > now() OR (t.locked_until IS NULL AND t.window_started_at > now() - $5::interval)
+						THEN least(t.window_started_at, EXCLUDED.window_started_at) ELSE EXCLUDED.window_started_at END,
+					locked_until = CASE WHEN t.locked_until > now() OR (t.locked_until IS NULL AND t.window_started_at > now() - $5::interval)
+						THEN greatest(t.locked_until, EXCLUDED.locked_until) ELSE EXCLUDED.locked_until END,
+					last_failure_at = greatest(t.last_failure_at, EXCLUDED.last_failure_at)`,
+				current.Version, current.Key, old.Version, old.Key, interval(s.policy.FailureWindow)); err != nil {
+				return err
+			}
+		}
+		var attempts int
+		if err := tx.QueryRow(ctx, `INSERT INTO mimas.login_throttle AS t (key_version, name_key, failures, window_started_at, last_failure_at)
+			VALUES ($1, $2, 1, now(), now())
+			ON CONFLICT (key_version, name_key) DO UPDATE SET
+				failures = CASE WHEN t.locked_until <= now() OR (t.locked_until IS NULL AND t.window_started_at <= now() - $3::interval) THEN 1 ELSE t.failures + 1 END,
+				window_started_at = CASE WHEN t.locked_until <= now() OR (t.locked_until IS NULL AND t.window_started_at <= now() - $3::interval) THEN now() ELSE t.window_started_at END,
+				locked_until = CASE WHEN t.locked_until <= now() THEN NULL ELSE t.locked_until END,
+				last_failure_at = now()
+			RETURNING failures`, current.Version, current.Key, interval(s.policy.FailureWindow)).Scan(&attempts); err != nil {
+			return err
+		}
+		// Failures are not reset while a lock lasts, so a locked username
+		// always lands here; the lock time is set once and never extended.
+		if attempts > s.policy.MaxFailures {
+			var seconds float64
+			if err := tx.QueryRow(ctx, `UPDATE mimas.login_throttle
+				SET locked_until = CASE WHEN locked_until > now() THEN locked_until ELSE now() + $3::interval END
+				WHERE key_version = $1 AND name_key = $2 RETURNING extract(epoch FROM locked_until - now())::float8`,
+				current.Version, current.Key, interval(s.policy.Lockout)).Scan(&seconds); err != nil {
+				return err
+			}
+			locked = &LockedError{RetryAfter: time.Duration(seconds * float64(time.Second))}
+		}
+		return nil // the count is committed even when the attempt is refused
+	})
 	if err != nil {
 		return err
 	}
-	// Failures are not reset while a lock lasts, so a locked username always
-	// lands here; the lock time is set once and never extended.
-	if attempts > s.policy.MaxFailures {
-		var seconds float64
-		if err := s.pool.QueryRow(ctx, `UPDATE mimas.login_throttle
-			SET locked_until = CASE WHEN locked_until > now() THEN locked_until ELSE now() + $2::interval END
-			WHERE name_key = $1 RETURNING extract(epoch FROM locked_until - now())::float8`,
-			key, interval(s.policy.Lockout)).Scan(&seconds); err != nil {
-			return err
-		}
-		return &LockedError{RetryAfter: time.Duration(seconds * float64(time.Second))}
+	if locked != nil {
+		return locked
 	}
 	return nil
 }
@@ -400,21 +511,43 @@ func (s *Service) Login(ctx context.Context, username, password string) (Session
 		return Session{}, err
 	}
 	session := Session{Token: token}
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `DELETE FROM mimas.login_throttle WHERE name_key = $1`, throttleKey(username)); err != nil {
-			return err
+	// The attempt is counted once, above. Finishing is repeated alone when
+	// a rotation makes the key snapshot old (review of #41): the session is
+	// created only together with clearing the counters of the versions that
+	// act at commit. Keys are read outside the transaction (never Ring
+	// inside one); the transaction holds the current key row, so no
+	// rotation can commit before it.
+	for try := 1; ; try++ {
+		keys, err := s.throttleKeys(ctx, username)
+		if err != nil {
+			return Session{}, err
 		}
-		var sessionID string
-		if err := tx.QueryRow(ctx, `INSERT INTO mimas.admin_sessions (admin_id, token_hash, expires_at)
-			VALUES ($1, $2, now() + $3::interval) RETURNING id, expires_at`, adminID, digest(token), interval(s.policy.SessionTTL)).
-			Scan(&sessionID, &session.ExpiresAt); err != nil {
-			return err
+		err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+			if err := holdCurrentVersion(ctx, tx, keys[0].Version); err != nil {
+				return err
+			}
+			// The old version first: the same row order as countAttempt.
+			for i := len(keys) - 1; i >= 0; i-- {
+				if _, err := tx.Exec(ctx, `DELETE FROM mimas.login_throttle WHERE key_version = $1 AND name_key = $2`, keys[i].Version, keys[i].Key); err != nil {
+					return err
+				}
+			}
+			var sessionID string
+			if err := tx.QueryRow(ctx, `INSERT INTO mimas.admin_sessions (admin_id, token_hash, expires_at)
+				VALUES ($1, $2, now() + $3::interval) RETURNING id, expires_at`, adminID, digest(token), interval(s.policy.SessionTTL)).
+				Scan(&sessionID, &session.ExpiresAt); err != nil {
+				return err
+			}
+			return audit.Record(ctx, tx, audit.Event{Action: "session.create", TargetKind: "session", TargetID: sessionID,
+				Actor: &audit.Actor{Kind: audit.ActorAdmin, ID: username}})
+		})
+		if try < 3 && staleKeys(err) {
+			continue
 		}
-		return audit.Record(ctx, tx, audit.Event{Action: "session.create", TargetKind: "session", TargetID: sessionID,
-			Actor: &audit.Actor{Kind: audit.ActorAdmin, ID: username}})
-	})
-	if err != nil {
-		return Session{}, err
+		if err != nil {
+			return Session{}, err
+		}
+		break
 	}
 	return session, nil
 }
@@ -423,7 +556,7 @@ func (s *Service) Login(ctx context.Context, username, password string) (Session
 // is a record of its own; under an unknown name only a counter of the
 // current window grows, apart from the log, and the name is written neither
 // there nor in the log (ADR-0025): a stream of guessed names cannot grow the
-// log. The throttle keeps only throttleKey of the name. Both are
+// log. The throttle keeps only keys of the name (throttleKeys). Both are
 // best effort: a failure to write does not turn the refusal into an internal
 // error, so it cannot help an attacker either.
 func (s *Service) loginFailed(ctx context.Context, username, reason string, known bool) {

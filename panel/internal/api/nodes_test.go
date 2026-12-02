@@ -53,7 +53,7 @@ func TestNodeRoutesAnswer503WithoutAControlEndpoint(t *testing.T) {
 	e.setUp()
 	session := e.login()
 	logger := slog.New(slog.NewTextHandler(e.logs, nil))
-	svc, err := auth.NewService(e.pool, auth.Hasher{Iterations: 1000}, auth.DefaultPolicy())
+	svc, err := auth.NewService(e.pool, auth.Hasher{Iterations: 1000}, auth.DefaultPolicy(), testKeys(t, e.pool))
 	if err != nil {
 		t.Fatal(err)
 	}

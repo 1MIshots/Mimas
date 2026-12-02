@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	panelcrypto "github.com/1mishots/mimas/panel/internal/crypto"
 	"github.com/1mishots/mimas/panel/internal/db"
 	"github.com/1mishots/mimas/panel/internal/dbtest"
 	"github.com/1mishots/mimas/panel/internal/schema"
@@ -30,21 +33,67 @@ func testCtx(t *testing.T) context.Context {
 
 func migratedPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
+	app, _ := migratedPools(t)
+	return app
+}
+
+// migratedPools gives the application's pool and the owner's (tests use
+// the owner to set up states the application may not create).
+func migratedPools(t *testing.T) (app, owner *pgxpool.Pool) {
+	t.Helper()
 	database := dbtest.Fresh(t)
 	if _, err := schema.Migrate(testCtx(t), database.OwnerURL); err != nil {
 		t.Fatal(err)
 	}
-	pool, err := db.Open(testCtx(t), database.AppURL)
+	app, err := db.Open(testCtx(t), database.AppURL)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(pool.Close)
-	return pool
+	t.Cleanup(app.Close)
+	owner, err = db.Open(testCtx(t), database.OwnerURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(owner.Close)
+	return app, owner
+}
+
+var (
+	kekOnce sync.Once
+	testKEK panelcrypto.Key
+	kekErr  error
+)
+
+// testRing opens the key ring of a test database; one KEK serves the whole
+// test binary, so a database is opened again with the same one.
+func testRing(t *testing.T, pool *pgxpool.Pool) *panelcrypto.Ring {
+	t.Helper()
+	kekOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "mimas-auth-kek-")
+		if err != nil {
+			kekErr = err
+			return
+		}
+		defer os.RemoveAll(dir)
+		file := filepath.Join(dir, "kek")
+		if kekErr = panelcrypto.InitKeyFile(file); kekErr != nil {
+			return
+		}
+		testKEK, kekErr = panelcrypto.LoadKeyFile(file)
+	})
+	if kekErr != nil {
+		t.Fatal(kekErr)
+	}
+	ring, err := panelcrypto.Open(testCtx(t), pool, testKEK)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ring
 }
 
 func newTestService(t *testing.T, pool *pgxpool.Pool, policy Policy) *Service {
 	t.Helper()
-	s, err := NewService(pool, fast, policy)
+	s, err := NewService(pool, fast, policy, testRing(t, pool))
 	if err != nil {
 		t.Fatal(err)
 	}

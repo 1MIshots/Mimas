@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/1mishots/mimas/panel/internal/audit"
+	"github.com/1mishots/mimas/panel/internal/keypurpose"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -41,6 +42,25 @@ const keyLock = "mimas.crypto_keys"
 func lockKeys(ctx context.Context, tx pgx.Tx) error {
 	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, keyLock)
 	return err
+}
+
+// lockKeysShared lets readers that change nothing run side by side; every
+// writer of the registry takes the exclusive lock above.
+func lockKeysShared(ctx context.Context, tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(hashtextextended($1,0))`, keyLock)
+	return err
+}
+
+// registryPurposes are all purposes of the registry: those that encrypt
+// and the HMAC key of the login counters (ADR-0028).
+func registryPurposes() []string { return keypurpose.Registry() }
+func registryPurpose(p string) bool {
+	for _, known := range registryPurposes() {
+		if p == known {
+			return true
+		}
+	}
+	return false
 }
 func wrapAAD(id, purpose string, version int64) []byte {
 	return fields("mimas-keywrap-v1", id, purpose, strconv.FormatInt(version, 10))
@@ -90,6 +110,9 @@ func Open(ctx context.Context, pool *pgxpool.Pool, kek Key) (*Ring, error) {
 			if present {
 				return fmt.Errorf("%w: keyring metadata is missing while encrypted values exist; restore the key registry", ErrKey)
 			}
+			if err := refuseOrphanCounters(ctx, tx); err != nil {
+				return err
+			}
 			control, err = encrypt(kek, []byte("mimas-kek-check-v1"), []byte(controlValue))
 			if err != nil {
 				return err
@@ -97,16 +120,18 @@ func Open(ctx context.Context, pool *pgxpool.Pool, kek Key) (*Ring, error) {
 			if _, err = tx.Exec(ctx, `INSERT INTO mimas.keyring_control(singleton,wrapped_check) VALUES(true,$1)`, control); err != nil {
 				return errors.New("cannot initialize keyring")
 			}
-			for _, purpose := range Purposes() {
+			for _, purpose := range registryPurposes() {
 				if _, err := insertKey(ctx, tx, kek, purpose, 1); err != nil {
 					return err
 				}
 			}
-			if err := audit.Record(ctx, tx, audit.Event{Action: "keyring.init", Details: map[string]any{"purposes": len(Purposes())}}); err != nil {
+			if err := audit.Record(ctx, tx, audit.Event{Action: "keyring.init", Details: map[string]any{"purposes": len(registryPurposes())}}); err != nil {
 				return err
 			}
 		} else if err != nil {
 			return errors.New("cannot read keyring control")
+		} else if err := ring.addMissingPurposes(ctx, tx); err != nil {
+			return err
 		}
 		_, err = ring.readKeys(ctx, tx)
 		return err
@@ -135,16 +160,79 @@ func hasEncryptedValues(ctx context.Context, tx pgx.Tx) (bool, error) {
 	return false, nil
 }
 
-func (r *Ring) readKeys(ctx context.Context, tx pgx.Tx) ([]dataKey, error) {
+// addMissingPurposes gives an existing registry, after its KEK is verified,
+// version 1 of the one purpose a later release added (ADR-0028:
+// login-throttle). Every other purpose existed since the registry was
+// created: if it has no key now, the registry was damaged or restored
+// incompletely, and a new key would silently orphan its ciphertext (review
+// of #41), so the start is refused instead. Even login-throttle is created
+// only while nothing shows that it existed before.
+func (r *Ring) addMissingPurposes(ctx context.Context, tx pgx.Tx) error {
+	if err := r.checkControl(ctx, tx); err != nil {
+		return err
+	}
+	for _, purpose := range registryPurposes() {
+		var versions int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM mimas.encryption_keys WHERE purpose = $1`, purpose).Scan(&versions); err != nil {
+			return ErrKey
+		}
+		if versions != 0 {
+			continue
+		}
+		if purpose != keypurpose.LoginThrottle {
+			return fmt.Errorf("%w: the key registry has no key for %s; restore the key registry from a protected copy", ErrKey, purpose)
+		}
+		if err := refuseOrphanCounters(ctx, tx); err != nil {
+			return err
+		}
+		retired, err := legacyRetired(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if retired { // version 0 was retired a window after version 1 existed
+			return fmt.Errorf("%w: the login-throttle key existed and is missing; restore the key registry", ErrKey)
+		}
+		if _, err := insertKey(ctx, tx, r.kek, purpose, 1); err != nil {
+			return err
+		}
+		if err := audit.Record(ctx, tx, audit.Event{Action: "keyring.purpose.add", Details: map[string]any{"purpose": purpose}}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// refuseOrphanCounters stops a new login-throttle key from silently
+// replacing one that existing counters were keyed with (their locks would
+// be lost): the registry must be restored instead.
+func refuseOrphanCounters(ctx context.Context, tx pgx.Tx) error {
+	var orphans bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM mimas.login_throttle WHERE key_version > 0)`).Scan(&orphans); err != nil {
+		return errors.New("cannot check existing login counters")
+	}
+	if orphans {
+		return fmt.Errorf("%w: login counters refer to a login-throttle key that is missing; restore the key registry", ErrKey)
+	}
+	return nil
+}
+
+func (r *Ring) checkControl(ctx context.Context, tx pgx.Tx) error {
 	var check []byte
 	if err := tx.QueryRow(ctx, `SELECT wrapped_check FROM mimas.keyring_control WHERE singleton`).Scan(&check); err != nil {
-		return nil, ErrKey
+		return ErrKey
 	}
 	plain, err := decrypt(r.kek, []byte("mimas-kek-check-v1"), check)
 	if err != nil || string(plain) != controlValue {
-		return nil, ErrKey
+		return ErrKey
 	}
 	clear(plain)
+	return nil
+}
+
+func (r *Ring) readKeys(ctx context.Context, tx pgx.Tx) ([]dataKey, error) {
+	if err := r.checkControl(ctx, tx); err != nil {
+		return nil, err
+	}
 	rows, err := tx.Query(ctx, `SELECT key_id::text,purpose,version,write_active,retired_at IS NOT NULL,wrapped FROM mimas.encryption_keys ORDER BY purpose,version`)
 	if err != nil {
 		return nil, ErrKey
@@ -158,7 +246,7 @@ func (r *Ring) readKeys(ctx context.Context, tx pgx.Tx) ([]dataKey, error) {
 		if err := rows.Scan(&k.id, &k.purpose, &k.version, &k.active, &k.retired, &wrapped); err != nil {
 			return nil, ErrKey
 		}
-		if !validPurpose(k.purpose) || (k.active && k.retired) {
+		if !registryPurpose(k.purpose) || (k.active && k.retired) {
 			return nil, ErrKey
 		}
 		raw, err := decrypt(r.kek, wrapAAD(k.id, k.purpose, k.version), wrapped)
@@ -175,7 +263,7 @@ func (r *Ring) readKeys(ctx context.Context, tx pgx.Tx) ([]dataKey, error) {
 	if rows.Err() != nil {
 		return nil, ErrKey
 	}
-	for _, purpose := range Purposes() {
+	for _, purpose := range registryPurposes() {
 		if active[purpose] != 1 {
 			return nil, ErrKey
 		}
@@ -184,8 +272,17 @@ func (r *Ring) readKeys(ctx context.Context, tx pgx.Tx) ([]dataKey, error) {
 }
 
 func (r *Ring) withKeys(ctx context.Context, fn func(pgx.Tx, []dataKey) error) error {
+	return r.withKeysLocked(ctx, lockKeys, fn)
+}
+
+// withKeysShared is for operations that change nothing in the registry.
+func (r *Ring) withKeysShared(ctx context.Context, fn func(pgx.Tx, []dataKey) error) error {
+	return r.withKeysLocked(ctx, lockKeysShared, fn)
+}
+
+func (r *Ring) withKeysLocked(ctx context.Context, lock func(context.Context, pgx.Tx) error, fn func(pgx.Tx, []dataKey) error) error {
 	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
-		if err := lockKeys(ctx, tx); err != nil {
+		if err := lock(ctx, tx); err != nil {
 			return err
 		}
 		keys, err := r.readKeys(ctx, tx)

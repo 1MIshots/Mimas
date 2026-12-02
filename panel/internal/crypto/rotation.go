@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/1mishots/mimas/panel/internal/audit"
+	"github.com/1mishots/mimas/panel/internal/keypurpose"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -37,14 +38,23 @@ func (r *Ring) RotateKEK(ctx context.Context, next Key) error {
 	})
 }
 
+// RotateDEK makes a new version of purpose the writing one. For the HMAC
+// key of the login counters (ADR-0028) at most two versions act at once:
+// the rotation waits until the previous version, the SHA-256 version 0
+// included, is retired by the counters' maintenance.
 func (r *Ring) RotateDEK(ctx context.Context, purpose string) error {
-	if !validPurpose(purpose) {
+	if !registryPurpose(purpose) {
 		return ErrKey
 	}
 	return r.withKeys(ctx, func(tx pgx.Tx, keys []dataKey) error {
 		old, err := activeKey(keys, purpose)
 		if err != nil {
 			return err
+		}
+		if purpose == keypurpose.LoginThrottle {
+			if err := throttleRotationAllowed(ctx, tx, keys); err != nil {
+				return err
+			}
 		}
 		if _, err = tx.Exec(ctx, `UPDATE mimas.encryption_keys SET write_active=false WHERE key_id=$1`, old.id); err != nil {
 			return err
@@ -72,7 +82,9 @@ func (r *Ring) Reencrypt(ctx context.Context, batch int) (int, error) {
 			return err
 		}
 		for _, old := range keys {
-			if old.active || old.retired {
+			// No ciphertext refers to the login-throttle key: only the
+			// counters' maintenance retires it, after its window (ADR-0028).
+			if old.active || old.retired || old.purpose == keypurpose.LoginThrottle {
 				continue
 			}
 			next, err := activeKey(keys, old.purpose)

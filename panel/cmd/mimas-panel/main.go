@@ -226,7 +226,8 @@ func setupToken(ctx context.Context, cfg config.Config, out string, ttl time.Dur
 		return err
 	}
 	defer pool.Close()
-	svc, err := auth.NewService(pool, auth.Hasher{}, auth.DefaultPolicy())
+	// setup-token never logs anybody in: it needs no login counter keys.
+	svc, err := auth.NewService(pool, auth.Hasher{}, auth.DefaultPolicy(), nil)
 	if err != nil {
 		return err
 	}
@@ -277,7 +278,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 		return err
 	}
 	logger := slog.Default()
-	svc, err := auth.NewService(pool, auth.Hasher{}, auth.DefaultPolicy())
+	svc, err := auth.NewService(pool, auth.Hasher{}, auth.DefaultPolicy(), ring)
 	if err != nil {
 		return err
 	}
@@ -314,6 +315,8 @@ func serve(ctx context.Context, cfg config.Config) error {
 	go purgeAudit(purgeCtx, pool, cfg.AuditRetentionDays, logger, time.Hour)
 	go flushLoginFailures(purgeCtx, svc, logger, time.Minute)
 	go reencryptKeys(purgeCtx, ring, logger)
+	// ADR-0028: only this maintenance retires an old login-throttle version.
+	go retireLoginThrottle(purgeCtx, ring, logger, 10*time.Minute)
 	health := httpapi.NewHealth(pool, 2*time.Second)
 	mux := http.NewServeMux()
 	mux.Handle("/healthz", health)
@@ -354,6 +357,26 @@ func reencryptKeys(ctx context.Context, ring *panelcrypto.Ring, logger *slog.Log
 		}
 		if err == nil && moved == 100 {
 			continue
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// retireLoginThrottle retires the previous login-throttle key version (or
+// the SHA-256 version 0) once its transition window has passed (ADR-0028).
+// Reencryption never does; a failure is logged and tried again later.
+func retireLoginThrottle(ctx context.Context, ring *panelcrypto.Ring, logger *slog.Logger, every time.Duration) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		if n, err := ring.RetireLoginThrottle(ctx); err != nil && ctx.Err() == nil {
+			logger.Error("login counter key retirement failed")
+		} else if n > 0 {
+			logger.Info("old login counter key version retired", "versions", n)
 		}
 		select {
 		case <-ctx.Done():

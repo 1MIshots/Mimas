@@ -23,7 +23,8 @@ var ErrRole = errors.New("the database role is not allowed to serve")
 // needs none, and each gives powers beyond its own data — reading all
 // data, signalling other sessions, server files; Codex review of #38);
 // CREATE on the database (new schemas), on mimas or on public; UPDATE or
-// DELETE on the audit log, DELETE on the key registry or TRUNCATE on any table. `serve` and
+// DELETE on the audit log, DELETE on the key registry or the version 0 marker of the login
+// counters (ADR-0028), or TRUNCATE on any table. `serve` and
 // `setup-token` run only after this check; `migrate` uses the owner's
 // connection instead.
 func CheckApplicationRole(ctx context.Context, pool *pgxpool.Pool) error {
@@ -118,7 +119,7 @@ func roleProblems(ctx context.Context, pool *pgxpool.Pool, user string) ([]strin
 				WHERE n.nspname = 'mimas' AND c.relname = 'audit_events'
 				AND (has_table_privilege($1, c.oid, 'UPDATE') OR has_table_privilege($1, c.oid, 'DELETE'))),
 			EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-				WHERE n.nspname='mimas' AND c.relname IN ('encryption_keys','keyring_control') AND has_table_privilege($1,c.oid,'DELETE')),
+				WHERE n.nspname='mimas' AND c.relname IN ('encryption_keys','keyring_control','login_throttle_legacy') AND has_table_privilege($1,c.oid,'DELETE')),
 			EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 				WHERE n.nspname = 'mimas' AND c.relkind IN ('r', 'p') AND has_table_privilege($1, c.oid, 'TRUNCATE'))`,
 		user).Scan(&createDatabase, &createMimas, &createPublic, &auditChange, &keyDelete, &truncate); err != nil {
@@ -137,7 +138,7 @@ func roleProblems(ctx context.Context, pool *pgxpool.Pool, user string) ([]strin
 		problems = append(problems, "may update or delete audit records")
 	}
 	if keyDelete {
-		problems = append(problems, "may delete encryption keys or their control record")
+		problems = append(problems, "may delete encryption keys, their control record or the version 0 marker of the login counters")
 	}
 	if truncate {
 		problems = append(problems, "may truncate a table")

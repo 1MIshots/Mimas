@@ -87,6 +87,13 @@ func TestEveryChangeIsAuditedWithoutSecrets(t *testing.T) {
 	e.expect(e.do("GET", "/api/v1/audit?limit=0", other, nil), 400, "bad page")
 
 	events := e.auditAll(other)
+	// The test environment opens the key ring first, as serve does at its
+	// start (the login counters need it, ADR-0028); its creation record is
+	// not an action of this API.
+	if len(events) == 0 || events[0]["action"] != "keyring.init" {
+		t.Fatal("the key ring's creation is not the first record")
+	}
+	events = events[1:]
 	var actions []string
 	for _, ev := range events {
 		actions = append(actions, ev["action"].(string))

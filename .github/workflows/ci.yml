@@ -1,15 +1,191 @@
 name: ci
 
+# How runs are chosen: docs/runbooks/ci.md. A pull request runs only the
+# jobs for the parts it touches (.github/ci/changes.py); a push to main, a
+# tag v*, and a manual run (Actions -> ci -> Run workflow, any branch) run
+# everything. Mark only `ci-result` as a required check.
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# A new commit cancels the older run of the same pull request, and of main
+# (the newest commit of main gets the full run). A group keeps one pending
+# run and a newer pending run replaces it even without cancel-in-progress,
+# so tags and manual runs get a group of their own run and always finish
+# (tests: .github/ci/test_concurrency.py).
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'main' || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      docs: ${{ steps.plan.outputs.docs }}
+      lint: ${{ steps.plan.outputs.lint }}
+      go: ${{ steps.plan.outputs.go }}
+      panel: ${{ steps.plan.outputs.panel }}
+      xray: ${{ steps.plan.outputs.xray }}
+      nginx: ${{ steps.plan.outputs.nginx }}
+      restore: ${{ steps.plan.outputs.restore }}
+      shell: ${{ steps.plan.outputs.shell }}
+      channel: ${{ steps.plan.outputs.channel }}
+      journal: ${{ steps.plan.outputs.journal }}
+      ui: ${{ steps.plan.outputs.ui }}
+      full: ${{ steps.plan.outputs.full }}
+      mutations: ${{ steps.plan.outputs.mutations }}
+      go_packages: ${{ steps.plan.outputs.go_packages }}
+      reason: ${{ steps.plan.outputs.reason }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Self-test of the CI scripts and the mutation selection
+        run: |
+          python3 -m unittest discover -s .github/ci -p 'test_*.py'
+          python3 -m unittest discover -s panel -p 'test_mutation_select.py'
+      - name: Plan
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 .github/ci/changes.py --event "$EVENT" --ref "$REF" --base "$BASE" --head "$HEAD" | tee plan.txt
+          cat plan.txt >> "$GITHUB_OUTPUT"
+          { echo '### CI plan'; echo '```'; cat plan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: CI script mutations (on a full run, so on every change of these scripts)
+        if: steps.plan.outputs.full == 'true'
+        run: python3 .github/ci/mutation_check.py
+
+  docs:
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Links, headings and conflict markers
+        env:
+          FULL: ${{ needs.changes.outputs.full }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$FULL" = true ]; then
+            python3 .github/ci/check_docs.py --all
+          else
+            python3 .github/ci/check_docs.py --base "$BASE" --head "$HEAD"
+            git diff --check "$BASE...$HEAD"
+          fi
+
+  lint:
+    needs: changes
+    if: needs.changes.outputs.lint == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then echo "Not gofmt-formatted:"; echo "$unformatted"; exit 1; fi
+      - name: go vet
+        run: go vet ./...
+      - name: build linux/arm64
+        run: GOOS=linux GOARCH=arm64 go build ./...
+
+  go:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: tests (race detector)
+        env:
+          PACKAGES: ${{ needs.changes.outputs.go_packages }}
+        run: |
+          test -n "$PACKAGES"
+          # shellcheck disable=SC2086 # a list of package patterns
+          go test -race -count=1 $PACKAGES
+      - name: Bounded envelope framing fuzz
+        if: needs.changes.outputs.channel == 'true'
+        run: go test -run '^$' -fuzz '^FuzzEnvelopeFraming$' -fuzztime 20s -parallel 2 ./spikes/a0-02-channel
+      - name: Channel safety, bounded messages and legacy compatibility mutations
+        if: needs.changes.outputs.channel == 'true'
+        run: python3 spikes/a0-02-channel/mutation_check.py
+      - name: Accounting journal durability, epochs and idempotency mutations
+        if: needs.changes.outputs.journal == 'true'
+        run: python3 spikes/a0-06-journal/mutation_check.py
+
+  panel:
+    needs: changes
+    if: needs.changes.outputs.panel == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Panel tests against PostgreSQL 18 (database required, never skipped)
+        env:
+          MIMAS_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
+          MIMAS_TEST_DATABASE_REQUIRED: '1'
+        run: go test -race -count=1 -v $(go list ./panel/... | grep -v '/panel/e2e$')
+      - name: Deployment and restart test (alone; it restarts the shared PostgreSQL)
+        env:
+          MIMAS_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
+          MIMAS_TEST_DATABASE_REQUIRED: '1'
+          MIMAS_TEST_RESTART_DB_CMD: docker restart ${{ job.services.postgres.id }}
+        run: go test -race -count=1 -v ./panel/e2e
+      - name: Panel mutations (all on a full run, the touched ones on a pull request)
+        env:
+          MIMAS_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
+          MIMAS_TEST_DATABASE_REQUIRED: '1'
+          MIMAS_TEST_RESTART_DB_CMD: docker restart ${{ job.services.postgres.id }}
+          MUTATIONS: ${{ needs.changes.outputs.mutations }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$MUTATIONS" = changed ]; then
+            MIMAS_MUTATION_BASE="$BASE" python3 panel/mutation_check.py
+          else
+            python3 panel/mutation_check.py
+          fi
+
   xray-selective:
+    needs: changes
+    if: needs.changes.outputs.xray == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -33,6 +209,8 @@ jobs:
           if-no-files-found: warn
 
   nginx:
+    needs: changes
+    if: needs.changes.outputs.nginx == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -65,6 +243,8 @@ jobs:
           if-no-files-found: warn
 
   restore:
+    needs: changes
+    if: needs.changes.outputs.restore == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -97,70 +277,9 @@ jobs:
           go test -race -count=1 -v ./spikes/a0-06-restore
           python3 spikes/a0-06-restore/mutation_check.py
 
-  panel:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_HOST_AUTH_METHOD: trust
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - name: Panel tests against PostgreSQL 18 (database required, never skipped)
-        env:
-          MIMAS_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
-          MIMAS_TEST_DATABASE_REQUIRED: '1'
-        run: go test -race -count=1 -v $(go list ./panel/... | grep -v '/panel/e2e$')
-      - name: Deployment and restart test (alone; it restarts the shared PostgreSQL)
-        env:
-          MIMAS_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
-          MIMAS_TEST_DATABASE_REQUIRED: '1'
-          MIMAS_TEST_RESTART_DB_CMD: docker restart ${{ job.services.postgres.id }}
-        run: go test -race -count=1 -v ./panel/e2e
-      - name: Panel mutations (one package at a time)
-        env:
-          MIMAS_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
-          MIMAS_TEST_DATABASE_REQUIRED: '1'
-          MIMAS_TEST_RESTART_DB_CMD: docker restart ${{ job.services.postgres.id }}
-        run: python3 panel/mutation_check.py
-
-  go:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - name: gofmt
-        run: |
-          unformatted="$(gofmt -l .)"
-          if [ -n "$unformatted" ]; then echo "Not gofmt-formatted:"; echo "$unformatted"; exit 1; fi
-      - name: go vet
-        run: go vet ./...
-      - name: tests (race detector)
-        run: go test -race -count=1 ./...
-      - name: Bounded envelope framing fuzz
-        run: go test -run '^$' -fuzz '^FuzzEnvelopeFraming$' -fuzztime 20s -parallel 2 ./spikes/a0-02-channel
-      - name: build linux/arm64
-        run: GOOS=linux GOARCH=arm64 go build ./...
-      - name: Channel safety, bounded messages and legacy compatibility mutations
-        run: python3 spikes/a0-02-channel/mutation_check.py
-      - name: Accounting journal durability, epochs and idempotency mutations
-        run: python3 spikes/a0-06-journal/mutation_check.py
-
   shell:
+    needs: changes
+    if: needs.changes.outputs.shell == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -176,3 +295,33 @@ jobs:
           python3 spikes/a0-01-engine/selective_mutation_check.py
           python3 spikes/a0-01-engine/counter_mutation_check.py
           python3 spikes/a0-01-engine/readv_cost_mutation_check.py
+
+  ui:
+    needs: changes
+    if: needs.changes.outputs.ui == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      # The UI project (ADR-0022, A2) provides web/.node-version and
+      # web/check.sh: install from the lockfile, build, tests and automated
+      # accessibility checks. Without them this job fails, never passes.
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: web/.node-version
+      - name: UI build, tests and accessibility checks
+        run: bash web/check.sh
+
+  ci-result:
+    if: always()
+    needs: [changes, docs, lint, go, panel, xray-selective, nginx, restore, shell, ui]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/ci
+      - name: Every planned job succeeded; only planned skips
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 .github/ci/verdict.py

@@ -13,14 +13,16 @@ Mimas — self-hosted система управления сетевыми но�
 
 ## Состояние (обновлено 2026-12-02)
 
-**Фаза: Foundation A1 слит в `main` (`a4bdaa9`); план A2 на согласовании.** Подробно и с таблицей веток —
+**Фаза: Foundation A1 слит в `main` (`a4bdaa9`), затем #35 и #36 (`main` — `3b43ff4`); план A2 — проект, на согласовании.** Подробно и с таблицей веток —
 `docs/PROJECT_STATE.md`; как продолжить работу — `docs/HANDOFF.md`.
 
 - A0 завершена 2026-11-29 (`docs/a0-summary.md`, `docs/a0-exit-review.md`,
   решения владельца — `docs/a0-owner-decisions.md`).
 - A1: шаги 1–10 плана `docs/plan/a1-first-slice.md`, R19 и ADR-0021 Н1/Н2
   сделаны и слиты в `main` 2026-12-02 (PR #28–#33); итог — `panel/A1-REPORT.md`.
-  CI на `main` после слияния не запускался: исчерпан лимит GitHub Actions.
+  CI на `main` после слияний не запускался: исчерпан лимит GitHub Actions.
+- CI по затронутым частям (#36): схема — `docs/runbooks/ci.md`; пока лимит
+  не обновится, проверки — локально и на VPS с записью места запуска.
 - ADR 0001–0021 приняты (кроме 0006 — rejected). Открытые решения
   владельца: лицензия (до публикации), значение TTL (после измерений R4),
   согласование плана A2.
@@ -59,7 +61,8 @@ gofmt -l .                      # должно быть пусто
 go vet ./...
 go test -race -count=1 ./...    # все тесты (симуляция A0-06 под -race ~3 мин)
 MIMAS_TEST_DATABASE_URL=postgres://… MIMAS_TEST_DATABASE_REQUIRED=1 go test -race $(go list ./panel/... | grep -v /panel/e2e$)  # с PostgreSQL 18; ./panel/e2e — отдельно (перезапускает PostgreSQL)
-python3 panel/mutation_check.py # мутации защит панели (с БД — и схемы/развёртывания); MIMAS_MUTATION_FILTER=<часть имени> — подмножество
+python3 panel/mutation_check.py # мутации защит панели (с БД — и схемы/развёртывания); MIMAS_MUTATION_FILTER=<часть имени> — подмножество; MIMAS_MUTATION_BASE=<коммит> — только затронутые изменением
+python3 -m unittest discover -s .github/ci -p 'test_*.py'   # скрипты CI (схема — docs/runbooks/ci.md); мутации: python3 .github/ci/mutation_check.py
 mimas-panel migrate -config …   # миграции вручную; serve отказывает при несовпадении версии схемы
 mimas-panel setup-token -config … -out <новый файл>  # токен установки первого администратора (не печатается)
 go test -run '^$' -fuzz FuzzOverrides -fuzztime 30s ./spikes/a0-05-compiler/

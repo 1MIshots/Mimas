@@ -26,6 +26,8 @@ USAGE = "panel/internal/usage"
 LEASES = "panel/internal/leases"
 PAGE = "panel/internal/page"
 AUDIT = "panel/internal/audit"
+CRYPTO = "panel/internal/crypto"
+MIGRATION16 = "../../migrations/00016_encryption_keys.sql"
 MIGRATION11 = "../../migrations/00011_audit.sql"  # relative to a package under panel/internal
 MIGRATION4 = "../../migrations/00004_nodes.sql"  # relative to a package under panel/internal
 MIGRATION3 = "../../migrations/00003_entitlement_api.sql"  # relative to a package under panel/internal
@@ -35,7 +37,7 @@ MIGRATION13 = "../../migrations/00013_database_roles.sql"  # relative to a packa
 MIGRATION14 = "../../migrations/00014_audit_retention.sql"  # relative to a package under panel/internal
 MIGRATION15 = "../../migrations/00015_login_throttle_key.sql"  # relative to a package under panel/internal
 # These packages need PostgreSQL; without MIMAS_TEST_DATABASE_URL their cases are skipped, not caught.
-NEEDS_DATABASE = {SCHEMA, E2E, AUTH, API, ENT, NODES, CONTROL, CMD, STATE, USAGE, LEASES, AUDIT}
+NEEDS_DATABASE = {SCHEMA, E2E, AUTH, API, ENT, NODES, CONTROL, CMD, STATE, USAGE, LEASES, AUDIT, CRYPTO}
 CASES = [
     ("TTL is required without a default", CFG, "config.go", 'if s.AuthorizationLeaseTTL == "" {', "if false {",
      "TestAuthorizationLeaseTTLIsRequiredAndBounded"),
@@ -953,6 +955,35 @@ CASES = [
     ("migration 15 keys old names like the login code", SCHEMA, MIGRATION15,
      "sha256(convert_to('mimas-login-throttle-v1' || chr(10) || username, 'UTF8'))", "sha256(convert_to(username, 'UTF8'))",
      "TestTheThrottleKeepsItsLocksAcrossTheKeyMigration"),
+    # ADR-0003/0027: key lifecycle, confidentiality and distinct DB guards.
+    ('A2 keys: AAD binds purpose', CRYPTO, 'envelope.go', 'return fields("mimas-aad-v1", where.Purpose, where.Table, where.Column, where.RowID, id)', 'return fields("mimas-aad-v1", where.Table, where.Column, where.RowID, id)', 'TestEnvelopeBindsEveryContextFieldAndAuthenticatesEveryByte'),
+    ('A2 keys: AAD binds table', CRYPTO, 'envelope.go', 'return fields("mimas-aad-v1", where.Purpose, where.Table, where.Column, where.RowID, id)', 'return fields("mimas-aad-v1", where.Purpose, where.Column, where.RowID, id)', 'TestEnvelopeBindsEveryContextFieldAndAuthenticatesEveryByte'),
+    ('A2 keys: AAD binds column', CRYPTO, 'envelope.go', 'return fields("mimas-aad-v1", where.Purpose, where.Table, where.Column, where.RowID, id)', 'return fields("mimas-aad-v1", where.Purpose, where.Table, where.RowID, id)', 'TestEnvelopeBindsEveryContextFieldAndAuthenticatesEveryByte'),
+    ('A2 keys: AAD binds row', CRYPTO, 'envelope.go', 'return fields("mimas-aad-v1", where.Purpose, where.Table, where.Column, where.RowID, id)', 'return fields("mimas-aad-v1", where.Purpose, where.Table, where.Column, id)', 'TestEnvelopeBindsEveryContextFieldAndAuthenticatesEveryByte'),
+    ('A2 keys: AAD binds key identity', CRYPTO, 'envelope.go', 'return fields("mimas-aad-v1", where.Purpose, where.Table, where.Column, where.RowID, id)', 'return fields("mimas-aad-v1", where.Purpose, where.Table, where.Column, where.RowID)', 'TestEnvelopeBindsEveryContextFieldAndAuthenticatesEveryByte'),
+    ('A2 keys: AAD fields are delimited', CRYPTO, 'envelope.go', 'out = binary.BigEndian.AppendUint32(out, uint32(len(value)))', 'out = binary.BigEndian.AppendUint32(out, 0)[:len(out)]', 'TestAADIsUnambiguous'),
+    ('A2 keys: fresh nonces', CRYPTO, 'envelope.go', 'if _, err := rand.Read(nonce); err != nil {', 'if _, err := len(nonce), error(nil); err != nil {', 'TestEnvelopeBindsEveryContextFieldAndAuthenticatesEveryByte'),
+    ('A2 keys: reject bad GCM tags', CRYPTO, 'envelope.go', 'if err != nil {\n\t\treturn nil, ErrCiphertext\n\t}\n\treturn plain, nil', 'if err != nil && false {\n\t\treturn nil, ErrCiphertext\n\t}\n\treturn plain, nil', 'TestEnvelopeBindsEveryContextFieldAndAuthenticatesEveryByte'),
+    ('A2 keys: KEK file never overwritten', CRYPTO, 'envelope.go', 'os.O_WRONLY|os.O_CREATE|os.O_EXCL', 'os.O_WRONLY|os.O_CREATE', 'TestKeyFileIsExclusivePrivateAndNeverPrinted'),
+    ('A2 keys: KEK file has exact size', CRYPTO, 'envelope.go', 'err != nil || len(data) != 32', 'err != nil', 'TestKeyFileIsExclusivePrivateAndNeverPrinted'),
+    ('A2 keys: plaintext is not logged', CRYPTO, 'envelope.go', 'nonce := make([]byte, 12)', 'fmt.Println(string(plain))\n\tnonce := make([]byte, 12)', 'TestEncryptionDoesNotPrintPlaintext'),
+    ('A2 keys: DB checks envelope length', CRYPTO, MIGRATION16, 'IF octet_length(v)<44 THEN', 'IF false THEN', 'TestDatabaseChecksEnvelopeStructureNotAuthentication'),
+    ('A2 keys: DB checks DEK purpose', CRYPTO, MIGRATION16, 'AND purpose=TG_ARGV[1] AND retired_at IS NULL', 'AND retired_at IS NULL', 'TestDatabaseChecksEnvelopeStructureNotAuthentication'),
+    ('A2 keys: DB rejects retired DEK', CRYPTO, MIGRATION16, 'AND purpose=TG_ARGV[1] AND retired_at IS NULL', 'AND purpose=TG_ARGV[1]', 'TestKeyringWritesCiphertextAndSurvivesBothRotations'),
+    ('A2 keys: class is mandatory', CRYPTO, '../schema/columns.go', 'valid := class == "mimas:class=public" || class == "mimas:class=secret-hash"', 'valid := true', 'TestColumnRegistryRejectsMissingWrongAndUnguardedClasses'),
+    ('A2 keys: ciphertext column is bytea', CRYPTO, '../schema/columns.go', 'valid = known && binary && !defaultPK && uuidPK && trigger', 'valid = known && !defaultPK && uuidPK && trigger', 'TestColumnRegistryRejectsMissingWrongAndUnguardedClasses'),
+    ('A2 keys: UUID allocated before write', CRYPTO, '../schema/columns.go', 'valid = known && binary && !defaultPK && uuidPK && trigger', 'valid = known && binary && uuidPK && trigger', 'TestColumnRegistryRejectsMissingWrongAndUnguardedClasses'),
+    ('A2 keys: envelope guard required', CRYPTO, '../schema/columns.go', 'valid = known && binary && !defaultPK && uuidPK && trigger', 'valid = known && binary && !defaultPK && uuidPK', 'TestColumnRegistryRejectsMissingWrongAndUnguardedClasses'),
+    ('A2 keys: KEK rewrap uses new key', CRYPTO, 'rotation.go', 'encrypt(next, wrapAAD(k.id, k.purpose, k.version), k.key.value[:])', 'encrypt(r.kek, wrapAAD(k.id, k.purpose, k.version), k.key.value[:])', 'TestKeyringWritesCiphertextAndSurvivesBothRotations'),
+    ('A2 keys: DEK retired after final batch', CRYPTO, 'rotation.go', 'if complete {', 'if complete || moved>0 {', 'TestReencryptionResumesAfterEachBatch'),
+    ('A2 keys: write encrypts before SQL', CRYPTO, 'records.go', 'value, err := seal(key.key, key.id, where, plain)', 'value, err := func() ([]byte,error) { return plain,nil }()', 'TestKeyringWritesCiphertextAndSurvivesBothRotations'),
+    ('A2 keys: background reencryption starts', E2E, MAIN, 'go reencryptKeys(purgeCtx, ring, logger)', '// disabled', 'TestKeyCommandsAndBackgroundReencryption'),
+    ('A2 keys: private KEK permissions', CRYPTO, 'envelope.go', 'runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0', 'runtime.GOOS != "windows" && false', 'TestKeyFileIsExclusivePrivateAndNeverPrinted'),
+    ('A2 keys: durable nonce budget', CRYPTO, 'keyring.go', 'SET uses=uses+1 WHERE', 'SET uses=uses WHERE', 'TestEncryptionBudgetAndCorruptBatchFailClosed'),
+    ('A2 keys: wrapped key binds identity', CRYPTO, 'keyring.go', 'return fields("mimas-keywrap-v1", id, purpose, strconv.FormatInt(version, 10))', 'return fields("mimas-keywrap-v1", "", purpose, strconv.FormatInt(version, 10))', 'TestWrappedKeysBindIdentityPurposeAndVersion'),
+    ('A2 keys: wrapped key binds purpose', CRYPTO, 'keyring.go', 'return fields("mimas-keywrap-v1", id, purpose, strconv.FormatInt(version, 10))', 'return fields("mimas-keywrap-v1", id, "", strconv.FormatInt(version, 10))', 'TestWrappedKeysBindIdentityPurposeAndVersion'),
+    ('A2 keys: wrapped key binds version', CRYPTO, 'keyring.go', 'return fields("mimas-keywrap-v1", id, purpose, strconv.FormatInt(version, 10))', 'return fields("mimas-keywrap-v1", id, purpose, strconv.FormatInt(0, 10))', 'TestWrappedKeysBindIdentityPurposeAndVersion'),
+    ('A2 keys: KEK is always redacted', CRYPTO, 'envelope.go', 'func (Key) Format(s fmt.State, _ rune) { _, _ = io.WriteString(s, "[redacted]") }', 'func (key Key) Format(s fmt.State, _ rune) { _, _ = fmt.Fprintf(s, "%x",key.value[:]) }', 'TestKeyFileIsExclusivePrivateAndNeverPrinted'),
 ]
 
 

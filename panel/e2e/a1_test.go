@@ -39,8 +39,8 @@ func TestA1FromARightToItsRevocation(t *testing.T) {
 	secret, migrateSecret := databaseFiles(t, dir, database)
 	keyFile, certFile := filepath.Join(dir, "node-ca.key"), filepath.Join(dir, "node-ca.crt")
 	cfg := filepath.Join(dir, "panel.json")
-	body := fmt.Sprintf(`{"listen":%q,"database_url_file":%q,"migrate_database_url_file":%q,"authorization_lease_ttl":"45m","shutdown_timeout":"5s",
-		"control":{"listen":%q,"ca_key_file":%q,"ca_cert_file":%q,"server_names":["127.0.0.1"]}}`, listen, secret, migrateSecret, controlListen, keyFile, certFile)
+	body := fmt.Sprintf(`{"listen":%q,"database_url_file":%q,"migrate_database_url_file":%q,"kek_file":%q,"authorization_lease_ttl":"45m","shutdown_timeout":"5s",
+		"control":{"listen":%q,"ca_key_file":%q,"ca_cert_file":%q,"server_names":["127.0.0.1"]}}`, listen, secret, migrateSecret, filepath.Join(dir, "kek"), controlListen, keyFile, certFile)
 	if err := os.WriteFile(cfg, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}

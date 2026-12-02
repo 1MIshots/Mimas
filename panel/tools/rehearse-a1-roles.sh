@@ -120,8 +120,9 @@ APP_PW=$(secret)
 psql_pg -c "CREATE ROLE $APP_ROLE LOGIN PASSWORD '$APP_PW' IN ROLE mimas_app"
 url_file "$W/copy-app-url" "$APP_ROLE" "$APP_PW" "$COPY"
 cat > "$W/a2.json" <<EOF
-{"listen":"127.0.0.1:$PORT","database_url_file":"$W/copy-app-url","migrate_database_url_file":"$W/copy-owner-url","authorization_lease_ttl":"1h","shutdown_timeout":"5s","control":{"listen":"127.0.0.1:18432","ca_key_file":"$W/ca.key","ca_cert_file":"$W/ca.crt","server_names":["127.0.0.1"]}}
+{"listen":"127.0.0.1:$PORT","database_url_file":"$W/copy-app-url","migrate_database_url_file":"$W/copy-owner-url","kek_file":"$W/kek","authorization_lease_ttl":"1h","shutdown_timeout":"5s","control":{"listen":"127.0.0.1:18432","ca_key_file":"$W/ca.key","ca_cert_file":"$W/ca.crt","server_names":["127.0.0.1"]}}
 EOF
+"$W/panel-a2" init-keys -out "$W/kek"
 "$W/panel-a2" migrate -config "$W/a2.json"
 # The A1 throttle kept the typed unknown name; after migration 15 only its key is left.
 THROTTLE=$(psql "$(cat "$W/copy-owner-url")" -Atc "SELECT count(*) || ' rows, name kept: ' || coalesce(bool_or(row_to_json(t)::text LIKE '%nobody-here%'), false) FROM mimas.login_throttle t")

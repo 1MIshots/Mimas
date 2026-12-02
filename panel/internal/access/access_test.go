@@ -81,10 +81,12 @@ func TestFromEntriesRefusesRepeats(t *testing.T) {
 }
 
 // The order must come from the sort, not from the map: with two entries a
-// comparator that never says "less" still gave the right order in about
-// half of the runs (Go randomises map iteration), so the mutation "canonical
-// order of entries" survived a full run on the test VPS (2026-12-02). With
-// sixteen entries read many times, a wrong comparator cannot pass by chance.
+// comparator that never says "less" still gave the right order in some runs
+// (Go randomises map iteration; 7 of 300 runs on the test VPS), so the
+// mutation "canonical order of entries" survived a full run there
+// (2026-12-02). Sixteen entries read twenty times make a pass by chance far
+// less likely (300 of 300 runs caught it), but not impossible: the map order
+// is still random, so this is not a strictly deterministic check.
 func TestEntriesAreSortedWhateverTheMapOrder(t *testing.T) {
 	var entries []Entry
 	for i := 15; i >= 0; i-- {

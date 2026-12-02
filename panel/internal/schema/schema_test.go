@@ -26,7 +26,7 @@ func TestExpectedVersionIsTheNewestEmbeddedMigration(t *testing.T) {
 }
 
 func TestMigrateEmptyDatabaseReachesTheExpectedVersion(t *testing.T) {
-	url := dbtest.FreshDatabase(t)
+	url := dbtest.Fresh(t).OwnerURL
 	applied, err := Migrate(ctx(t), url)
 	if err != nil {
 		t.Fatal(err)
@@ -46,7 +46,7 @@ func TestMigrateEmptyDatabaseReachesTheExpectedVersion(t *testing.T) {
 }
 
 func TestMigrateIsIdempotent(t *testing.T) {
-	url := dbtest.FreshDatabase(t)
+	url := dbtest.Fresh(t).OwnerURL
 	if _, err := Migrate(ctx(t), url); err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestConcurrentMigrationsAreSerialized(t *testing.T) {
 	// Without the session lock one round fails in about 4 of 5 attempts, so five
 	// rounds make an unserialized migrate escape with probability ~0.03%.
 	for round := range 5 {
-		url := dbtest.FreshDatabase(t)
+		url := dbtest.Fresh(t).OwnerURL
 		const runs = 12
 		var wg sync.WaitGroup
 		errs := make(chan error, runs)
@@ -95,7 +95,7 @@ func TestConcurrentMigrationsAreSerialized(t *testing.T) {
 }
 
 func TestDownAndUpRoundTripForDevelopment(t *testing.T) {
-	url := dbtest.FreshDatabase(t)
+	url := dbtest.Fresh(t).OwnerURL
 	if _, err := Migrate(ctx(t), url); err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestDownAndUpRoundTripForDevelopment(t *testing.T) {
 }
 
 func TestCheckVersionRefusesAnUnmigratedOrOlderSchema(t *testing.T) {
-	url := dbtest.FreshDatabase(t)
+	url := dbtest.Fresh(t).OwnerURL
 	pool, err := db.Open(ctx(t), url)
 	if err != nil {
 		t.Fatal(err)
@@ -145,7 +145,7 @@ func TestCheckVersionRefusesAnUnmigratedOrOlderSchema(t *testing.T) {
 }
 
 func TestCheckVersionRefusesANewerSchema(t *testing.T) {
-	url := dbtest.FreshDatabase(t)
+	url := dbtest.Fresh(t).OwnerURL
 	if _, err := Migrate(ctx(t), url); err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +167,7 @@ func TestCheckVersionRefusesANewerSchema(t *testing.T) {
 // Migrations are forward-only in production: an existing v1 database is
 // upgraded in place and keeps its rows.
 func TestUpgradeFromVersionOneKeepsData(t *testing.T) {
-	url := dbtest.FreshDatabase(t)
+	url := dbtest.Fresh(t).OwnerURL
 	if err := upToForTests(ctx(t), url, 1); err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func TestUpgradeFromVersionOneKeepsData(t *testing.T) {
 // ADR-0018: a v2 token with rights scopes but no integration is revoked by
 // the upgrade, so it can never act on another integration's rights.
 func TestUpgradeRevokesRightsTokensWithoutAnIntegration(t *testing.T) {
-	url := dbtest.FreshDatabase(t)
+	url := dbtest.Fresh(t).OwnerURL
 	if err := upToForTests(ctx(t), url, 2); err != nil {
 		t.Fatal(err)
 	}

@@ -61,10 +61,10 @@ func TestAdministratorScenarioWithTheRealBinary(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the panel runs on Linux; SIGTERM is not available on Windows")
 	}
-	databaseURL := dbtest.FreshDatabase(t)
+	database := dbtest.Fresh(t)
 	binary := build(t)
 	listen := freePort(t)
-	cfg := settings(t, databaseURL, listen)
+	cfg := settings(t, database, listen)
 	migrate(t, binary, cfg)
 
 	tokenFile := filepath.Join(t.TempDir(), "setup-token")

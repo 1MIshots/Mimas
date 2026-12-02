@@ -173,3 +173,26 @@ func (s *Store) List(ctx context.Context, f Filter, after int64, limit int) ([]E
 		return e, err
 	})
 }
+
+// Purge removes the records older than retentionDays (ADR-0025: at least 90
+// days; the database function keeps that floor too) a batch at a time, until
+// a batch removes less than batch records. Only the owner's function
+// mimas.audit_purge removes records; each batch leaves its own record of what
+// it removed. It returns the number of removed records.
+func Purge(ctx context.Context, pool *pgxpool.Pool, retentionDays, batch int) (int64, error) {
+	if retentionDays < 90 || batch < 1 || batch > 10000 {
+		return 0, fmt.Errorf("%w: retention of at least 90 days and a batch of 1-10000", ErrInvalid)
+	}
+	var total int64
+	for {
+		var removed int64
+		if err := pool.QueryRow(ctx, `SELECT mimas.audit_purge(now() - make_interval(days => $1), $2)`,
+			retentionDays, batch).Scan(&removed); err != nil {
+			return total, err
+		}
+		total += removed
+		if removed < int64(batch) {
+			return total, nil
+		}
+	}
+}

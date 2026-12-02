@@ -59,11 +59,11 @@ func testCtx(t *testing.T) context.Context {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	url := dbtest.FreshDatabase(t)
-	if _, err := schema.Migrate(testCtx(t), url); err != nil {
+	database := dbtest.Fresh(t)
+	if _, err := schema.Migrate(testCtx(t), database.OwnerURL); err != nil {
 		t.Fatal(err)
 	}
-	pool, err := db.Open(testCtx(t), url)
+	pool, err := db.Open(testCtx(t), database.AppURL)
 	if err != nil {
 		t.Fatal(err)
 	}

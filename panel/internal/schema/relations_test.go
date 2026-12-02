@@ -18,11 +18,11 @@ import (
 
 func migrated(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	url := dbtest.FreshDatabase(t)
-	if _, err := Migrate(ctx(t), url); err != nil {
+	database := dbtest.Fresh(t)
+	if _, err := Migrate(ctx(t), database.OwnerURL); err != nil {
 		t.Fatal(err)
 	}
-	pool, err := db.Open(ctx(t), url)
+	pool, err := db.Open(ctx(t), database.AppURL)
 	if err != nil {
 		t.Fatal(err)
 	}

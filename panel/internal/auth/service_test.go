@@ -30,11 +30,11 @@ func testCtx(t *testing.T) context.Context {
 
 func migratedPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	url := dbtest.FreshDatabase(t)
-	if _, err := schema.Migrate(testCtx(t), url); err != nil {
+	database := dbtest.Fresh(t)
+	if _, err := schema.Migrate(testCtx(t), database.OwnerURL); err != nil {
 		t.Fatal(err)
 	}
-	pool, err := db.Open(testCtx(t), url)
+	pool, err := db.Open(testCtx(t), database.AppURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -415,7 +415,9 @@ func TestLoginIsLockedAfterRepeatedFailuresEvenWithTheRightPassword(t *testing.T
 	if _, err := restarted.Login(testCtx(t), "admin", password); err != nil {
 		t.Fatalf("login after the lock expired: %v", err)
 	}
-	if n := count(t, pool, `SELECT count(*) FROM mimas.login_throttle WHERE username = 'admin'`); n != 0 {
+	// The counter is kept under a key of the name, not the name (Codex review
+	// of #38); a successful login removes it.
+	if n := count(t, pool, `SELECT count(*) FROM mimas.login_throttle`); n != 0 {
 		t.Fatal("successful login does not reset the failure counter")
 	}
 }

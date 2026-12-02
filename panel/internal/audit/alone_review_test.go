@@ -16,7 +16,7 @@ import (
 // A trigger stops the insert of review.slow after the record took the lock
 // and its id; review.fast must then wait, and no reader sees it first.
 func TestARecordAloneCannotBePassedByALaterOne(t *testing.T) {
-	s, pool := fixture(t)
+	s, pool, owner := fixtureWithOwner(t)
 	ctx := testCtx(t)
 	hold, err := pool.Begin(ctx)
 	if err != nil {
@@ -26,7 +26,8 @@ func TestARecordAloneCannotBePassedByALaterOne(t *testing.T) {
 	if _, err := hold.Exec(ctx, `SELECT pg_advisory_xact_lock(882100432)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `CREATE FUNCTION mimas.review_pause_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+	// The test trigger is schema, so the owner creates it (ADR-0025).
+	if _, err := owner.Exec(ctx, `CREATE FUNCTION mimas.review_pause_insert() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN
 			IF NEW.action = 'review.slow' THEN PERFORM pg_advisory_xact_lock(882100432); END IF;
 			RETURN NEW;

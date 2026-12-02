@@ -27,16 +27,28 @@ func testCtx(t *testing.T) context.Context {
 
 func fixture(t *testing.T) (*Store, *pgxpool.Pool) {
 	t.Helper()
-	url := dbtest.FreshDatabase(t)
-	if _, err := schema.Migrate(testCtx(t), url); err != nil {
+	s, app, _ := fixtureWithOwner(t)
+	return s, app
+}
+
+// fixtureWithOwner also returns a pool of the schema owner (ADR-0025), for
+// tests that change the schema or check what only the triggers stop.
+func fixtureWithOwner(t *testing.T) (*Store, *pgxpool.Pool, *pgxpool.Pool) {
+	t.Helper()
+	database := dbtest.Fresh(t)
+	if _, err := schema.Migrate(testCtx(t), database.OwnerURL); err != nil {
 		t.Fatal(err)
 	}
-	pool, err := db.Open(testCtx(t), url)
-	if err != nil {
-		t.Fatal(err)
+	var pools []*pgxpool.Pool
+	for _, url := range []string{database.AppURL, database.OwnerURL} {
+		pool, err := db.Open(testCtx(t), url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(pool.Close)
+		pools = append(pools, pool)
 	}
-	t.Cleanup(pool.Close)
-	return New(pool), pool
+	return New(pools[0]), pools[0], pools[1]
 }
 
 func TestRecordsCarryTheActorAndComeInPages(t *testing.T) {
@@ -91,8 +103,10 @@ func TestDetailsThatNameASecretAreRefused(t *testing.T) {
 	}
 }
 
+// The application role may not change the log at all (its rights,
+// ADR-0025); even the owner of the table is stopped by the triggers.
 func TestTheLogOnlyGrows(t *testing.T) {
-	_, pool := fixture(t)
+	_, pool, owner := fixtureWithOwner(t)
 	if err := RecordAlone(testCtx(t), pool, Event{Action: "node.create"}); err != nil {
 		t.Fatal(err)
 	}
@@ -101,8 +115,11 @@ func TestTheLogOnlyGrows(t *testing.T) {
 		`DELETE FROM mimas.audit_events`,
 		`TRUNCATE mimas.audit_events`,
 	} {
-		if _, err := pool.Exec(testCtx(t), q); err == nil || !strings.Contains(err.Error(), "append-only") {
-			t.Errorf("%s: %v", q, err)
+		if _, err := pool.Exec(testCtx(t), q); err == nil || !strings.Contains(err.Error(), "permission denied") {
+			t.Errorf("application role, %s: %v", q, err)
+		}
+		if _, err := owner.Exec(testCtx(t), q); err == nil || !strings.Contains(err.Error(), "append-only") {
+			t.Errorf("owner, %s: %v", q, err)
 		}
 	}
 	var n int

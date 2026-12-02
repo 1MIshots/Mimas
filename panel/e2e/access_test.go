@@ -29,18 +29,15 @@ func TestAccessStateReachesTheTestAgent(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the panel runs on Linux")
 	}
-	databaseURL := dbtest.FreshDatabase(t)
+	database := dbtest.Fresh(t)
 	binary := build(t)
 	listen, controlListen := freePort(t), freePort(t)
 	dir := t.TempDir()
-	secret := filepath.Join(dir, "database-url")
-	if err := os.WriteFile(secret, []byte(databaseURL+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	secret, migrateSecret := databaseFiles(t, dir, database)
 	keyFile, certFile := filepath.Join(dir, "node-ca.key"), filepath.Join(dir, "node-ca.crt")
 	cfg := filepath.Join(dir, "panel.json")
-	body := fmt.Sprintf(`{"listen":%q,"database_url_file":%q,"authorization_lease_ttl":"1h","shutdown_timeout":"5s",
-		"control":{"listen":%q,"ca_key_file":%q,"ca_cert_file":%q,"server_names":["127.0.0.1"]}}`, listen, secret, controlListen, keyFile, certFile)
+	body := fmt.Sprintf(`{"listen":%q,"database_url_file":%q,"migrate_database_url_file":%q,"authorization_lease_ttl":"1h","shutdown_timeout":"5s",
+		"control":{"listen":%q,"ca_key_file":%q,"ca_cert_file":%q,"server_names":["127.0.0.1"]}}`, listen, secret, migrateSecret, controlListen, keyFile, certFile)
 	if err := os.WriteFile(cfg, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -42,6 +42,7 @@ import (
 	"github.com/1mishots/mimas/panel/internal/commands"
 	"github.com/1mishots/mimas/panel/internal/config"
 	"github.com/1mishots/mimas/panel/internal/control"
+	panelcrypto "github.com/1mishots/mimas/panel/internal/crypto"
 	"github.com/1mishots/mimas/panel/internal/db"
 	"github.com/1mishots/mimas/panel/internal/httpapi"
 	"github.com/1mishots/mimas/panel/internal/leases"
@@ -69,11 +70,23 @@ func run(args []string) error {
 	checkOnly := flags.Bool("check-config", false, "validate the settings file and exit (serve)")
 	out := flags.String("out", "", "new file for the setup token (setup-token)")
 	ttl := flags.Duration("ttl", time.Hour, "setup token lifetime, at most 24h (setup-token)")
+	purpose := flags.String("purpose", "", "DEK purpose (rotate-dek)")
+	newKEK := flags.String("new-kek-file", "", "new private KEK file (rotate-kek)")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if flags.NArg() != 0 {
 		return fmt.Errorf("unexpected arguments: %v", flags.Args())
+	}
+	if command == "init-keys" {
+		if *out == "" {
+			return errors.New("init-keys needs -out <new private file>")
+		}
+		if err := panelcrypto.InitKeyFile(*out); err != nil {
+			return err
+		}
+		fmt.Println("new KEK file created; its contents are never printed")
+		return nil
 	}
 	load := config.Load
 	if command == "migrate" {
@@ -98,8 +111,10 @@ func run(args []string) error {
 		return setupToken(ctx, cfg, *out, *ttl)
 	case "init-ca":
 		return initCA(cfg)
+	case "rotate-kek", "rotate-dek":
+		return rotateKeys(ctx, cfg, command, *newKEK, *purpose)
 	default:
-		return fmt.Errorf("unknown command %q (use serve, migrate, setup-token or init-ca)", command)
+		return fmt.Errorf("unknown command %q (use serve, migrate, setup-token, init-ca, init-keys, rotate-kek or rotate-dek)", command)
 	}
 }
 
@@ -157,7 +172,47 @@ func openCurrent(ctx context.Context, cfg config.Config) (*pgxpool.Pool, error) 
 		pool.Close()
 		return nil, err
 	}
+	if err := schema.CheckColumnClasses(checkCtx, pool); err != nil {
+		pool.Close()
+		return nil, err
+	}
 	return pool, nil
+}
+
+func openKeys(ctx context.Context, cfg config.Config, pool *pgxpool.Pool) (*panelcrypto.Ring, error) {
+	key, err := panelcrypto.LoadKeyFile(cfg.KEKFile)
+	if err != nil {
+		return nil, err
+	}
+	return panelcrypto.Open(ctx, pool, key)
+}
+
+func rotateKeys(ctx context.Context, cfg config.Config, command, newFile, purpose string) error {
+	pool, err := openCurrent(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	ring, err := openKeys(ctx, cfg, pool)
+	if err != nil {
+		return err
+	}
+	if command == "rotate-kek" {
+		key, err := panelcrypto.LoadKeyFile(newFile)
+		if err != nil {
+			return err
+		}
+		if err := ring.RotateKEK(ctx, key); err != nil {
+			return err
+		}
+		fmt.Println("DEKs rewrapped; configure the new kek_file before restarting serve")
+		return nil
+	}
+	if err := ring.RotateDEK(ctx, purpose); err != nil {
+		return err
+	}
+	fmt.Println("new DEK version selected; serve will resume reencryption in bounded batches")
+	return nil
 }
 
 // setupToken writes the token into a file that did not exist before, with
@@ -217,6 +272,10 @@ func serve(ctx context.Context, cfg config.Config) error {
 		return err
 	}
 	defer pool.Close()
+	ring, err := openKeys(ctx, cfg, pool)
+	if err != nil {
+		return err
+	}
 	logger := slog.Default()
 	svc, err := auth.NewService(pool, auth.Hasher{}, auth.DefaultPolicy())
 	if err != nil {
@@ -254,6 +313,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 	// closed windows of failed logins under unknown names become records.
 	go purgeAudit(purgeCtx, pool, cfg.AuditRetentionDays, logger, time.Hour)
 	go flushLoginFailures(purgeCtx, svc, logger, time.Minute)
+	go reencryptKeys(purgeCtx, ring, logger)
 	health := httpapi.NewHealth(pool, 2*time.Second)
 	mux := http.NewServeMux()
 	mux.Handle("/healthz", health)
@@ -282,6 +342,25 @@ func serve(ctx context.Context, cfg config.Config) error {
 	first := <-results
 	cancel()
 	return errors.Join(first, <-results)
+}
+
+func reencryptKeys(ctx context.Context, ring *panelcrypto.Ring, logger *slog.Logger) {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		moved, err := ring.Reencrypt(ctx, 100)
+		if err != nil && ctx.Err() == nil {
+			logger.Error("secret reencryption failed")
+		}
+		if err == nil && moved == 100 {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 // expireCommands finishes overdue commands every interval (ADR-0021 Н2): a

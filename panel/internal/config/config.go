@@ -41,6 +41,7 @@ const (
 
 // Config is the validated panel configuration.
 type Config struct {
+	KEKFile               string
 	Listen                string
 	AuthorizationLeaseTTL time.Duration
 	ShutdownTimeout       time.Duration
@@ -87,6 +88,7 @@ func (c Config) GoString() string {
 }
 
 type settings struct {
+	KEKFile               string   `json:"kek_file"`
 	Listen                string   `json:"listen"`
 	DatabaseURLFile       string   `json:"database_url_file"`
 	MigrateURLFile        string   `json:"migrate_database_url_file"`
@@ -168,7 +170,7 @@ func parseSettings(path string) (Config, settings, error) {
 	if err := decoder.Decode(&trailing); err != io.EOF {
 		return Config{}, settings{}, errors.New("settings: trailing data after the JSON object")
 	}
-	cfg := Config{Listen: s.Listen, ShutdownTimeout: DefaultShutdownTimeout}
+	cfg := Config{Listen: s.Listen, ShutdownTimeout: DefaultShutdownTimeout, KEKFile: s.KEKFile}
 	if err := validateListen(s.Listen); err != nil {
 		return Config{}, settings{}, err
 	}

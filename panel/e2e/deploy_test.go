@@ -27,6 +27,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	panelcrypto "github.com/1mishots/mimas/panel/internal/crypto"
 	"github.com/1mishots/mimas/panel/internal/dbtest"
 )
 
@@ -85,6 +86,9 @@ var (
 // application role's for serve and the schema owner's for migrate.
 func databaseFiles(t *testing.T, dir string, database dbtest.Database) (app, owner string) {
 	t.Helper()
+	if err := panelcrypto.InitKeyFile(filepath.Join(dir, "kek")); err != nil {
+		t.Fatal(err)
+	}
 	app, owner = filepath.Join(dir, "database-url"), filepath.Join(dir, "migrate-database-url")
 	for file, url := range map[string]string{app: database.AppURL, owner: database.OwnerURL} {
 		if err := os.WriteFile(file, []byte(url+"\n"), 0o600); err != nil {
@@ -98,10 +102,11 @@ func settings(t *testing.T, database dbtest.Database, listen string) string {
 	t.Helper()
 	dir := t.TempDir()
 	secret, migrateSecret := databaseFiles(t, dir, database)
+	kekFile := filepath.Join(dir, "kek")
 	path := filepath.Join(dir, "panel.json")
 	// The TTL value is a test parameter only; the release value is chosen later (ADR-0013).
-	body := fmt.Sprintf(`{"listen":%q,"database_url_file":%q,"migrate_database_url_file":%q,"authorization_lease_ttl":"1h","shutdown_timeout":"5s"}`,
-		listen, secret, migrateSecret)
+	body := fmt.Sprintf(`{"listen":%q,"database_url_file":%q,"migrate_database_url_file":%q,"kek_file":%q,"authorization_lease_ttl":"1h","shutdown_timeout":"5s"}`,
+		listen, secret, migrateSecret, kekFile)
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}

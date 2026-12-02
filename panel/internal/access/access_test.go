@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -76,5 +77,32 @@ func TestApplyChangesACopyAndRefusesDivergence(t *testing.T) {
 func TestFromEntriesRefusesRepeats(t *testing.T) {
 	if _, err := FromEntries([]Entry{NewEntry(idA, user, 1, nil, nil), NewEntry(idA, user, 2, nil, nil)}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("repeated entry: %v", err)
+	}
+}
+
+// The order must come from the sort, not from the map: with two entries a
+// comparator that never says "less" still gave the right order in about
+// half of the runs (Go randomises map iteration), so the mutation "canonical
+// order of entries" survived a full run on the test VPS (2026-12-02). With
+// sixteen entries read many times, a wrong comparator cannot pass by chance.
+func TestEntriesAreSortedWhateverTheMapOrder(t *testing.T) {
+	var entries []Entry
+	for i := 15; i >= 0; i-- {
+		entries = append(entries, NewEntry(fmt.Sprintf("00000000-0000-4000-8000-0000000001%02x", i), user, 1, nil, nil))
+	}
+	s, err := FromEntries(entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for round := 0; round < 20; round++ {
+		got := s.Entries()
+		if len(got) != 16 {
+			t.Fatalf("%d entries", len(got))
+		}
+		for i, e := range got {
+			if want := fmt.Sprintf("00000000-0000-4000-8000-0000000001%02x", i); e.EntitlementID != want {
+				t.Fatalf("round %d: entry %d is %s, want %s", round, i, e.EntitlementID, want)
+			}
+		}
 	}
 }

@@ -32,6 +32,7 @@ import (
 	"github.com/1mishots/mimas/panel/internal/pki"
 	"github.com/1mishots/mimas/panel/internal/schema"
 	"github.com/1mishots/mimas/panel/internal/server"
+	"github.com/1mishots/mimas/panel/internal/usage"
 )
 
 // ADR-0019 over real TLS 1.3: enrollment, mTLS identity from the certificate
@@ -105,7 +106,7 @@ func newEnvTiming(t *testing.T, timing Timing, adjust ...func(*http.Server)) *en
 	cmds := commands.New(pool)
 	logger := slog.New(slog.NewJSONHandler(logs, nil))
 	// The same wrapping as the panel: access log around the control handler.
-	srv := server.New(api.AccessLog(logger, NewHandler(store, cmds, accessstate.New(pool), logger, timing)))
+	srv := server.New(api.AccessLog(logger, NewHandler(store, cmds, accessstate.New(pool), usage.New(pool), logger, timing)))
 	for _, f := range adjust {
 		f(srv)
 	}

@@ -26,6 +26,7 @@ import (
 	"github.com/1mishots/mimas/panel/internal/commands"
 	"github.com/1mishots/mimas/panel/internal/nodes"
 	"github.com/1mishots/mimas/panel/internal/pki"
+	"github.com/1mishots/mimas/panel/internal/usage"
 )
 
 const maxBodyBytes = 64 << 10
@@ -56,6 +57,7 @@ type handler struct {
 	store  *nodes.Store
 	cmds   *commands.Store
 	access *accessstate.Store
+	usage  *usage.Store
 	logger *slog.Logger
 	timing Timing
 }
@@ -75,16 +77,17 @@ type Timing struct {
 var DefaultTiming = Timing{StreamTick: time.Second, StreamSilence: 30 * time.Second, StreamWrite: writeTimeout}
 
 // Handler returns the control endpoint routes with DefaultTiming.
-func Handler(store *nodes.Store, cmds *commands.Store, access *accessstate.Store, logger *slog.Logger) http.Handler {
-	return NewHandler(store, cmds, access, logger, DefaultTiming)
+func Handler(store *nodes.Store, cmds *commands.Store, access *accessstate.Store, ledger *usage.Store, logger *slog.Logger) http.Handler {
+	return NewHandler(store, cmds, access, ledger, logger, DefaultTiming)
 }
 
 // NewHandler returns the control endpoint routes.
-func NewHandler(store *nodes.Store, cmds *commands.Store, access *accessstate.Store, logger *slog.Logger, timing Timing) http.Handler {
+func NewHandler(store *nodes.Store, cmds *commands.Store, access *accessstate.Store, ledger *usage.Store, logger *slog.Logger,
+	timing Timing) http.Handler {
 	if timing.StreamWrite <= 0 {
 		timing.StreamWrite = writeTimeout
 	}
-	h := &handler{store: store, cmds: cmds, access: access, logger: logger, timing: timing}
+	h := &handler{store: store, cmds: cmds, access: access, usage: ledger, logger: logger, timing: timing}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/stream", h.node(h.stream))
 	mux.HandleFunc("POST /v1/enroll", h.enroll)
@@ -94,6 +97,7 @@ func NewHandler(store *nodes.Store, cmds *commands.Store, access *accessstate.St
 	mux.HandleFunc("POST /v1/commands/ack", h.node(h.ack))
 	mux.HandleFunc("POST /v1/access/pull", h.node(h.accessPull))
 	mux.HandleFunc("POST /v1/access/applied", h.node(h.accessApplied))
+	mux.HandleFunc("POST /v1/usage", h.node(h.deliverUsage))
 	return mux
 }
 
@@ -134,7 +138,7 @@ func (h *handler) fail(w http.ResponseWriter, operation string, err error) {
 	case errors.As(err, &tooLarge):
 		reply(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "too_large"})
 	case errors.Is(err, errBadJSON), errors.Is(err, nodes.ErrInvalidCSR), errors.Is(err, nodes.ErrInvalid), errors.Is(err, commands.ErrInvalid),
-		errors.Is(err, accessstate.ErrInvalid):
+		errors.Is(err, accessstate.ErrInvalid), errors.Is(err, usage.ErrInvalid):
 		reply(w, http.StatusBadRequest, map[string]string{"error": "bad_request", "message": err.Error()})
 	case errors.Is(err, accessstate.ErrNotFound):
 		reply(w, http.StatusNotFound, map[string]string{"error": "not_found", "message": "say hello first"})

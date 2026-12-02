@@ -52,6 +52,11 @@ type Agent struct {
 	// means the sets match, not that the confirmation arrived (Codex review
 	// of PR #27), so a version above it is confirmed again.
 	recorded int64
+
+	// Engine is the double of the engine's per-right counters (step 7).
+	Engine  *Engine
+	journal journal
+	loseAck bool
 }
 
 // Enroll registers a node with its one-time token over TLS that trusts only
@@ -65,7 +70,7 @@ func Enroll(ctx context.Context, addr string, roots *x509.CertPool, token string
 	if err != nil {
 		return nil, err
 	}
-	a := &Agent{addr: addr, roots: roots, set: access.Set{}}
+	a := &Agent{addr: addr, roots: roots, set: access.Set{}, Engine: &Engine{}, journal: journal{maxQueue: 4096}}
 	a.client = a.newClient(nil)
 	var out struct {
 		NodeID      string `json:"node_id"`

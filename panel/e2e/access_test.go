@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -139,6 +140,29 @@ func TestAccessStateReachesTheTestAgent(t *testing.T) {
 	if bob := after["bob"]; bob["state"] != "denied" || bob["confirmed"] != true {
 		t.Fatalf("revoked right: %v", bob)
 	}
+	// Step 7 (ADR-0012): usage of the rights the agent serves reaches the
+	// ledger; a lost acknowledgement before the panel restarts is repaired
+	// by resending after it, without doubling.
+	aliceID, carolID := after["alice"]["entitlement_id"].(string), after["carol"]["entitlement_id"].(string)
+	if err := agent.StartEngine("run-1", []string{aliceID, carolID}); err != nil {
+		t.Fatal(err)
+	}
+	agent.Engine.Traffic(aliceID, 1000, 20000)
+	agent.Engine.Traffic(carolID, 30, 400)
+	if err := agent.Collect(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := agent.Deliver(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	agent.Engine.Traffic(aliceID, 5, 6)
+	if err := agent.Collect(); err != nil {
+		t.Fatal(err)
+	}
+	agent.LoseNextUsageAck()
+	if _, err := agent.Deliver(ctx, nil); !errors.Is(err, testagent.ErrAckLost) {
+		t.Fatalf("lost acknowledgement: %v", err)
+	}
 	stopStream()
 	<-streamDone
 	first.stop(t)
@@ -147,6 +171,30 @@ func TestAccessStateReachesTheTestAgent(t *testing.T) {
 	// snapshot of the same version.
 	second := start(t, binary, cfg)
 	second.ready(t, listen)
+	if acked, err := agent.Deliver(ctx, nil); err != nil || acked != 3 || len(agent.Pending()) != 0 {
+		t.Fatalf("resend after the restart: acked %d, %v, %d pending", acked, err, len(agent.Pending()))
+	}
+	usageOf := func(externalID string) map[string]any {
+		return c.must(200, "GET", "/api/v1/entitlements/"+externalID+"/usage", rights, nil)["usage"].(map[string]any)
+	}
+	if u := usageOf("alice"); u["up"].(float64) != 1005 || u["down"].(float64) != 20006 || u["uncertain"] != false {
+		t.Fatalf("alice's usage: %v", u)
+	}
+	if u := usageOf("carol"); u["up"].(float64) != 30 || u["down"].(float64) != 400 {
+		t.Fatalf("carol's usage: %v", u)
+	}
+	// The engine dies with bytes after the last reading: carol's tail is
+	// unknown, so her usage is uncertain.
+	agent.Engine.Traffic(carolID, 9, 9)
+	if err := agent.StartEngine("run-2", []string{aliceID, carolID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := agent.Deliver(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if u := usageOf("carol"); u["up"].(float64) != 30 || u["uncertain"] != true {
+		t.Fatalf("carol after a lost tail: %v", u)
+	}
 	seqBefore, hashBefore, _ := agent.State()
 	agent.LoseState()
 	if err := agent.Sync(ctx); err != nil {

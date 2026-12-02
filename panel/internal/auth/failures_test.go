@@ -11,7 +11,8 @@ import (
 
 // ADR-0025: failed logins under unknown names are counted per window apart
 // from the audit log, then a closed window becomes one appended record. The
-// name itself is never stored (people type passwords into it). A failed
+// name is written neither in the log nor in the window counter (people
+// type passwords into it; the lock counter keeps only a key of it). A failed
 // login under a real name stays a record of its own. No record of the log is
 // ever updated.
 

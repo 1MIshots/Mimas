@@ -59,7 +59,8 @@ func TestTheApplicationRoleHasDataRightsOnly(t *testing.T) {
 		}
 		tables++
 		appendOnly := name == "audit_events"
-		if !sel || !ins || upd == appendOnly || del == appendOnly || trunc || ref || trig {
+		keyTable := name == "encryption_keys" || name == "keyring_control"
+		if !sel || !ins || upd == appendOnly || del != (!appendOnly && !keyTable) || trunc || ref || trig {
 			t.Errorf("%s: select %v insert %v update %v delete %v truncate %v references %v trigger %v",
 				name, sel, ins, upd, del, trunc, ref, trig)
 		}

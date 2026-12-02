@@ -76,7 +76,9 @@
 `mimas_app`.
 
 **Сначала — на копии.** Порядок ниже один раз выполняется на копии базы
-(`pg_dump` → новая база), и только потом — на рабочей.
+(`pg_dump` → новая база), и только потом — на рабочей. На тестовом VPS
+это делает скрипт [`panel/tools/rehearse-a1-roles.sh`](../../panel/tools/rehearse-a1-roles.sh)
+(результат — в [`panel/DB-ROLES-REPORT.md`](../../panel/DB-ROLES-REPORT.md)).
 
 1. Остановите панель: `sudo systemctl stop mimas-panel`.
 2. Сделайте копию базы:

@@ -667,7 +667,7 @@ CASES = [
      "return nil", "TestEveryChangeIsAuditedWithoutSecrets"),
     ("a rights event is recorded", API, "../entitlements/store.go", "if err := audit.Record(ctx, tx, audit.Event{Action: \"entitlement.event\",",
      "if err := audit.Record(ctx, tx, audit.Event{Action: \"entitlement.event\" + \"x\",", "TestEveryChangeIsAuditedWithoutSecrets"),
-    ("a failed login is recorded", API, "../auth/service.go", "\t\ts.loginFailed(ctx, username, \"invalid_credentials\")\n", "",
+    ("a failed login is recorded", API, "../auth/service.go", "\t\ts.loginFailed(ctx, username, \"invalid_credentials\", known)\n", "",
      "TestEveryChangeIsAuditedWithoutSecrets"),
     ("a token revocation is recorded", API, "../auth/service.go",
      "return audit.Record(ctx, tx, audit.Event{Action: \"api_token.revoke\", TargetKind: \"api_token\", TargetID: id})",

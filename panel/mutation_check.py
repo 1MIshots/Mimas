@@ -875,8 +875,20 @@ def main():
     # MIMAS_MUTATION_FILTER=<text> runs only the cases whose name contains it
     # (a quick check while writing new cases; CI always runs all of them).
     only = os.environ.get("MIMAS_MUTATION_FILTER", "")
+    # MIMAS_MUTATION_BASE=<commit> runs only the cases that the change since
+    # that commit can affect (pull requests in CI; mutation_select.py says
+    # how). A full CI run leaves it unset and runs every case.
+    chosen, base = None, os.environ.get("MIMAS_MUTATION_BASE", "")
+    if base:
+        import mutation_select
+        chosen, reason = mutation_select.select_from_git(ROOT, base, CASES, GO)
+        print(f"selection against {base[:12]}: {reason}" + ("" if chosen is not None else ", running every case"),
+              flush=True)
+
+    def wanted(name):
+        return (not only or only in name) and (chosen is None or name in chosen)
     for name, package, filename, original, replacement, pattern in CASES:
-        if only and only not in name:
+        if not wanted(name):
             continue
         if package in NEEDS_DATABASE and not has_database:
             skipped += 1
@@ -904,8 +916,9 @@ def main():
                 continue
             caught += 1
             print("CAUGHT " + name, flush=True)
-    total = sum(1 for c in CASES if not only or only in c[0])
-    print(f"{caught}/{total} panel mutations caught" + (f", {skipped} skipped without a database" if skipped else ""))
+    total = sum(1 for c in CASES if wanted(c[0]))
+    print(f"{caught}/{total} panel mutations caught" + (f", {skipped} skipped without a database" if skipped else "")
+          + (f" (selected {total} of {len(CASES)} for the change)" if chosen is not None else ""))
     if survived:
         raise SystemExit("surviving or invalid mutations:\n" + "\n".join(survived))
     if os.environ.get("MIMAS_TEST_DATABASE_REQUIRED") == "1" and skipped:

@@ -317,23 +317,34 @@ func (s *Service) hash(ctx context.Context, password string) (string, error) {
 	return s.newHash(password)
 }
 
+// throttleKey is the key of a name's failure counter (Codex review of #38):
+// the throttle counts every attempt, unknown names included, and people type
+// passwords into the name field, so the typed string is not stored. The
+// key is unkeyed: with the database, a short or common string can be found
+// again by trying candidates (migration 00015 says so too).
+func throttleKey(username string) []byte {
+	return digest("mimas-login-throttle-v1\n" + username)
+}
+
 // reserveAttempt counts this attempt before any password is checked, so
 // parallel guesses cannot pass the limit. It returns a LockedError when the
-// username is locked or this attempt exceeds the limit.
+// username is locked or this attempt exceeds the limit. The counter is kept
+// per name, under throttleKey of it.
 func (s *Service) reserveAttempt(ctx context.Context, username string) error {
+	key := throttleKey(username)
 	if _, err := s.pool.Exec(ctx, `DELETE FROM mimas.login_throttle WHERE last_failure_at < now() - $1::interval
 		AND (locked_until IS NULL OR locked_until < now())`, interval(s.policy.ThrottleRetention)); err != nil {
 		return err
 	}
 	var attempts int
-	err := s.pool.QueryRow(ctx, `INSERT INTO mimas.login_throttle AS t (username, failures, window_started_at, last_failure_at)
+	err := s.pool.QueryRow(ctx, `INSERT INTO mimas.login_throttle AS t (name_key, failures, window_started_at, last_failure_at)
 		VALUES ($1, 1, now(), now())
-		ON CONFLICT (username) DO UPDATE SET
+		ON CONFLICT (name_key) DO UPDATE SET
 			failures = CASE WHEN t.locked_until <= now() OR (t.locked_until IS NULL AND t.window_started_at <= now() - $2::interval) THEN 1 ELSE t.failures + 1 END,
 			window_started_at = CASE WHEN t.locked_until <= now() OR (t.locked_until IS NULL AND t.window_started_at <= now() - $2::interval) THEN now() ELSE t.window_started_at END,
 			locked_until = CASE WHEN t.locked_until <= now() THEN NULL ELSE t.locked_until END,
 			last_failure_at = now()
-		RETURNING failures`, username, interval(s.policy.FailureWindow)).Scan(&attempts)
+		RETURNING failures`, key, interval(s.policy.FailureWindow)).Scan(&attempts)
 	if err != nil {
 		return err
 	}
@@ -343,8 +354,8 @@ func (s *Service) reserveAttempt(ctx context.Context, username string) error {
 		var seconds float64
 		if err := s.pool.QueryRow(ctx, `UPDATE mimas.login_throttle
 			SET locked_until = CASE WHEN locked_until > now() THEN locked_until ELSE now() + $2::interval END
-			WHERE username = $1 RETURNING extract(epoch FROM locked_until - now())::float8`,
-			username, interval(s.policy.Lockout)).Scan(&seconds); err != nil {
+			WHERE name_key = $1 RETURNING extract(epoch FROM locked_until - now())::float8`,
+			key, interval(s.policy.Lockout)).Scan(&seconds); err != nil {
 			return err
 		}
 		return &LockedError{RetryAfter: time.Duration(seconds * float64(time.Second))}
@@ -390,7 +401,7 @@ func (s *Service) Login(ctx context.Context, username, password string) (Session
 	}
 	session := Session{Token: token}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `DELETE FROM mimas.login_throttle WHERE username = $1`, username); err != nil {
+		if _, err := tx.Exec(ctx, `DELETE FROM mimas.login_throttle WHERE name_key = $1`, throttleKey(username)); err != nil {
 			return err
 		}
 		var sessionID string
@@ -410,8 +421,9 @@ func (s *Service) Login(ctx context.Context, username, password string) (Session
 
 // loginFailed records a refused login (MIM-SEC-004). Under a real name it
 // is a record of its own; under an unknown name only a counter of the
-// current window grows, apart from the log, and the name is not stored at
-// all (ADR-0025): a stream of guessed names cannot grow the log. Both are
+// current window grows, apart from the log, and the name is written neither
+// there nor in the log (ADR-0025): a stream of guessed names cannot grow the
+// log. The throttle keeps only throttleKey of the name. Both are
 // best effort: a failure to write does not turn the refusal into an internal
 // error, so it cannot help an attacker either.
 func (s *Service) loginFailed(ctx context.Context, username, reason string, known bool) {

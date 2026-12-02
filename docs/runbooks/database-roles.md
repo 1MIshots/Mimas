@@ -52,15 +52,17 @@
      -c "CREATE ROLE mimas_owner LOGIN PASSWORD '$OWNER_PW'" \
      -c "CREATE ROLE mimas_app LOGIN PASSWORD '$APP_PW'" \
      -c "CREATE DATABASE mimas OWNER mimas_owner"
+   # файлы создаются пустыми и сразу 600: пароль ни на миг не лежит в открытом файле
+   sudo install -m 600 /dev/null /etc/mimas/migrate-database-url
+   sudo install -m 600 /dev/null /etc/mimas/database-url
    echo "postgres://mimas_owner:$OWNER_PW@127.0.0.1:5432/mimas" | sudo tee /etc/mimas/migrate-database-url >/dev/null
    echo "postgres://mimas_app:$APP_PW@127.0.0.1:5432/mimas" | sudo tee /etc/mimas/database-url >/dev/null
-   sudo chmod 600 /etc/mimas/migrate-database-url /etc/mimas/database-url
    unset OWNER_PW APP_PW
    ```
 
 2. Примените миграции **под владельцем**:
    `sudo mimas-panel migrate -config /etc/mimas/panel.json`.
-   Должно получиться: `applied migrations [...]; schema is at version 14`.
+   Должно получиться: `applied migrations [...]; schema is at version 15`.
    Если роли `mimas_app` нет, миграция остановится с понятной ошибкой
    `role mimas_app does not exist`.
 3. Запустите `serve` как обычно. В журнале службы должно быть
@@ -81,16 +83,26 @@
 (результат — в [`panel/DB-ROLES-REPORT.md`](../../panel/DB-ROLES-REPORT.md)).
 
 1. Остановите панель: `sudo systemctl stop mimas-panel`.
-2. Сделайте копию базы:
-   `sudo -u postgres pg_dump --format=custom --file=/root/mimas-before-roles.dump mimas`.
+2. Сделайте копию базы. `pg_dump` работает от имени `postgres`, а у
+   `postgres` нет доступа к `/root`, поэтому файл создаёт оболочка root, а
+   `pg_dump` пишет в неё (так копия сразу получается с правами 600):
+
+   ```sh
+   sudo sh -c 'umask 077 && sudo -u postgres pg_dump --format=custom mimas > /root/mimas-before-roles.dump'
+   echo "код завершения: $?"                                  # должно быть 0
+   sudo stat -c '%a %U:%G %s' /root/mimas-before-roles.dump  # должно быть 600 root:root и размер больше 0
+   sudo sh -c 'sudo -u postgres pg_restore --list < /root/mimas-before-roles.dump' | grep -c 'TABLE DATA'  # число больше 0
+   ```
+
+   Если код не 0 или файла нет — дальше не идите.
 3. Создайте `mimas_app` и её файл (имя старой роли подставьте своё вместо
    `<старая роль>`; оно есть в старом файле строки подключения):
 
    ```sh
    APP_PW=$(openssl rand -hex 24)
    sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE mimas_app LOGIN PASSWORD '$APP_PW'"
+   sudo install -m 600 /dev/null /etc/mimas/database-url.new
    echo "postgres://mimas_app:$APP_PW@127.0.0.1:5432/mimas" | sudo tee /etc/mimas/database-url.new >/dev/null
-   sudo chmod 600 /etc/mimas/database-url.new
    unset APP_PW
    ```
 
@@ -101,9 +113,10 @@
    `"migrate_database_url_file": "/etc/mimas/migrate-database-url"`.
 5. Обновите программу и примените миграции:
    `sudo mimas-panel migrate -config /etc/mimas/panel.json`. Должно
-   получиться: `applied migrations [13 14]`. Миграция 13 выдаёт права
+   получиться: `applied migrations [13 14 15]`. Миграция 13 выдаёт права
    `mimas_app`, миграция 14 добавляет очистку журнала и счётчики
-   неудачных входов.
+   неудачных входов, миграция 15 хранит в счётчике блокировки ключ имени
+   вместо самого имени (действующие блокировки сохраняются).
 6. Если старая роль A1 — суперпользователь или может создавать базы и
    роли, отберите эти атрибуты: владельцу схемы они не нужны
    (`ALTER ROLE <старая роль> NOSUPERUSER NOCREATEDB NOCREATEROLE`).
@@ -111,10 +124,23 @@
    - в журнале службы — `mimas-panel listening`;
    - вход администратора работает, ноды и права на месте;
    - журнал аудита на месте (страница `GET /api/v1/audit`).
-8. Если что-то не так — **откат**: остановите панель, верните старые файлы
-   (`migrate-database-url` → `database-url`), восстановите копию
-   (`pg_restore --clean --if-exists -d mimas /root/mimas-before-roles.dump`
-   под `postgres`) и запустите прежнюю версию программы.
+8. Если что-то не так — **откат**. База пересоздаётся целиком:
+   `pg_restore --clean` удалил бы только то, что есть в копии, и оставил бы
+   объекты новых миграций.
+
+   ```sh
+   sudo systemctl stop mimas-panel
+   sudo -u postgres dropdb mimas
+   sudo -u postgres createdb -O <старая роль> mimas
+   sudo sh -c 'sudo -u postgres pg_restore --exit-on-error --single-transaction -d mimas < /root/mimas-before-roles.dump'
+   echo "код завершения: $?"   # должно быть 0
+   sudo mv /etc/mimas/database-url /etc/mimas/database-url.mimas_app
+   sudo mv /etc/mimas/migrate-database-url /etc/mimas/database-url
+   ```
+
+   Уберите `migrate_database_url_file` из `/etc/mimas/panel.json`,
+   поставьте прежнюю версию программы и запустите её. Роль `mimas_app`
+   можно оставить: без прав в базе она ничего не может.
 
 **Тестовый кластер, где `mimas_app` уже есть как группа** (так делают
 тесты: `dbtest` создаёт `mimas_app` без входа и свои роли для каждого

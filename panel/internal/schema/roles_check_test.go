@@ -83,6 +83,11 @@ func TestServeRefusesTheOwnerAndOverPrivilegedRoles(t *testing.T) {
 		{"a role with CREATE on the schema", nil, func(t *testing.T, d dbtest.Database) error {
 			return execAs(t, d.OwnerURL, "GRANT CREATE ON SCHEMA mimas TO "+ident(d.AppRole))
 		}, "create on schema mimas"},
+		// Codex review of #38: CREATE on the database lets a role create new
+		// schemas; neither CREATEDB nor CREATE on a schema covers it.
+		{"a role with CREATE on the database", nil, func(t *testing.T, d dbtest.Database) error {
+			return execAs(t, dbtest.InDatabase(t, d.Name), "GRANT CREATE ON DATABASE "+ident(d.Name)+" TO "+ident(d.AppRole))
+		}, "has create on the database"},
 		{"a role with CREATE on public", nil, func(t *testing.T, d dbtest.Database) error {
 			return execAs(t, dbtest.InDatabase(t, d.Name), "GRANT CREATE ON SCHEMA public TO "+ident(d.AppRole))
 		}, "create on schema public"},
@@ -99,7 +104,15 @@ func TestServeRefusesTheOwnerAndOverPrivilegedRoles(t *testing.T) {
 		// check of predefined roles refuses it.
 		{"a member of pg_execute_server_program", nil, func(t *testing.T, d dbtest.Database) error {
 			return execAs(t, dbtest.AdminURL(t), "GRANT pg_execute_server_program TO "+ident(d.AppRole))
-		}, "is a member of pg_execute_server_program"},
+		}, "is a member of the predefined role pg_execute_server_program"},
+		// Codex review of #38: every predefined role is refused, not a list of
+		// five — reading all data and signalling other backends included.
+		{"a member of pg_read_all_data", nil, func(t *testing.T, d dbtest.Database) error {
+			return execAs(t, dbtest.AdminURL(t), "GRANT pg_read_all_data TO "+ident(d.AppRole))
+		}, "is a member of the predefined role pg_read_all_data"},
+		{"a member of pg_signal_backend", nil, func(t *testing.T, d dbtest.Database) error {
+			return execAs(t, dbtest.AdminURL(t), "GRANT pg_signal_backend TO "+ident(d.AppRole))
+		}, "is a member of the predefined role pg_signal_backend"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

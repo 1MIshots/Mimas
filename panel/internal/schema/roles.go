@@ -13,20 +13,19 @@ import (
 // serve (ADR-0025, owner's answer to В19).
 var ErrRole = errors.New("the database role is not allowed to serve")
 
-// predefinedRoles give powers over the whole database or the server.
-var predefinedRoles = []string{"pg_database_owner", "pg_write_all_data", "pg_read_server_files",
-	"pg_write_server_files", "pg_execute_server_program"}
-
 // CheckApplicationRole refuses a connection that could act as an
 // over-privileged role. It checks the session's role and every role the
 // session may become or inherit from — any membership, direct or through
 // other roles, with or without INHERIT (a SET ROLE away). Refused, for any
 // of these roles: a superuser, or a role that may create roles or databases,
 // replicate or bypass row security; the owner of the schema mimas, of an
-// object in it or of the database; a predefined role with powers over all
-// data or the server; CREATE on mimas or public; UPDATE or DELETE on the
-// audit log or TRUNCATE on any table. `serve` and `setup-token` run only
-// after this check; `migrate` uses the owner's connection instead.
+// object in it or of the database; any predefined role (pg_*: the panel
+// needs none, and each gives powers beyond its own data — reading all
+// data, signalling other sessions, server files; Codex review of #38);
+// CREATE on the database (new schemas), on mimas or on public; UPDATE or
+// DELETE on the audit log or TRUNCATE on any table. `serve` and
+// `setup-token` run only after this check; `migrate` uses the owner's
+// connection instead.
 func CheckApplicationRole(ctx context.Context, pool *pgxpool.Pool) error {
 	rows, err := pool.Query(ctx, `SELECT rolname FROM pg_roles WHERE pg_has_role(session_user, oid, 'MEMBER')
 		ORDER BY rolname <> session_user, rolname`)
@@ -48,6 +47,10 @@ func CheckApplicationRole(ctx context.Context, pool *pgxpool.Pool) error {
 	}
 	var problems []string
 	for _, role := range roles {
+		// pg_ names are reserved for the predefined roles of PostgreSQL.
+		if strings.HasPrefix(role, "pg_") {
+			problems = append(problems, fmt.Sprintf("%s: is a member of the predefined role %s", roles[0], role))
+		}
 		found, err := roleProblems(ctx, pool, role)
 		if err != nil {
 			return errors.New("the database role could not be checked")
@@ -105,17 +108,9 @@ func roleProblems(ctx context.Context, pool *pgxpool.Pool, user string) ([]strin
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	for _, role := range predefinedRoles {
-		var member bool
-		if err := pool.QueryRow(ctx, `SELECT pg_has_role($1, $2, 'MEMBER')`, user, role).Scan(&member); err != nil {
-			return nil, err
-		}
-		if member {
-			problems = append(problems, "is a member of "+role)
-		}
-	}
-	var createMimas, createPublic, auditChange, truncate bool
+	var createDatabase, createMimas, createPublic, auditChange, truncate bool
 	if err := pool.QueryRow(ctx, `SELECT
+			has_database_privilege($1, current_database(), 'CREATE'),
 			coalesce(has_schema_privilege($1, 'mimas', 'CREATE'), false),
 			coalesce(has_schema_privilege($1, 'public', 'CREATE'), false),
 			-- By oid: a name would need USAGE on mimas, which a refused role may lack.
@@ -124,8 +119,11 @@ func roleProblems(ctx context.Context, pool *pgxpool.Pool, user string) ([]strin
 				AND (has_table_privilege($1, c.oid, 'UPDATE') OR has_table_privilege($1, c.oid, 'DELETE'))),
 			EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 				WHERE n.nspname = 'mimas' AND c.relkind IN ('r', 'p') AND has_table_privilege($1, c.oid, 'TRUNCATE'))`,
-		user).Scan(&createMimas, &createPublic, &auditChange, &truncate); err != nil {
+		user).Scan(&createDatabase, &createMimas, &createPublic, &auditChange, &truncate); err != nil {
 		return nil, err
+	}
+	if createDatabase {
+		problems = append(problems, "has create on the database")
 	}
 	if createMimas {
 		problems = append(problems, "has create on schema mimas")

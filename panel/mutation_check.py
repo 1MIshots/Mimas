@@ -33,6 +33,7 @@ MIGRATION = "../../migrations/00001_identity.sql"  # relative to the schema pack
 MAIN = "../cmd/mimas-panel/main.go"  # relative to the e2e package
 MIGRATION13 = "../../migrations/00013_database_roles.sql"  # relative to a package under panel/internal
 MIGRATION14 = "../../migrations/00014_audit_retention.sql"  # relative to a package under panel/internal
+MIGRATION15 = "../../migrations/00015_login_throttle_key.sql"  # relative to a package under panel/internal
 # These packages need PostgreSQL; without MIMAS_TEST_DATABASE_URL their cases are skipped, not caught.
 NEEDS_DATABASE = {SCHEMA, E2E, AUTH, API, ENT, NODES, CONTROL, CMD, STATE, USAGE, LEASES, AUDIT}
 CASES = [
@@ -878,8 +879,10 @@ CASES = [
      "TestServeRefusesTheOwnerAndOverPrivilegedRoles"),
     ("TRUNCATE is refused", SCHEMA, "roles.go", "\tif truncate {", "\tif false {",
      "TestServeRefusesTheOwnerAndOverPrivilegedRoles"),
-    ("predefined powerful roles are refused", SCHEMA, "roles.go", "\t\tif member {", "\t\tif false {",
-     "TestServeRefusesTheOwnerAndOverPrivilegedRoles"),
+    ("predefined roles are refused", SCHEMA, "roles.go", 'if strings.HasPrefix(role, "pg_") {', "if false {",
+     "TestServeRefusesTheOwnerAndOverPrivilegedRoles|TestCodexServeRefusesOtherClusterWideRoles"),
+    ("CREATE on the database is refused", SCHEMA, "roles.go", "\tif createDatabase {", "\tif false {",
+     "TestServeRefusesTheOwnerAndOverPrivilegedRoles|TestCodexServeRefusesCreateOnDatabase"),
     ("serve checks its role", E2E, MAIN, "\tif err := schema.CheckApplicationRole(checkCtx, pool); err != nil {",
      "\tif err := error(nil); err != nil {", "TestServeRefusesTheOwnersConnection"),
     ("migrate connects as the owner", E2E, MAIN, "applied, err := schema.Migrate(ctx, cfg.MigrateDatabaseURL())",
@@ -938,6 +941,18 @@ CASES = [
     ("a written window is removed", AUTH, "service.go", "err := tx.QueryRow(ctx, `DELETE FROM mimas.login_failure_windows WHERE window_start = (",
      "err := tx.QueryRow(ctx, `UPDATE mimas.login_failure_windows SET locked = locked WHERE window_start = (",
      "TestFailuresUnderUnknownNamesBecomeOneRecordPerWindow"),
+    # Codex review of #38: the throttle keeps a key of the name, not the name.
+    ("the throttle key is the documented digest", AUTH, "service.go", 'return digest("mimas-login-throttle-v1\\n" + username)',
+     "return digest(username)", "TestTheThrottleKeyIsTheDocumentedDigest|TestCodexUnknownLoginIsNotStoredAsPlaintext"),
+    ("the throttle keeps one counter per name", AUTH, "service.go", "\tkey := throttleKey(username)", '\tkey := throttleKey("")',
+     "TestTheThrottleKeyKeepsOneCounterPerName"),
+    ("a successful login clears its own counter", AUTH, "service.go",
+     "DELETE FROM mimas.login_throttle WHERE name_key = $1`, throttleKey(username)",
+     'DELETE FROM mimas.login_throttle WHERE name_key = $1`, throttleKey("")',
+     "TestLoginIsLockedAfterRepeatedFailuresEvenWithTheRightPassword|TestSuccessfulLoginResetsTheFailureCount"),
+    ("migration 15 keys old names like the login code", SCHEMA, MIGRATION15,
+     "sha256(convert_to('mimas-login-throttle-v1' || chr(10) || username, 'UTF8'))", "sha256(convert_to(username, 'UTF8'))",
+     "TestTheThrottleKeepsItsLocksAcrossTheKeyMigration"),
 ]
 
 

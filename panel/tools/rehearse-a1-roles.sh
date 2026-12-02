@@ -16,6 +16,7 @@ APP_ROLE=mimas_a1r_app
 LIVE=mimas_a1r_live
 COPY=mimas_a1r_copy
 PORT=18431
+DUMP=/root/mimas-a1r-before-roles.dump
 psql_pg() { sudo -n -u postgres psql -v ON_ERROR_STOP=1 -Atq "$@"; }
 cleanup() {
   set +e
@@ -23,7 +24,8 @@ cleanup() {
   psql_pg -c "DROP DATABASE IF EXISTS $LIVE WITH (FORCE)" -c "DROP DATABASE IF EXISTS $COPY WITH (FORCE)" \
     -c "DROP ROLE IF EXISTS $APP_ROLE" -c "DROP ROLE IF EXISTS $OLD_ROLE" >/dev/null
   rm -rf "$W"
-  echo "cleanup: databases, roles and the temporary directory removed"
+  sudo -n rm -f "$DUMP"
+  echo "cleanup: databases, roles, the copy in /root and the temporary directory removed"
 }
 trap cleanup EXIT
 step() { echo "== $*"; }
@@ -96,10 +98,19 @@ counts() { # url
 BEFORE=$(counts "$(cat "$W/a1-database-url")")
 echo "A1 data: $BEFORE"
 
-step "the copy: pg_dump of the A1 database into a new database"
-sudo -n -u postgres pg_dump --format=custom "$LIVE" > "$W/a1.dump"
+step "runbook step 2, exactly as documented: the backup into /root"
+# docs/runbooks/database-roles.md, with the database name of this rehearsal
+sudo -n sh -c "umask 077 && sudo -u postgres pg_dump --format=custom $LIVE > $DUMP"
+echo "backup exit code: $?"
+PERMS=$(sudo -n stat -c '%a %U:%G' "$DUMP")
+SIZE=$(sudo -n stat -c '%s' "$DUMP")
+TABLES=$(sudo -n sh -c "sudo -u postgres pg_restore --list < $DUMP" | grep -c 'TABLE DATA')
+echo "backup file: $PERMS, $SIZE bytes, $TABLES tables with data"
+test "$PERMS" = "600 root:root" && test "$SIZE" -gt 0 && test "$TABLES" -gt 0
+
+step "the copy: the backup restored into a new database (the runbook's restore form)"
 psql_pg -c "CREATE DATABASE $COPY OWNER $OLD_ROLE"
-sudo -n -u postgres pg_restore --exit-on-error -d "$COPY" < "$W/a1.dump"
+sudo -n sh -c "sudo -u postgres pg_restore --exit-on-error --single-transaction -d $COPY < $DUMP"
 url_file "$W/copy-owner-url" "$OLD_ROLE" "$OLD_PW" "$COPY"
 COPIED=$(counts "$(cat "$W/copy-owner-url")")
 test "$COPIED" = "$BEFORE" && echo "copy matches the A1 data"
@@ -112,6 +123,10 @@ cat > "$W/a2.json" <<EOF
 {"listen":"127.0.0.1:$PORT","database_url_file":"$W/copy-app-url","migrate_database_url_file":"$W/copy-owner-url","authorization_lease_ttl":"1h","shutdown_timeout":"5s","control":{"listen":"127.0.0.1:18432","ca_key_file":"$W/ca.key","ca_cert_file":"$W/ca.crt","server_names":["127.0.0.1"]}}
 EOF
 "$W/panel-a2" migrate -config "$W/a2.json"
+# The A1 throttle kept the typed unknown name; after migration 15 only its key is left.
+THROTTLE=$(psql "$(cat "$W/copy-owner-url")" -Atc "SELECT count(*) || ' rows, name kept: ' || coalesce(bool_or(row_to_json(t)::text LIKE '%nobody-here%'), false) FROM mimas.login_throttle t")
+echo "throttle after migration 15: $THROTTLE"
+test "$THROTTLE" = "1 rows, name kept: false"
 
 step "serve as mimas_app on the copy"
 "$W/panel-a2" serve -config "$W/a2.json" >"$W/a2.log" 2>&1 &
@@ -139,4 +154,22 @@ cat > "$W/wrong.json" <<EOF
 EOF
 if "$W/panel-a2" serve -config "$W/wrong.json" >"$W/wrong.log" 2>&1; then echo "serve ran as the owner (wrong)"; exit 1; fi
 grep -o 'the database role is not allowed to serve[^(]*' "$W/wrong.log" | head -1
+
+step "runbook step 8, rollback exactly as documented, on the copy"
+sudo -n -u postgres dropdb "$COPY"
+sudo -n -u postgres createdb -O "$OLD_ROLE" "$COPY"
+sudo -n sh -c "sudo -u postgres pg_restore --exit-on-error --single-transaction -d $COPY < $DUMP"
+echo "restore exit code: $?"
+ROLLED=$(counts "$(cat "$W/copy-owner-url")")
+VERSION=$(psql "$(cat "$W/copy-owner-url")" -Atc "SELECT max(version_id) FROM public.goose_db_version WHERE is_applied")
+echo "after the rollback: schema version $VERSION; $ROLLED"
+test "$VERSION" = 12 && test "$ROLLED" = "$BEFORE"
+cat > "$W/rollback.json" <<EOF
+{"listen":"127.0.0.1:$PORT","database_url_file":"$W/copy-owner-url","authorization_lease_ttl":"1h","shutdown_timeout":"5s","control":{"listen":"127.0.0.1:18432","ca_key_file":"$W/ca.key","ca_cert_file":"$W/ca.crt","server_names":["127.0.0.1"]}}
+EOF
+"$W/panel-a1" serve -config "$W/rollback.json" >"$W/rollback.log" 2>&1 &
+SERVE_PID=$!
+wait_ready || { echo "the A1 program did not start after the rollback"; exit 1; }
+expect 201 "POST /api/v1/sessions" POST /api/v1/sessions '' "{\"username\":\"admin\",\"password\":\"$ADMIN_PW\"}" && echo "the A1 program serves the restored copy; the administrator logs in"
+stop_serve
 echo "REHEARSAL OK"

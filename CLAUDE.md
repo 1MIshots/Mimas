@@ -57,7 +57,8 @@ gofmt -l .                      # должно быть пусто
 go vet ./...
 go test -race -count=1 ./...    # все тесты (симуляция A0-06 под -race ~3 мин)
 MIMAS_TEST_DATABASE_URL=postgres://… MIMAS_TEST_DATABASE_REQUIRED=1 go test -race $(go list ./panel/... | grep -v /panel/e2e$)  # с PostgreSQL 18; ./panel/e2e — отдельно (перезапускает PostgreSQL)
-python3 panel/mutation_check.py # мутации защит панели (с БД — и схемы/развёртывания); MIMAS_MUTATION_FILTER=<часть имени> — подмножество
+python3 panel/mutation_check.py # мутации защит панели (с БД — и схемы/развёртывания); MIMAS_MUTATION_FILTER=<часть имени> — подмножество; MIMAS_MUTATION_BASE=<коммит> — только затронутые изменением
+python3 -m unittest discover -s .github/ci -p 'test_*.py'   # скрипты CI (схема — docs/runbooks/ci.md); мутации: python3 .github/ci/mutation_check.py
 mimas-panel migrate -config …   # миграции вручную; serve отказывает при несовпадении версии схемы
 mimas-panel setup-token -config … -out <новый файл>  # токен установки первого администратора (не печатается)
 go test -run '^$' -fuzz FuzzOverrides -fuzztime 30s ./spikes/a0-05-compiler/

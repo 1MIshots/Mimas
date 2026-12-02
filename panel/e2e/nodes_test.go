@@ -128,7 +128,7 @@ func TestNodeEnrollmentWithTheRealBinary(t *testing.T) {
 	}
 	leaf, _ := pem.Decode([]byte(enrolled["certificate"].(string)))
 	identity := tls.Certificate{Certificate: [][]byte{leaf.Bytes}, PrivateKey: key}
-	if status, hello := post(nodeHTTP(&identity), "/v1/hello", map[string]any{"protocol_versions": []int{1}, "agent_version": "0.1.0", "command_kinds": []string{"ping"}}); status != 200 || hello["protocol_version"].(float64) != 1 {
+	if status, hello := post(nodeHTTP(&identity), "/v1/hello", map[string]any{"control_epoch": 1, "protocol_versions": []int{1}, "agent_version": "0.1.0", "command_kinds": []string{"ping"}}); status != 200 || hello["protocol_version"].(float64) != 1 {
 		t.Fatalf("hello: %d %v", status, hello)
 	}
 	if status, _ := post(nodeHTTP(&identity), "/v1/heartbeat", map[string]any{"protocol_version": 1, "agent_version": "0.1.0"}); status != 200 {

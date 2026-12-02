@@ -28,6 +28,7 @@ import (
 	"github.com/1mishots/mimas/panel/internal/commands"
 	"github.com/1mishots/mimas/panel/internal/db"
 	"github.com/1mishots/mimas/panel/internal/dbtest"
+	"github.com/1mishots/mimas/panel/internal/leases"
 	"github.com/1mishots/mimas/panel/internal/nodes"
 	"github.com/1mishots/mimas/panel/internal/pki"
 	"github.com/1mishots/mimas/panel/internal/schema"
@@ -106,7 +107,8 @@ func newEnvTiming(t *testing.T, timing Timing, adjust ...func(*http.Server)) *en
 	cmds := commands.New(pool)
 	logger := slog.New(slog.NewJSONHandler(logs, nil))
 	// The same wrapping as the panel: access log around the control handler.
-	srv := server.New(api.AccessLog(logger, NewHandler(store, cmds, accessstate.New(pool), usage.New(pool), logger, timing)))
+	srv := server.New(api.AccessLog(logger, NewHandler(Stores{Nodes: store, Commands: cmds, Access: accessstate.New(pool), Usage: usage.New(pool),
+		Leases: leases.New(pool, time.Hour)}, logger, timing)))
 	for _, f := range adjust {
 		f(srv)
 	}
@@ -190,7 +192,7 @@ func TestEnrollThenHelloAndHeartbeatOverMutualTLS(t *testing.T) {
 	id := e.node("eu-1")
 	cert, token := e.enroll(id)
 	c := e.client(&cert, 0)
-	status, out := e.post(c, "/v1/hello", map[string]any{"protocol_versions": []int{1}, "agent_version": "0.1.0"})
+	status, out := e.post(c, "/v1/hello", map[string]any{"control_epoch": 1, "protocol_versions": []int{1}, "agent_version": "0.1.0"})
 	if status != 200 || out["protocol_version"].(float64) != 1 || out["node_id"] != id {
 		t.Fatalf("hello: %d %v", status, out)
 	}
@@ -263,7 +265,7 @@ func TestANodeCannotSpeakForAnother(t *testing.T) {
 	a, b := e.node("eu-1"), e.node("eu-2")
 	cert, _ := e.enroll(a)
 	for path, body := range map[string]map[string]any{
-		"/v1/hello":     {"node_id": b, "protocol_versions": []int{1}, "agent_version": "0.1.0"},
+		"/v1/hello":     {"node_id": b, "control_epoch": 1, "protocol_versions": []int{1}, "agent_version": "0.1.0"},
 		"/v1/heartbeat": {"node_id": b, "protocol_version": 1, "agent_version": "0.1.0"},
 	} {
 		if status, _ := e.post(e.client(&cert, 0), path, body); status != 403 {
@@ -282,10 +284,10 @@ func TestProtocolVersionIsNegotiated(t *testing.T) {
 	e := newEnv(t)
 	cert, _ := e.enroll(e.node("eu-1"))
 	c := e.client(&cert, 0)
-	if status, out := e.post(c, "/v1/hello", map[string]any{"protocol_versions": []int{2, 1}, "agent_version": "0.2.0"}); status != 200 || out["protocol_version"].(float64) != 1 {
+	if status, out := e.post(c, "/v1/hello", map[string]any{"control_epoch": 1, "protocol_versions": []int{2, 1}, "agent_version": "0.2.0"}); status != 200 || out["protocol_version"].(float64) != 1 {
 		t.Fatalf("hello [2 1]: %d %v", status, out)
 	}
-	if status, out := e.post(c, "/v1/hello", map[string]any{"protocol_versions": []int{2, 3}, "agent_version": "0.3.0"}); status != 426 || out["error"] != "unsupported_protocol" {
+	if status, out := e.post(c, "/v1/hello", map[string]any{"control_epoch": 1, "protocol_versions": []int{2, 3}, "agent_version": "0.3.0"}); status != 426 || out["error"] != "unsupported_protocol" {
 		t.Fatalf("hello [2 3]: %d %v", status, out)
 	}
 	if status, _ := e.post(c, "/v1/heartbeat", map[string]any{"protocol_version": 2, "agent_version": "0.2.0"}); status != 426 {

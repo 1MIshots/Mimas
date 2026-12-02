@@ -21,7 +21,7 @@ func TestARequestRacingARevocationChangesNothing(t *testing.T) {
 		body       func(c commands.Command, hash string) map[string]any
 	}{
 		{"hello", "/v1/hello", func(commands.Command, string) map[string]any {
-			return map[string]any{"protocol_versions": []int{1}, "agent_version": "0.2.0", "command_kinds": []string{"ping"}}
+			return map[string]any{"control_epoch": 1, "protocol_versions": []int{1}, "agent_version": "0.2.0", "command_kinds": []string{"ping"}}
 		}},
 		{"heartbeat", "/v1/heartbeat", func(commands.Command, string) map[string]any {
 			return map[string]any{"protocol_version": 1, "agent_version": "0.2.0"}
@@ -29,6 +29,9 @@ func TestARequestRacingARevocationChangesNothing(t *testing.T) {
 		{"poll", "/v1/commands/poll", func(commands.Command, string) map[string]any { return map[string]any{} }},
 		{"ack", "/v1/commands/ack", func(c commands.Command, _ string) map[string]any {
 			return map[string]any{"acks": []map[string]any{{"command_id": c.ID, "seq": c.Seq, "state": "applied"}}}
+		}},
+		{"leases", "/v1/leases", func(commands.Command, string) map[string]any {
+			return map[string]any{"engine_instance": "xray", "rights": []any{}}
 		}},
 		{"usage", "/v1/usage", func(commands.Command, string) map[string]any {
 			return map[string]any{"batches": []any{}}

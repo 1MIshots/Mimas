@@ -57,6 +57,14 @@ type Agent struct {
 	Engine  *Engine
 	journal journal
 	loseAck bool
+	// failLeasePart: the part of the next lease renewal that fails (a test switch).
+	failLeasePart int
+
+	// Control epoch and leases (step 8).
+	epoch  int64
+	leases map[string]lease
+	events []LeaseEvent
+	now    func() time.Time
 }
 
 // Enroll registers a node with its one-time token over TLS that trusts only
@@ -74,6 +82,7 @@ func Enroll(ctx context.Context, addr string, roots *x509.CertPool, token string
 	a.client = a.newClient(nil)
 	var out struct {
 		NodeID      string `json:"node_id"`
+		Epoch       int64  `json:"control_epoch"`
 		Certificate string `json:"certificate"`
 	}
 	if status, err := a.post(ctx, "/v1/enroll", map[string]string{"token": token, "csr": base64.StdEncoding.EncodeToString(csr)}, &out); err != nil || status != 200 {
@@ -84,6 +93,10 @@ func Enroll(ctx context.Context, addr string, roots *x509.CertPool, token string
 		return nil, errors.New("enroll: no certificate in the reply")
 	}
 	a.NodeID = out.NodeID
+	if out.Epoch < 1 {
+		return nil, errors.New("enroll: no control epoch in the reply")
+	}
+	a.epoch = out.Epoch
 	a.client = a.newClient(&tls.Certificate{Certificate: [][]byte{block.Bytes}, PrivateKey: key})
 	return a, nil
 }
@@ -128,7 +141,7 @@ func (a *Agent) post(ctx context.Context, path string, body, out any) (int, erro
 
 // Hello declares the protocol and the command kinds.
 func (a *Agent) Hello(ctx context.Context) error {
-	status, err := a.post(ctx, "/v1/hello", map[string]any{"protocol_versions": []int{1}, "agent_version": "testagent",
+	status, err := a.post(ctx, "/v1/hello", map[string]any{"control_epoch": a.Epoch(), "protocol_versions": []int{1}, "agent_version": "testagent",
 		"command_kinds": []string{"ping"}}, nil)
 	if err == nil && status != 200 {
 		err = fmt.Errorf("hello: %d", status)
@@ -137,6 +150,8 @@ func (a *Agent) Hello(ctx context.Context) error {
 }
 
 type pullReply struct {
+	Error   string            `json:"error"`
+	Epoch   int64             `json:"control_epoch"`
 	Mode    string            `json:"mode"`
 	Seq     int64             `json:"seq"`
 	Hash    string            `json:"hash"`
@@ -170,10 +185,15 @@ func (a *Agent) Sync(ctx context.Context) error {
 		switch {
 		case err != nil:
 			return err
-		case status == http.StatusConflict:
+		case status == http.StatusConflict && r.Error == "reconcile_required":
 			return ErrReconcile
+		case status == http.StatusConflict:
+			return fmt.Errorf("%w: pull refused: %s", ErrEpochRefused, r.Error)
 		case status != 200:
 			return fmt.Errorf("pull: %d", status)
+		}
+		if err := a.checkEpoch(r.Epoch); err != nil {
+			return err
 		}
 		a.mu.Lock()
 		a.modes = append(a.modes, r.Mode)
@@ -373,6 +393,7 @@ func (a *Agent) Stream(ctx context.Context, interval time.Duration) (string, err
 			Reason    string `json:"reason"`
 			CommandID string `json:"command_id"`
 			Seq       int64  `json:"seq"`
+			Epoch     int64  `json:"control_epoch"`
 		}
 		if err := json.Unmarshal(scanner.Bytes(), &m); err != nil {
 			return "", err
@@ -385,6 +406,10 @@ func (a *Agent) Stream(ctx context.Context, interval time.Duration) (string, err
 				return "", err
 			}
 		case "command":
+			// A command at another control epoch is not applied (ADR-0014).
+			if a.checkEpoch(m.Epoch) != nil {
+				continue
+			}
 			send(map[string]any{"type": "ack", "command_id": m.CommandID, "seq": m.Seq, "state": "applied"})
 		}
 	}

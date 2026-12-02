@@ -159,6 +159,25 @@ func TestAccessStateReachesTheTestAgent(t *testing.T) {
 	if err := agent.Collect(); err != nil {
 		t.Fatal(err)
 	}
+	// Step 8 (ADR-0013/0014): leases for the rights the agent applied, at
+	// the panel's epoch; the TTL comes from the settings (1h here).
+	if agent.Epoch() != 1 {
+		t.Fatalf("enrolled at epoch %d", agent.Epoch())
+	}
+	if denied, err := agent.RenewLeases(ctx); err != nil || len(denied) != 0 {
+		t.Fatalf("leases: %v %v", denied, err)
+	}
+	for _, id := range []string{aliceID, carolID} {
+		if state, left := agent.LeaseState(id); state != testagent.LeaseValid || left < 59*time.Minute || left > time.Hour {
+			t.Fatalf("lease of %s: %s %v", id, state, left)
+		}
+	}
+	for _, r := range c.must(200, "GET", "/api/v1/nodes/"+nodeID+"/access", session, nil)["instances"].([]any)[0].(map[string]any)["rights"].([]any) {
+		right := r.(map[string]any)
+		if right["state"] == "granted" && right["lease_expires_at"] == nil {
+			t.Fatalf("no lease shown for %v", right)
+		}
+	}
 	agent.LoseNextUsageAck()
 	if _, err := agent.Deliver(ctx, nil); !errors.Is(err, testagent.ErrAckLost) {
 		t.Fatalf("lost acknowledgement: %v", err)

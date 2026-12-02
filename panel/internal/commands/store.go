@@ -221,6 +221,9 @@ func (s *Store) PollExcept(ctx context.Context, nodeID string, except []string) 
 type Delivery struct {
 	Commands []Command // sent now, in sequence order
 	Blocked  *Blocked  // the command delivery stopped at, if any
+	// Epoch is the panel's control epoch, read in the same transaction
+	// (ADR-0014); every command line carries it.
+	Epoch int64
 	// Open lists the unfinished commands of the window up to a blocked one,
 	// sent now or before: a stream keeps only these of what it has sent.
 	Open []string
@@ -232,6 +235,9 @@ func (s *Store) Deliver(ctx context.Context, guard Guard, nodeID string, except 
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		d = Delivery{}
 		if err := check(ctx, tx, guard); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `SELECT epoch FROM mimas.control_epoch`).Scan(&d.Epoch); err != nil {
 			return err
 		}
 		var kinds []string

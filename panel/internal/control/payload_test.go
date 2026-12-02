@@ -21,7 +21,7 @@ func TestWirePayloadMatchesItsChecksum(t *testing.T) {
 	id := e.node("review-wire")
 	cert, _ := e.enroll(id)
 	client := e.client(&cert, 0)
-	if status, _ := e.post(client, "/v1/hello", map[string]any{"protocol_versions": []int{1}, "agent_version": "review", "command_kinds": []string{"ping"}}); status != 200 {
+	if status, _ := e.post(client, "/v1/hello", map[string]any{"control_epoch": 1, "protocol_versions": []int{1}, "agent_version": "review", "command_kinds": []string{"ping"}}); status != 200 {
 		t.Fatalf("hello status %d", status)
 	}
 	payloads := []string{

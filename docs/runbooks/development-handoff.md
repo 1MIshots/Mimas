@@ -2,6 +2,7 @@
 
 ## Текущий срез
 
+- **A1 шаг 8 (ветка `feat/a1-lease`, поверх `feat/a1-ledger`):** разрешения и эпоха (`panel/LEASE-REPORT.md`). Пакет `panel/internal/leases`, маршрут `POST /v1/leases` (`panel/internal/control/leases.go`), эпоха — `nodes.Store.Guard`/`ReportEpoch`, миграция `00008_lease_epoch.sql`, агент — `panel/internal/testagent/lease.go`. `control.Handler` принимает `control.Stores`. Следующее — шаг 9.
 - **PR #26 и #27 слиты в `main` 2026-11-30.**
 - **A1 шаг 7 (ветка `feat/a1-ledger`, PR #28 в `main`):** ledger учёта (`panel/USAGE-REPORT.md`). Пакет `panel/internal/usage`, маршрут `POST /v1/usage` (`panel/internal/control/usage.go`), `GET /api/v1/entitlements/{external_id}/usage`, журнал агента `panel/internal/testagent/journal.go`, миграция `00007_usage_ledger.sql`. Следующее — шаг 8.
 - **A1 шаг 6 (ветка `feat/a1-access-state`, поверх `feat/a1-stream`):** Access State (ADR-0020 accepted с границей «только изолированный A1», группы доступа — R18; `panel/ACCESS-STATE-REPORT.md`). Пакеты `panel/internal/access` (модель и хеш, общий с агентом), `panel/internal/accessstate` (панель), `panel/internal/testagent` (только тесты), миграция `00006_access_state.sql`, маршруты `/v1/access/pull|applied`, `GET /api/v1/nodes/{id}/access`. Следующее — шаг 7.

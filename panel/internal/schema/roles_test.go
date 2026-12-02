@@ -60,7 +60,8 @@ func TestTheApplicationRoleHasDataRightsOnly(t *testing.T) {
 		tables++
 		appendOnly := name == "audit_events"
 		keyTable := name == "encryption_keys" || name == "keyring_control"
-		if !sel || !ins || upd == appendOnly || del != (!appendOnly && !keyTable) || trunc || ref || trig {
+		marker := name == "login_throttle_legacy" // ADR-0028: read and update only
+		if !sel || ins == marker || upd == appendOnly || del != (!appendOnly && !keyTable && !marker) || trunc || ref || trig {
 			t.Errorf("%s: select %v insert %v update %v delete %v truncate %v references %v trigger %v",
 				name, sel, ins, upd, del, trunc, ref, trig)
 		}

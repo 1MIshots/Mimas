@@ -68,7 +68,7 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	svc, err := auth.NewService(pool, auth.Hasher{Iterations: 1000}, auth.DefaultPolicy())
+	svc, err := auth.NewService(pool, auth.Hasher{Iterations: 1000}, auth.DefaultPolicy(), testKeys(t, pool))
 	if err != nil {
 		t.Fatal(err)
 	}

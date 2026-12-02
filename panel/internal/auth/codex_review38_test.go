@@ -53,20 +53,26 @@ func TestTheThrottleKeyKeepsOneCounterPerName(t *testing.T) {
 	}
 }
 
-// The login code keys the counter exactly as migration 00015 converts the
-// old names (the same expected value is checked there).
-func TestTheThrottleKeyIsTheDocumentedDigest(t *testing.T) {
+// ADR-0028: the counter key is HMAC-SHA-256 under the current
+// login-throttle version, not the unkeyed SHA-256 of migration 00015 (that
+// one is only read, as version 0, during the switch).
+func TestTheThrottleKeyIsTheHMACOfTheCurrentVersion(t *testing.T) {
 	pool := migratedPool(t)
 	s := newTestService(t, pool, policyForWindows())
 	if _, err := s.Login(testCtx(t), "admin", "wrong password"); !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatal(err)
 	}
+	var version int64
 	var key []byte
-	if err := pool.QueryRow(testCtx(t), `SELECT name_key FROM mimas.login_throttle`).Scan(&key); err != nil {
+	if err := pool.QueryRow(testCtx(t), `SELECT key_version, name_key FROM mimas.login_throttle`).Scan(&version, &key); err != nil {
 		t.Fatal(err)
 	}
-	want := sha256.Sum256([]byte("mimas-login-throttle-v1\nadmin"))
-	if !bytes.Equal(key, want[:]) {
-		t.Fatalf("key %x, want %x", key, want)
+	keys, err := testRing(t, pool).LoginThrottleKeys(testCtx(t), "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := sha256.Sum256([]byte("mimas-login-throttle-v1\nadmin"))
+	if version != 1 || keys[0].Version != 1 || !bytes.Equal(key, keys[0].Key) || bytes.Equal(key, legacy[:]) {
+		t.Fatalf("version %d, key %x", version, key)
 	}
 }

@@ -53,14 +53,16 @@ HTTP/2); Access State по версиям; ledger учёта; AuthorizationLease
 |---|---|---|---|
 | [#28](https://github.com/1MIshots/Mimas/pull/28) | `feat/a1-ledger` → `main` | Шаг 7: ledger учёта | `5f80a6d` |
 | [#29](https://github.com/1MIshots/Mimas/pull/29) | `feat/a1-lease` | Шаг 8: разрешения и эпоха | `87fee0a` |
-| [#30](https://github.com/1MIshots/Mimas/pull/30) | `feat/a1-read-api` | Шаг 9: страницы, состояния расхода, пределы очереди, аудит | `5d7b265` |
-| [#31](https://github.com/1MIshots/Mimas/pull/31) | `feat/a1-command-retention` | R19: очистка истории команд | `8456b44` |
-| [#32](https://github.com/1MIshots/Mimas/pull/32) | `feat/a1-command-outcomes` | ADR-0021 Н1/Н2: исходы команд | `0f41754` |
-| [#33](https://github.com/1MIshots/Mimas/pull/33) | `feat/a1-end-to-end` | Шаг 10: сквозной тест, отчёт A1, этот файл | см. PR |
+| [#30](https://github.com/1MIshots/Mimas/pull/30) | `feat/a1-read-api` | Шаг 9: страницы, состояния расхода, пределы очереди, аудит; исправление свежести учёта (повторная проверка Codex 2026-12-02) | `545ef88` |
+| [#31](https://github.com/1MIshots/Mimas/pull/31) | `feat/a1-command-retention` | R19: очистка истории команд | `4dfe974` |
+| [#32](https://github.com/1MIshots/Mimas/pull/32) | `feat/a1-command-outcomes` | ADR-0021 Н1/Н2: исходы команд | `a962d6c` |
+| [#33](https://github.com/1MIshots/Mimas/pull/33) | `feat/a1-end-to-end` | Шаг 10: сквозной тест, отчёт A1, этот файл | `62da9d0` |
 
 - `main` (`31abd86`) содержит шаги 1–6 (PR #20–#27).
-- Ревью Codex цепочки (2026-12-01) исправлены, CI на всех head выше
-  зелёный.
+- Ревью Codex цепочки (2026-12-01) исправлены. Повторная проверка Codex
+  к #30 (2026-12-02) исправлена в `feat/a1-read-api` и протянута вверх
+  слиянием — отсюда новые head #30–#33. CI на прежних head был зелёным;
+  результат на новых head смотреть `gh run list --branch <ветка>`.
 - Исправления, сделанные в нижней ветке, переносятся вверх **слиянием**
   (`git merge` по цепочке), без rebase и force push.
 - [#9](https://github.com/1MIshots/Mimas/pull/9) и
@@ -98,7 +100,9 @@ HTTP/2); Access State по версиям; ledger учёта; AuthorizationLease
   задачи `xray-selective`, `nginx`, `restore`, `panel`, `go`, `shell`.
   `panel` — тесты с PostgreSQL 18 (без пропусков), e2e отдельным шагом,
   полный набор мутаций.
-- **Последние результаты (2026-12-02):** CI зелёный на head #28–#33.
+- **Последние результаты (2026-12-02):** CI зелёный на head #28, #29 и на
+  прежних head #30–#33 (до исправления свежести учёта); новые head #30–#33
+  на момент записи проверялись.
 - **Панель:** 279 тестовых функций; харнесс `panel/mutation_check.py` —
   355 мутаций на head #33 `83fb40c`, все пойманы в CI (запуск
   46756631173: `355/355 panel mutations caught`). Число растёт с новыми

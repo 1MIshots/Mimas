@@ -161,8 +161,12 @@ func hasEncryptedValues(ctx context.Context, tx pgx.Tx) (bool, error) {
 }
 
 // addMissingPurposes gives an existing registry, after its KEK is verified,
-// version 1 of a purpose added by a later release (ADR-0028:
-// login-throttle). A purpose that has any version is never re-created.
+// version 1 of the one purpose a later release added (ADR-0028:
+// login-throttle). Every other purpose existed since the registry was
+// created: if it has no key now, the registry was damaged or restored
+// incompletely, and a new key would silently orphan its ciphertext (review
+// of #41), so the start is refused instead. Even login-throttle is created
+// only while nothing shows that it existed before.
 func (r *Ring) addMissingPurposes(ctx context.Context, tx pgx.Tx) error {
 	if err := r.checkControl(ctx, tx); err != nil {
 		return err
@@ -175,10 +179,18 @@ func (r *Ring) addMissingPurposes(ctx context.Context, tx pgx.Tx) error {
 		if versions != 0 {
 			continue
 		}
-		if purpose == keypurpose.LoginThrottle {
-			if err := refuseOrphanCounters(ctx, tx); err != nil {
-				return err
-			}
+		if purpose != keypurpose.LoginThrottle {
+			return fmt.Errorf("%w: the key registry has no key for %s; restore the key registry from a protected copy", ErrKey, purpose)
+		}
+		if err := refuseOrphanCounters(ctx, tx); err != nil {
+			return err
+		}
+		retired, err := legacyRetired(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if retired { // version 0 was retired a window after version 1 existed
+			return fmt.Errorf("%w: the login-throttle key existed and is missing; restore the key registry", ErrKey)
 		}
 		if _, err := insertKey(ctx, tx, r.kek, purpose, 1); err != nil {
 			return err

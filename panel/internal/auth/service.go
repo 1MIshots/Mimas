@@ -355,9 +355,30 @@ func (s *Service) throttleKeys(ctx context.Context, username string) ([]panelcry
 	return keys, nil
 }
 
+// errStaleThrottleKeys: the key snapshot of a login is older than the
+// login-throttle version the database writes now (a rotation came between).
+var errStaleThrottleKeys = errors.New("login counter keys changed; read them again")
+
 func staleKeys(err error) bool {
 	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "40001"
+	return errors.Is(err, errStaleThrottleKeys) || errors.As(err, &pgErr) && pgErr.Code == "40001"
+}
+
+// holdCurrentVersion share-locks the login-throttle key row of version until
+// the transaction ends, if it is still the writing one; a rotation waits for
+// the lock. A login transaction takes it before any counter row, so all of
+// them lock in one order (key row, then counters) and a rotation queued on
+// the key row cannot close a wait cycle with them.
+func holdCurrentVersion(ctx context.Context, tx pgx.Tx, version int64) error {
+	var current bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM mimas.encryption_keys
+		WHERE purpose = 'login-throttle' AND version = $1 AND write_active FOR SHARE)`, version).Scan(&current); err != nil {
+		return err
+	}
+	if !current {
+		return errStaleThrottleKeys
+	}
+	return nil
 }
 
 // reserveAttempt counts this attempt before any password is checked, so
@@ -397,6 +418,9 @@ func (s *Service) countAttempt(ctx context.Context, keys []panelcrypto.ThrottleK
 	}
 	var locked *LockedError
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := holdCurrentVersion(ctx, tx, current.Version); err != nil {
+			return err
+		}
 		for _, old := range keys[1:] {
 			if _, err := tx.Exec(ctx, `WITH old AS (
 					DELETE FROM mimas.login_throttle WHERE key_version = $3 AND name_key = $4
@@ -486,31 +510,44 @@ func (s *Service) Login(ctx context.Context, username, password string) (Session
 	if err != nil {
 		return Session{}, err
 	}
-	// Fresh keys, before the transaction: a success clears the name's
-	// counters under both acting versions.
-	keys, err := s.throttleKeys(ctx, username)
-	if err != nil {
-		return Session{}, err
-	}
 	session := Session{Token: token}
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		// The old version first: the same row order as countAttempt.
-		for i := len(keys) - 1; i >= 0; i-- {
-			if _, err := tx.Exec(ctx, `DELETE FROM mimas.login_throttle WHERE key_version = $1 AND name_key = $2`, keys[i].Version, keys[i].Key); err != nil {
+	// The attempt is counted once, above. Finishing is repeated alone when
+	// a rotation makes the key snapshot old (review of #41): the session is
+	// created only together with clearing the counters of the versions that
+	// act at commit. Keys are read outside the transaction (never Ring
+	// inside one); the transaction holds the current key row, so no
+	// rotation can commit before it.
+	for try := 1; ; try++ {
+		keys, err := s.throttleKeys(ctx, username)
+		if err != nil {
+			return Session{}, err
+		}
+		err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+			if err := holdCurrentVersion(ctx, tx, keys[0].Version); err != nil {
 				return err
 			}
+			// The old version first: the same row order as countAttempt.
+			for i := len(keys) - 1; i >= 0; i-- {
+				if _, err := tx.Exec(ctx, `DELETE FROM mimas.login_throttle WHERE key_version = $1 AND name_key = $2`, keys[i].Version, keys[i].Key); err != nil {
+					return err
+				}
+			}
+			var sessionID string
+			if err := tx.QueryRow(ctx, `INSERT INTO mimas.admin_sessions (admin_id, token_hash, expires_at)
+				VALUES ($1, $2, now() + $3::interval) RETURNING id, expires_at`, adminID, digest(token), interval(s.policy.SessionTTL)).
+				Scan(&sessionID, &session.ExpiresAt); err != nil {
+				return err
+			}
+			return audit.Record(ctx, tx, audit.Event{Action: "session.create", TargetKind: "session", TargetID: sessionID,
+				Actor: &audit.Actor{Kind: audit.ActorAdmin, ID: username}})
+		})
+		if try < 3 && staleKeys(err) {
+			continue
 		}
-		var sessionID string
-		if err := tx.QueryRow(ctx, `INSERT INTO mimas.admin_sessions (admin_id, token_hash, expires_at)
-			VALUES ($1, $2, now() + $3::interval) RETURNING id, expires_at`, adminID, digest(token), interval(s.policy.SessionTTL)).
-			Scan(&sessionID, &session.ExpiresAt); err != nil {
-			return err
+		if err != nil {
+			return Session{}, err
 		}
-		return audit.Record(ctx, tx, audit.Event{Action: "session.create", TargetKind: "session", TargetID: sessionID,
-			Actor: &audit.Actor{Kind: audit.ActorAdmin, ID: username}})
-	})
-	if err != nil {
-		return Session{}, err
+		break
 	}
 	return session, nil
 }

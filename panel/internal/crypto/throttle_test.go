@@ -369,6 +369,25 @@ func TestOnlyTheCurrentVersionIsWritten(t *testing.T) {
 	}
 }
 
+// Review of #41: once version 0 was retired, the login-throttle key surely
+// existed, so its loss is damage to restore, not a key to add.
+func TestALostLoginThrottleKeyIsNotRecreatedAfterTheSwitch(t *testing.T) {
+	app, owner, _ := keyFixture(t)
+	ctx := t.Context()
+	key := kek(t)
+	ring, err := panelcrypto.Open(ctx, app, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retireLegacy(t, ring, owner)
+	if _, err := owner.Exec(ctx, `DELETE FROM mimas.encryption_keys WHERE purpose = 'login-throttle'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := panelcrypto.Open(ctx, app, key); err == nil {
+		t.Fatal("a lost login-throttle key was silently recreated")
+	}
+}
+
 // An existing registry from before migration 19 gets the key at the next
 // start; counters that refer to a missing key stop the start instead.
 func TestOpenAddsTheLoginThrottleKeyOnlyWhenNoCounterNeedsAnOldOne(t *testing.T) {

@@ -68,6 +68,15 @@ CASES = [
     ("ci-result waits for every job", WORKFLOW, "needs: [changes, docs, lint,", "needs: [changes, lint,", CI),
     ("tags are never cancelled", WORKFLOW, "github.event_name == 'pull_request' || (github.event_name == 'push' && "
      "github.ref == 'refs/heads/main')", "true", CI),
+    ("manual runs and tags get a group of their own", WORKFLOW, "format('run-{0}', github.run_id)",
+     "format('{0}-{1}', github.event_name, github.ref)", CI),
+    ("commits of main share a group", WORKFLOW, "&& 'main' ||", "&& format('main-{0}', github.run_id) ||", CI),
+    ("commits of a pull request share a group", WORKFLOW, "format('pr-{0}', github.event.pull_request.number)",
+     "format('pr-{0}', github.run_id)", CI),
+    # The expression evaluator the concurrency tests rely on.
+    ("|| returns its first truthy operand", CI + "/expr.py", "v = v if truthy(v) else w", "v = w", CI),
+    ("&& returns its first falsy operand", CI + "/expr.py", "v = w if truthy(v) else v", "v = w", CI),
+    ("strings compare without case", CI + "/expr.py", "return a.lower() == b.lower()", "return a == b", CI),
     # The panel mutation selection.
     ("a dependency change selects", SELECT + "/mutation_select.py",
      "if any(p == mutated or _touches(p, files, dirs, package) for p in paths):", "if any(p == mutated for p in paths):",

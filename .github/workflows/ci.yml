@@ -15,10 +15,12 @@ permissions:
   contents: read
 
 # A new commit cancels the older run of the same pull request, and of main
-# (the newest commit of main gets the full run). Tags and manual runs always
-# finish.
+# (the newest commit of main gets the full run). A group keeps one pending
+# run and a newer pending run replaces it even without cancel-in-progress,
+# so tags and manual runs get a group of their own run and always finish
+# (tests: .github/ci/test_concurrency.py).
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}', github.event_name, github.ref) }}
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'main' || format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 
 jobs:

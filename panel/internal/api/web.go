@@ -1,12 +1,15 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 
 	"github.com/1mishots/mimas/panel/internal/auth"
+	"github.com/1mishots/mimas/panel/internal/server"
 )
 
 // Options configures the API.
@@ -20,6 +23,13 @@ type Options struct {
 	// Class is the routes this handler serves (ADR-0026 п. 2): ClassAll on
 	// the single A1 listener, or one listener's class.
 	Class Class
+	// TrustedProxies name the proxies whose X-Forwarded-For gives the
+	// client's address (ADR-0026 п. 7); not on an admin listener, which has
+	// no proxy in front.
+	TrustedProxies []netip.Prefix
+	// AllowedIPs bound the client addresses of the integration listener
+	// (integration.allowed_ips, ADR-0026 п. 6); nil: not restricted.
+	AllowedIPs []netip.Prefix
 }
 
 // sessionCookieName: the __Host- prefix makes the browser keep the cookie
@@ -156,6 +166,36 @@ func (h *handler) adminHost(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+type clientAddressKey struct{}
+
+// clientAddress finds who sends the request (through trusted proxies) and
+// checks the integration list before anything else: routing, the token and
+// the password never see a refused request (ADR-0026 п. 6–7). The address
+// stays in the request context for the rate limits of step 10в-3.
+func (h *handler) clientAddress(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		address, err := server.ClientAddress(r, h.proxies)
+		if err != nil {
+			h.fail(w, "address", errForwardedFor)
+			return
+		}
+		if h.allowed != nil && !contains(h.allowed, address) {
+			h.fail(w, "address", errAddressNotAllowed)
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), clientAddressKey{}, address)))
+	})
+}
+
+func contains(prefixes []netip.Prefix, ip netip.Addr) bool {
+	for _, p := range prefixes {
+		if p.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 func setSessionCookie(w http.ResponseWriter, token string) {

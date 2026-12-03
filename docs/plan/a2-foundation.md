@@ -595,7 +595,9 @@ webhooks.
     10в — тремя PR. 10в-1: `admin.https_listen` с отказом до TLS и
     `admin.allowed_ips` (сделано,
     [`DIRECT-ADMIN-REPORT.md`](../../panel/DIRECT-ADMIN-REPORT.md)).
-    10в-2: `trusted_proxies` и `integration.allowed_ips`. 10в-3: частота
+    10в-2: `trusted_proxies` и `integration.allowed_ips` (сделано,
+    [`CLIENT-ADDRESS-REPORT.md`](../../panel/CLIENT-ADDRESS-REPORT.md)).
+    10в-3: частота
     по токену интеграции и частота входа и установки по адресу до
     проверки пароля (перенесена сюда из 10а и 10б). За Nginx у всех соединений `listen`
     один адрес, а через туннель — `127.0.0.1`. Настоящий адрес есть

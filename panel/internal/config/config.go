@@ -78,6 +78,8 @@ type Config struct {
 	// WebOrigins are the admin UI origins for browser sessions (ADR-0023);
 	// the API validates them when serve starts. Empty: no cookie sessions.
 	WebOrigins         []string
+	trustedProxies     []netip.Prefix
+	integrationAllowed []netip.Prefix
 	databaseURL        secret // the application role (serve)
 	migrateDatabaseURL secret // the owner of the schema (migrate)
 }
@@ -160,6 +162,21 @@ func (a Admin) Connections() Connections {
 	return limits
 }
 
+// Integration configures the bot's side of `listen` (ADR-0026 п. 6).
+type Integration struct {
+	// AllowedIPs bound the client addresses of the integration routes; empty
+	// leaves them unrestricted (a token is required either way).
+	AllowedIPs []string `json:"allowed_ips"`
+}
+
+// TrustedProxies are the proxies (Nginx) whose X-Forwarded-For names the
+// client on `listen` (ADR-0026 п. 7); nil: no proxy is trusted.
+func (c Config) TrustedProxies() []netip.Prefix { return c.trustedProxies }
+
+// IntegrationAllowed are the client addresses the integration routes
+// accept; nil: not restricted.
+func (c Config) IntegrationAllowed() []netip.Prefix { return c.integrationAllowed }
+
 // Backup has only public age recipients; decryption identities stay off-panel.
 // Serve accepts an incomplete recipient list so an operator can still log in
 // and configure backups. The backup command enforces two distinct recipients.
@@ -200,19 +217,21 @@ func (c Config) GoString() string {
 }
 
 type settings struct {
-	KEKFile               string   `json:"kek_file"`
-	Listen                string   `json:"listen"`
-	DatabaseURLFile       string   `json:"database_url_file"`
-	MigrateURLFile        string   `json:"migrate_database_url_file"`
-	AuthorizationLeaseTTL string   `json:"authorization_lease_ttl"`
-	AuditRetentionDays    *int     `json:"audit_retention_days"`
-	ShutdownTimeout       string   `json:"shutdown_timeout"`
-	Control               *Control `json:"control"`
-	Admin                 *Admin   `json:"admin"`
-	Backup                *Backup  `json:"backup"`
-	WebOrigins            []string `json:"web_origins"`
-	MaxConnections        *int     `json:"max_connections"`
-	MaxConnectionsPerAddr *int     `json:"max_connections_per_address"`
+	KEKFile               string       `json:"kek_file"`
+	Listen                string       `json:"listen"`
+	DatabaseURLFile       string       `json:"database_url_file"`
+	MigrateURLFile        string       `json:"migrate_database_url_file"`
+	AuthorizationLeaseTTL string       `json:"authorization_lease_ttl"`
+	AuditRetentionDays    *int         `json:"audit_retention_days"`
+	ShutdownTimeout       string       `json:"shutdown_timeout"`
+	Control               *Control     `json:"control"`
+	Admin                 *Admin       `json:"admin"`
+	TrustedProxies        []string     `json:"trusted_proxies"`
+	Integration           *Integration `json:"integration"`
+	Backup                *Backup      `json:"backup"`
+	WebOrigins            []string     `json:"web_origins"`
+	MaxConnections        *int         `json:"max_connections"`
+	MaxConnectionsPerAddr *int         `json:"max_connections_per_address"`
 }
 
 // Load reads the settings for `serve` and the other commands that work as
@@ -350,6 +369,23 @@ func parseSettings(path string) (Config, settings, error) {
 		s.Admin.MaxConnections, s.Admin.MaxConnectionsPerAddress = &limits.Max, &limits.MaxPerAddress
 		cfg.Admin = s.Admin
 	}
+	proxies, err := prefixList("trusted_proxies", s.TrustedProxies)
+	if err != nil {
+		return Config{}, settings{}, err
+	}
+	cfg.trustedProxies = proxies
+	if s.Integration != nil {
+		// Without an admin block `listen` serves the administrator too, and
+		// the bot's list would cut the administrator off.
+		if s.Admin == nil {
+			return Config{}, settings{}, errors.New("settings: integration needs an admin block (ADR-0026 п. 6)")
+		}
+		allowed, err := prefixList("integration.allowed_ips", s.Integration.AllowedIPs)
+		if err != nil {
+			return Config{}, settings{}, err
+		}
+		cfg.integrationAllowed = allowed
+	}
 	if s.Backup != nil {
 		if s.Backup.RetentionDays == 0 {
 			s.Backup.RetentionDays = 7
@@ -456,6 +492,23 @@ func allowedPrefixes(a Admin) ([]netip.Prefix, error) {
 		prefix, err := parsePrefix(entry)
 		if err != nil {
 			return nil, fmt.Errorf("settings: admin: allowed_ips: %q: %w", entry, err)
+		}
+		prefixes = append(prefixes, prefix)
+	}
+	return prefixes, nil
+}
+
+// prefixList parses a short list of addresses or CIDR prefixes; an empty
+// list is nil.
+func prefixList(name string, entries []string) ([]netip.Prefix, error) {
+	if len(entries) > MaxAllowedIPs {
+		return nil, fmt.Errorf("settings: %s: at most %d addresses", name, MaxAllowedIPs)
+	}
+	var prefixes []netip.Prefix
+	for _, entry := range entries {
+		prefix, err := parsePrefix(entry)
+		if err != nil {
+			return nil, fmt.Errorf("settings: %s: %q: %w", name, entry, err)
 		}
 		prefixes = append(prefixes, prefix)
 	}

@@ -33,8 +33,10 @@ ADR-0026 (политики доступа, с защитой от потока �
 запросов, `panel/FLOOD-REPORT.md`) слит (#58). Шаг 10б (отдельный
 HTTPS-вход администратора на loopback, классы маршрутов,
 `panel/ADMIN-LISTENER-REPORT.md`) слит (#61). Шаг 10в-1 (прямой HTTPS по
-списку адресов, отказ до TLS, `panel/DIRECT-ADMIN-REPORT.md`) — ветка
-`feat/a2-direct-admin`; дальше 10в-2, 10в-3, 10г, 10д, затем 6 (UI);
+списку адресов, отказ до TLS, `panel/DIRECT-ADMIN-REPORT.md`) слит (#65).
+Шаг 10в-2 (адрес клиента за Nginx, список адресов бота,
+`panel/CLIENT-ADDRESS-REPORT.md`) — ветка `feat/a2-client-address`; дальше
+10в-3, 10г, 10д, затем 6 (UI);
 владелец просит идти по этапам, небольшими PR.
 Параллельно Codex: отключение питания R12 в `agent/` и проект ADR-0029
 (копии в Telegram) — `docs/HANDOFF.md`.**

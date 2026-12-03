@@ -81,23 +81,29 @@ func InitKeyFile(path string) error {
 }
 
 func LoadKeyFile(path string) (Key, error) {
+	key, data, err := loadKeyFile(path)
+	clear(data)
+	return key, err
+}
+
+func loadKeyFile(path string) (Key, []byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return Key{}, errKeyFile
+		return Key{}, nil, errKeyFile
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() || (runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0 && !systemdCredentialFile(path, info)) {
-		return Key{}, errKeyFile
+		return Key{}, nil, errKeyFile
 	}
 	data, err := io.ReadAll(io.LimitReader(f, 33))
-	defer clear(data)
 	if err != nil || len(data) != 32 {
-		return Key{}, errKeyFile
+		clear(data)
+		return Key{}, nil, errKeyFile
 	}
 	var key Key
 	copy(key.value[:], data)
-	return key, nil
+	return key, data, nil
 }
 
 func NewID() (string, error) {

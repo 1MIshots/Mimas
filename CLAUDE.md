@@ -11,7 +11,7 @@ Mimas — self-hosted система управления сетевыми но�
 - **Совместимость:** `docs/compatibility.md` — **только проверенные результаты**, без предположений.
 - **ID требований:** `MIM-…` из реестра §15.1 ТЗ. Указывайте их в PR и отчётах.
 
-## Состояние (обновлено 2026-12-02)
+## Состояние (обновлено 2026-12-03)
 
 **Фаза: A2 в работе. В `main` (`bbe2367`, 2026-12-02) слиты #37–#41: проекты
 ADR шага 0, шаг 2 (роли БД, срок хранения аудита), шаг 1 (ключи KEK/DEK,
@@ -22,6 +22,15 @@ Codex локально в WSL на коде `bbe2367` (один полный п�
 задача — шаги 3 и 5 A2 после принятия ADR-0023.**
 Подробно и с таблицей веток — `docs/PROJECT_STATE.md`; как продолжить
 работу — `docs/HANDOFF.md`.
+
+**Параллельная работа по просьбе владельца (2026-12-02):** Claude пишет
+шаги 3/5 A2 в `feat/a2-roles-sessions`; Codex — независимый шаг 7 A2
+в `codex/a2-backup` от `474ebb3`, в своей рабочей копии. Backup опирается
+на уже принятые ADR-0002/0003 и готовые шаги 1/2, новых миграций не добавляет.
+№20 остаётся для ролей/сессий. Копии: `backup`, `verify-backup`, age v1.3.2;
+отчёт `panel/BACKUP-REPORT.md`, инструкция `docs/runbooks/backups.md`.
+Restore/эпоха, принятие ADR-0024 и предупреждение Дашборда этим шагом не
+закрываются. Не переносить незавершённые изменения между рабочими копиями.
 
 - A0 завершена 2026-11-29 (`docs/a0-summary.md`, `docs/a0-exit-review.md`,
   решения владельца — `docs/a0-owner-decisions.md`).
@@ -88,6 +97,8 @@ python3 -m unittest discover -s .github/ci -p 'test_*.py'   # скрипты CI 
 mimas-panel migrate -config …   # миграции вручную; serve отказывает при несовпадении версии схемы
 mimas-panel setup-token -config … -out <новый файл>  # токен установки первого администратора (не печатается)
 mimas-panel init-keys -out <новый файл>  # KEK; rotate-kek / rotate-dek -purpose … — docs/runbooks/encryption-keys.md
+mimas-panel backup -config …   # владелец схемы, два публичных age-получателя; docs/runbooks/backups.md
+mimas-panel verify-backup -in … -identity-file … -sha256 …  # вне панели, без БД; не restore
 go test -run '^$' -fuzz FuzzOverrides -fuzztime 30s ./spikes/a0-05-compiler/
 python3 -m unittest discover -v -s spikes/a0-01-engine -p 'test_*.py'
 bash -n <script.sh>             # синтаксис shell; в CI ещё shellcheck -S error

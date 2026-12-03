@@ -15,12 +15,14 @@
   `panel/internal/auth`, `panel/cmd/mimas-panel/main.go`,
   `panel/mutation_check.py`, `panel/e2e`. 10а слит (#58), 10б слит (#61);
   10в-1 слит (#65); 10в-2 (`trusted_proxies`, `integration.allowed_ips`,
-  `panel/CLIENT-ADDRESS-REPORT.md`) — ветка `feat/a2-client-address`,
-  затем 10в-3 (частота). Claude также
-  исправляет issue #64 (срок сертификата админки, `server/certificate.go`).
-- **Codex — задачи без пересечения с шагом 10** (1–5 сделаны: PR #59, #60,
-  #66, #67 и issue #63, #64 ждут ревью и решений; 6–7 добавлены
-  2026-12-03):
+  `panel/CLIENT-ADDRESS-REPORT.md`) слит (#71). Сейчас Claude исправляет
+  issue #64 (срок сертификата админки, `server/certificate.go`) и #69
+  (порт в адресе админки, `config.go`), затем 10в-3 (частота входа и
+  запросов бота, 429). Claude также делает ревью #70 до 10в-3: оба
+  трогают `panel/internal/api` и список мутаций.
+- **Codex — задачи без пересечения с шагом 10** (1–7 сделаны: PR #59, #60,
+  #66, #67, #70 и issue #64, #69 ждут ревью и исправлений; 8–9 добавлены
+  2026-12-03 после слияния 10в-2):
   1. **R12, отключение питания** (ветка от `main`, например
      `feat/agent-power-loss`): проверка, что журналы `agent/journal`,
      `agent/accounting` и `agent/lease` не теряют подтверждённые записи и
@@ -105,6 +107,39 @@
      слит; `panel/DIRECT-ADMIN-REPORT.md`): `server/allow.go`, разбор
      `allowed_ips` в `config.go`, `adminServers` в `main.go`. Найденное —
      issue, как #63 и #64; код не править.
+  8. **Настоящий Nginx перед `listen` на тестовом VPS** (ограничение
+     «Настоящий Nginx не проверялся» из `panel/CLIENT-ADDRESS-REPORT.md`,
+     шаг 10в-2). Ветка от `main`, например `docs/a2-nginx-check`.
+     - Собрать `mimas-panel` в WSL из `main` и скопировать на VPS; на VPS
+       не собирать (мало памяти). PostgreSQL 18 и Nginx можно поставить
+       через sudo как тестовые службы; рабочие и чужие службы не трогать.
+     - Всё только на loopback: `listen` на `127.0.0.1`, Nginx слушает
+       `127.0.0.1:<порт>`, запросы — `curl` на самом VPS. **Firewall и
+       SSH не менять, наружу порты не открывать.** Секреты, IP VPS и
+       токены в репозиторий и в отчёт не писать.
+     - Настройки панели: `trusted_proxies: ["127.0.0.1"]`,
+       `integration.allowed_ips` — адрес, с которого `curl` идёт к Nginx
+       (например `127.0.0.2` через `--interface`), плюс блок `admin` с
+       туннелем (без него `integration` не принимается).
+     - Проверить с `proxy_set_header X-Forwarded-For
+       $proxy_add_x_forwarded_for;`: бот → 200; другой адрес → 403
+       `address_not_allowed`; подделанный клиентом `X-Forwarded-For` слева
+       не помогает. Затем с `$remote_addr` — то же самое. Отдельно
+       показать, почему неверно `$http_x_forwarded_for` (клиент сам
+       выбирает адрес) — это пример для runbook, не для работы.
+     - Результат — новый раздел «Проверка с настоящим Nginx» в
+       `panel/CLIENT-ADDRESS-REPORT.md` (Claude этот файл в 10в-3 не
+       трогает) и готовый фрагмент конфигурации Nginx в новом
+       `docs/runbooks/nginx-integration.md`. После прогона удалить свои
+       файлы и остановить свои службы; Nginx и PostgreSQL можно оставить
+       выключенными.
+     Код в `panel/` не править; найденные ошибки — issue.
+  9. **Ревью шага 10в-2** ([#71](https://github.com/1MIshots/Mimas/pull/71),
+     слит; `panel/CLIENT-ADDRESS-REPORT.md`): `server/clientaddr.go`
+     (чтение заголовка справа, доверие, предел записей), промежуточный
+     обработчик `clientAddress` в `web.go` и его место в `api.go`,
+     `prefixList` и блок `integration` в `config.go`, передача настроек в
+     `main.go`. Найденное — issue, как #64 и #69; код не править.
   После ревью #59, #60, #66, #67 — довести их по замечаниям. Новые зависимости —
   только через ADR.
 - Общие файлы: `CHANGELOG.md`, `CLAUDE.md`, `docs/PROJECT_STATE.md`,

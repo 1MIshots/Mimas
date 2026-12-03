@@ -30,6 +30,12 @@ type Options struct {
 	// AllowedIPs bound the client addresses of the integration listener
 	// (integration.allowed_ips, ADR-0026 п. 6); nil: not restricted.
 	AllowedIPs []netip.Prefix
+	// LoginPerMinute bounds setup, login and the TOTP code steps for each
+	// client address (ADR-0026 п. 12); 0 leaves them unlimited, which only
+	// tests use: serve always passes rate_limits.login_per_minute.
+	LoginPerMinute int
+	// Listener names this listener in the log of refused requests.
+	Listener string
 }
 
 // sessionCookieName: the __Host- prefix makes the browser keep the cookie
@@ -187,6 +193,17 @@ func (h *handler) clientAddress(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), clientAddressKey{}, address)))
 	})
+}
+
+// requestAddress is the client address of r: the one clientAddress found
+// behind the trusted proxies, otherwise the peer of the connection (an
+// admin listener has no proxy in front).
+func requestAddress(r *http.Request) netip.Addr {
+	if address, ok := r.Context().Value(clientAddressKey{}).(netip.Addr); ok {
+		return address
+	}
+	peer, _ := netip.ParseAddrPort(r.RemoteAddr)
+	return peer.Addr().Unmap()
 }
 
 func contains(prefixes []netip.Prefix, ip netip.Addr) bool {

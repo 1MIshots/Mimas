@@ -96,9 +96,30 @@ var (
 		"Первый администратор уже создан.", "The first administrator already exists.",
 		"Войдите под существующей учётной записью.", "Log in with the existing account.")
 	codeConfirmationRequired = define("confirmation_required", http.StatusForbidden,
-		"Операция требует подтверждения кодом TOTP. В этой версии подтверждение ещё не реализовано, поэтому операция недоступна.",
-		"The operation requires confirmation with a TOTP code. This version does not implement confirmation yet, so the operation is unavailable.",
-		"Дождитесь версии с TOTP.", "Wait for the version with TOTP.")
+		"Опасная операция требует свежего подтверждения кодом TOTP в этой сессии.",
+		"A dangerous operation needs a fresh confirmation with a TOTP code in this session.",
+		"Подтвердите сессию кодом из приложения (POST /api/v1/sessions/current/confirmation) и повторите в течение пяти минут.",
+		"Confirm the session with a code from the app (POST /api/v1/sessions/current/confirmation) and repeat within five minutes.")
+	codeSecondFactorRequired = define("second_factor_required", http.StatusForbidden,
+		"Вход не завершён: нужен код TOTP.", "The login is not finished: a TOTP code is needed.",
+		"Введите код из приложения или код восстановления (POST /api/v1/sessions/current/second-factor).",
+		"Enter the code from the app or a recovery code (POST /api/v1/sessions/current/second-factor).")
+	codeEnrollmentRequired = define("totp_enrollment_required", http.StatusForbidden,
+		"Сначала включите TOTP: в этой сессии можно только это.", "Enable TOTP first: this session may do only that.",
+		"Получите ключ (POST /api/v1/me/totp/enrollment) и подтвердите его кодом (POST /api/v1/me/totp/enrollment/confirm).",
+		"Get the key (POST /api/v1/me/totp/enrollment) and confirm it with a code (POST /api/v1/me/totp/enrollment/confirm).")
+	codeInvalidCode = define("invalid_code", http.StatusUnauthorized,
+		"Код неверный, уже использован или устарел.", "The code is wrong, already used or out of time.",
+		"Дождитесь следующего кода в приложении и введите его.", "Wait for the next code in the app and enter it.")
+	codeTOTPEnabled = define("totp_already_enabled", http.StatusConflict,
+		"TOTP у этой учётной записи уже включён.", "TOTP is already enabled for this account.",
+		"Войдите снова и введите код из приложения.", "Log in again and enter the code from the app.")
+	codeNoEnrollment = define("no_totp_enrollment", http.StatusConflict,
+		"Нет начатого включения TOTP или его срок истёк.", "No TOTP enrollment is pending, or it expired.",
+		"Начните заново: POST /api/v1/me/totp/enrollment.", "Start again: POST /api/v1/me/totp/enrollment.")
+	codeTOTPRequired = define("totp_required", http.StatusConflict,
+		"Последний действующий администратор не может отключить TOTP.", "The last active administrator cannot turn TOTP off.",
+		"Замените ключ TOTP вместо отключения или назначьте другого администратора.", "Enroll a new TOTP seed instead, or make another account an administrator.")
 	codeCSRF = define("csrf_failed", http.StatusForbidden,
 		"Запрос не прошёл защиту от подделки (CSRF).", "The request failed the CSRF check.",
 		"Обновите страницу админки и повторите действие из неё.", "Reload the admin page and repeat the action from it.")
@@ -204,6 +225,18 @@ func classify(w http.ResponseWriter, err error) (*apiError, string) {
 		return codeForbidden, err.Error()
 	case errors.Is(err, errNeedsConfirmation):
 		return codeConfirmationRequired, err.Error()
+	case errors.Is(err, auth.ErrSecondFactorRequired):
+		return codeSecondFactorRequired, err.Error()
+	case errors.Is(err, auth.ErrEnrollmentRequired):
+		return codeEnrollmentRequired, err.Error()
+	case errors.Is(err, auth.ErrInvalidCode):
+		return codeInvalidCode, err.Error()
+	case errors.Is(err, auth.ErrTOTPEnabled):
+		return codeTOTPEnabled, err.Error()
+	case errors.Is(err, auth.ErrNoEnrollment):
+		return codeNoEnrollment, err.Error()
+	case errors.Is(err, auth.ErrTOTPRequired):
+		return codeTOTPRequired, err.Error()
 	case errors.Is(err, auth.ErrCSRF):
 		return codeCSRF, err.Error()
 	case errors.Is(err, errWrongHost):

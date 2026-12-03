@@ -93,6 +93,9 @@ func testRing(t *testing.T, pool *pgxpool.Pool) *panelcrypto.Ring {
 
 func newTestService(t *testing.T, pool *pgxpool.Pool, policy Policy) *Service {
 	t.Helper()
+	if policy.TOTPClock == nil {
+		policy.TOTPClock = totpClock.now
+	}
 	s, err := NewService(pool, fast, policy, testRing(t, pool))
 	if err != nil {
 		t.Fatal(err)
@@ -277,8 +280,14 @@ func TestLoginIssuesASessionWithAllScopes(t *testing.T) {
 	if err != nil || !strings.HasPrefix(session.Token, string(KindSession)) {
 		t.Fatalf("login: %v", err)
 	}
-	if d := time.Until(session.ExpiresAt); d < 11*time.Hour || d > 13*time.Hour {
-		t.Fatalf("session lifetime %v, want 12h", d)
+	// Without TOTP the password gives only an enrollment session (ADR-0023
+	// В3-а); the full session comes with the first right code.
+	if d := time.Until(session.ExpiresAt); session.Stage != StageEnrollment || d < 14*time.Minute || d > 16*time.Minute {
+		t.Fatalf("password step: %s for %v, want an enrollment session for 15m", session.Stage, d)
+	}
+	session, _ = enable(t, s, "admin", session.Token)
+	if d := time.Until(session.ExpiresAt); session.Stage != StageFull || d < 11*time.Hour || d > 13*time.Hour {
+		t.Fatalf("session %s lifetime %v, want a full one for 12h", session.Stage, d)
 	}
 	p, err := s.Authenticate(testCtx(t), session.Token)
 	if err != nil || p.Kind != KindSession || p.Username != "admin" {

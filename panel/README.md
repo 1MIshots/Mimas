@@ -125,15 +125,65 @@ Read-only только читает. Последнего действующег
 сессии учётной записи.
 
 **Опасные операции** — учётные записи, выпуск и отзыв API-токенов, ручное
-закрытие `needs_check` — требуют подтверждения кодом TOTP. TOTP появится в
-шаге 4 A2; **до него эти операции отвечают 403 `confirmation_required`**
-для любой роли. Поэтому в этой версии новый API-токен (в том числе токен
-интеграции бота) через API не выпускается.
+закрытие `needs_check`, новые коды восстановления — требуют подтверждения
+кодом TOTP: `POST /api/v1/sessions/current/confirmation {"code"}`.
+Подтверждение действует 5 минут и только для этой сессии; без него —
+403 `confirmation_required`.
+
+### TOTP (ADR-0023, шаг 4 A2)
+
+TOTP обязателен для всех ролей. Подойдёт любое приложение-аутентификатор
+(RFC 6238: SHA-1, 30 секунд, 6 цифр).
+
+1. **Вход паролем** (`POST /api/v1/sessions`) даёт только ограниченную
+   сессию — поле `stage` в ответе:
+   - `enrollment` (15 минут) — у учётной записи ещё нет TOTP; можно только
+     включить его;
+   - `second_factor` (5 минут) — TOTP есть; можно только ввести код.
+2. **Включение.** `POST /api/v1/me/totp/enrollment` один раз показывает
+   `secret` (ключ для ручного ввода) и `otpauth_uri` (ссылка для приложения;
+   QR-кода в этой версии нет). Seed хранится только зашифрованным
+   (DEK `totp-seed`). `POST /api/v1/me/totp/enrollment/confirm {"code"}`
+   включает TOTP по первому верному коду и один раз показывает 10 кодов
+   восстановления. Ограниченная сессия при этом заменяется полной;
+   остальные сессии учётной записи закрываются.
+3. **Код при входе.** `POST /api/v1/sessions/current/second-factor
+   {"code"}` выдаёт полную сессию (12 часов). Каждый код принимается один
+   раз; два одновременных запроса с одним кодом не проходят оба.
+4. **Код восстановления** вместо кода TOTP —
+   `{"recovery_code":"xxxx-xxxx-xxxx-xxxx"}`. Каждый код работает один раз
+   и даёт сессию `recovery`: в ней можно только завести новый seed (шаг 2).
+5. Неверные коды считаются вместе с неверными паролями: 5 неудач за
+   15 минут закрывают вход под именем. Верный пароль учётной записи с TOTP
+   счётчик не сбрасывает — только верный код.
+
+Из браузера каждый шаг — изменяющий запрос с cookie, поэтому нужны
+`X-Mimas-CSRF` и `Origin`, как везде. После шага 3 или подтверждения
+включения ставится **новая** cookie, а в ответе — новый `csrf_token`;
+старая cookie больше не принимается.
+
+**Обновление с версии до шага 4.** Миграция 21 закрывает все действующие
+сессии: они выданы без второго фактора. Учётные записи и API-токены
+остаются. Каждый администратор (и скрипт, который входит паролем) входит
+заново и включает TOTP.
+
+Для перехода со схемы 20 остановите прежнюю панель и создайте копию её
+сборкой. Этой же сборкой выполните `rehearse-backup` вне панели: нужна
+версия, которая знает схему 20. Затем примените `migrate` новой сборкой,
+запустите её и войдите с прежним паролем, чтобы включить TOTP. Сохраните
+показанные коды восстановления. [Команды для копии и репетиции](../docs/runbooks/backups.md).
 
 | Запрос | Кто может | Ответ |
 |---|---|---|
 | `POST /api/v1/setup` | владелец токена установки | 201; 401 — токен неверный/истёк; 409 — уже создан |
-| `POST /api/v1/sessions` | имя и пароль | 201 `{"token":"mimas_ses_…","role","expires_at"}`; с `"web":true` — cookie и `{"csrf_token","role","expires_at"}`; 401; 429 + `Retry-After` |
+| `POST /api/v1/sessions` | имя и пароль | 201 `{"token":"mimas_ses_…","role","stage","expires_at"}` — сессия `enrollment` или `second_factor`; с `"web":true` — cookie и `{"csrf_token","role","stage","expires_at"}`; 401; 429 + `Retry-After` |
+| `POST /api/v1/sessions/current/second-factor` | сессия `second_factor` | 201 — полная сессия (`{"code"}`) или `recovery` (`{"recovery_code"}`); 401 `invalid_code` |
+| `POST /api/v1/sessions/current/confirmation` | полная сессия | 200 `{"confirmed_until"}` — подтверждение на 5 минут; 401 `invalid_code` |
+| `GET /api/v1/me/totp` | полная сессия | 200 `{"enabled","recovery_codes_left"}` |
+| `POST /api/v1/me/totp/enrollment` | сессия `enrollment`, `recovery` или полная с подтверждением | 201 `{"secret","otpauth_uri","expires_at"}` — показывается один раз; 409 `totp_already_enabled` |
+| `POST /api/v1/me/totp/enrollment/confirm` | те же | 201 `{"recovery_codes",…}` и новая сессия для ограниченной; 409 `no_totp_enrollment` |
+| `POST /api/v1/me/totp/disable` | полная сессия | 204 — `{"password","code"}`, закрывает все сессии; 409 `totp_required` для последнего Administrator |
+| `POST /api/v1/me/recovery-codes` | полная сессия, подтверждение | 201 `{"recovery_codes"}` — новый набор, старый отменён |
 | `DELETE /api/v1/sessions/current` | любая роль | 204 — выход |
 | `GET /api/v1/whoami` | любая роль или API-токен | 200, с `role` |
 | `PUT /api/v1/me/password` | любая роль | 204; закрывает другие сессии учётной записи |
@@ -254,8 +304,8 @@ PUT /api/v1/entitlements/sub-42
   `floor` (все номера ниже завершены на панели) и `needs_check` (команды на
   сверку). Нода сверяет их из своего журнала: `POST /v1/commands/reconcile
   {"results":[{"command_id","seq","state","basis":"journal"}]}`.
-  Administrator закрывает вручную (опасная операция: нужно подтверждение TOTP, до шага 4 —
-  403 `confirmation_required`): `POST /api/v1/nodes/{id}/commands/{command_id}/resolve
+  Administrator закрывает вручную (опасная операция: нужно подтверждение
+  TOTP этой сессии, иначе 403 `confirmation_required`): `POST /api/v1/nodes/{id}/commands/{command_id}/resolve
   {"seq","state","reason","basis"}` — ничего не повторяет; `needs_check`
   занимает место в очереди до сверки.
 - Основной транспорт — поток `POST /v1/stream` (только HTTP/2, NDJSON в обе
@@ -286,6 +336,11 @@ PUT /api/v1/entitlements/sub-42
 - Аудит (MIM-SEC-004): `GET /api/v1/audit?limit=&after=&action=&target_id=`
   — сессия любой роли (ADR-0023), не API-токен. Журнал только дописывается; секретов в
   нём нет.
+- Экспорт аудита (ADR-0025): `POST /api/v1/audit/export` — полная сессия
+  Administrator со свежим подтверждением TOTP. Ответ — страница NDJSON.
+  Фильтры и курсор те же, что у чтения; каждый экспорт записывается в аудит.
+  `mimas-panel export-audit -url … -out …` скачивает журнал по HTTPS.
+  [Инструкция и заголовки пагинации](../docs/runbooks/audit-export.md).
 - Разрешения (ADR-0013): нода просит `POST /v1/leases` для прав своего
   Access State; срок — `authorization_lease_ttl`. Эпоха управления
   (ADR-0014): нода получает её при регистрации, сообщает в `hello`

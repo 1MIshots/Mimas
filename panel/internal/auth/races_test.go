@@ -226,8 +226,8 @@ func TestALoginAgreesWithAConcurrentDisablingOrRoleChange(t *testing.T) {
 		if err == nil && p.Role != RoleReadOnly {
 			t.Fatalf("a session with the old role %s after a committed role change", p.Role)
 		}
-		if got.session.Role == RoleOperator && err == nil {
-			t.Fatal("the login reply names the old role of a usable session")
+		if err == nil && got.session.Role != RoleReadOnly {
+			t.Fatalf("the login reply names %q, not the role at commit", got.session.Role)
 		}
 	})
 }

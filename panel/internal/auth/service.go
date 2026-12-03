@@ -66,6 +66,17 @@ type Policy struct {
 	// UnknownFailureOrigin plus whole windows; tests move the origin.
 	UnknownFailureWindow time.Duration
 	UnknownFailureOrigin time.Time
+	// ADR-0023: a password step waits for its code SecondFactorTTL (п.11);
+	// an enrollment or recovery session and a pending seed last
+	// EnrollmentTTL; a confirmation of dangerous operations lasts
+	// ConfirmationTTL (п.16).
+	SecondFactorTTL time.Duration
+	EnrollmentTTL   time.Duration
+	ConfirmationTTL time.Duration
+	// TOTPClock gives the time of TOTP steps; nil is the database clock, the
+	// one clock of every panel process. Only tests set it, to use several
+	// codes of one account without waiting for the next step.
+	TOTPClock func(context.Context) (time.Time, error)
 }
 
 // DefaultPolicy returns the ADR-0017 values.
@@ -83,13 +94,18 @@ func DefaultPolicy() Policy {
 		HashWait:             2 * time.Second,
 		UnknownFailureWindow: 15 * time.Minute,
 		UnknownFailureOrigin: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC),
+		SecondFactorTTL:      5 * time.Minute,
+		EnrollmentTTL:        15 * time.Minute,
+		ConfirmationTTL:      5 * time.Minute,
 	}
 }
 
 // Principal is an authenticated caller.
 type Principal struct {
-	Kind         Kind // KindSession or KindAPI
-	Role         Role // the account's role for a session (ADR-0023); empty for an API token
+	Kind         Kind      // KindSession or KindAPI
+	Role         Role      // the account's role for a session (ADR-0023); empty for an API token
+	Stage        Stage     // a session's stage (ADR-0023 п.10–11); empty for an API token
+	Transport    Transport // how a session travels; empty for an API token
 	AdminID      string
 	Username     string
 	CredentialID string // session or API token id
@@ -118,6 +134,7 @@ type Session struct {
 	Token     string
 	CSRF      string
 	Role      Role
+	Stage     Stage
 	ExpiresAt time.Time
 }
 
@@ -162,12 +179,13 @@ type APITokenInfo struct {
 // Service implements ADR-0017 on PostgreSQL. All times come from the
 // database clock (now()), one clock for every panel process.
 type Service struct {
-	pool   *pgxpool.Pool
-	hasher Hasher
-	policy Policy
-	keys   ThrottleKeys
-	hashes chan struct{}
-	dummy  string
+	pool    *pgxpool.Pool
+	secrets Secrets // the TOTP seeds; nil refuses every TOTP operation
+	hasher  Hasher
+	policy  Policy
+	keys    ThrottleKeys
+	hashes  chan struct{}
+	dummy   string
 	// Seams for tests that count PBKDF2 computations.
 	verify  func(stored, password string) (bool, error)
 	newHash func(password string) (string, error)
@@ -205,12 +223,19 @@ func NewService(pool *pgxpool.Pool, hasher Hasher, policy Policy, keys ThrottleK
 		policy.ThrottleRetention+time.Hour > panelcrypto.ThrottleTransition {
 		return nil, errors.New("auth policy: the throttle windows must fit the login-throttle key transition window")
 	}
+	if policy.SecondFactorTTL <= 0 || policy.EnrollmentTTL <= 0 || policy.ConfirmationTTL <= 0 ||
+		policy.SecondFactorTTL > policy.SessionTTL || policy.EnrollmentTTL > policy.SessionTTL || policy.ConfirmationTTL > policy.SessionTTL {
+		return nil, errors.New("auth policy: the second factor, enrollment and confirmation times must be positive and within a session")
+	}
 	dummy, err := hasher.Hash(dummyPassword)
 	if err != nil {
 		return nil, err
 	}
 	s := &Service{pool: pool, hasher: hasher, policy: policy, keys: keys, hashes: make(chan struct{}, policy.MaxConcurrentHashes), dummy: dummy}
 	s.verify, s.newHash = hasher.Verify, hasher.Hash
+	if secrets, ok := keys.(Secrets); ok {
+		s.secrets = secrets
+	}
 	return s, nil
 }
 
@@ -493,7 +518,9 @@ func (s *Service) countAttempt(ctx context.Context, keys []panelcrypto.ThrottleK
 }
 
 // Login checks the password and issues a session for the Authorization
-// header (scripts, ADR-0023 V14).
+// header (scripts, ADR-0023 V14). It is a restricted session (ADR-0023
+// п.10–11): it waits for the TOTP code (SecondFactor) or, for an account
+// without TOTP, may only enable it (StartEnrollment, ConfirmEnrollment).
 func (s *Service) Login(ctx context.Context, username, password string) (Session, error) {
 	return s.login(ctx, username, password, TransportBearer)
 }
@@ -538,38 +565,33 @@ func (s *Service) login(ctx context.Context, username, password string, transpor
 		s.loginFailed(ctx, username, "invalid_credentials", known)
 		return Session{}, ErrInvalidCredentials
 	}
-	token, err := newToken(KindSession)
+	// The stage is decided at commit, below: a session waiting for the
+	// code (the account has TOTP) or an enrollment session (it has none;
+	// TOTP is mandatory, ADR-0023 В3-а). Both tokens are made now.
+	waiting, waitingCSRF, err := newSession(transport, StageSecondFactor)
 	if err != nil {
 		return Session{}, err
 	}
-	session := Session{Token: token, Role: role}
-	var csrfHash []byte
-	if transport == TransportCookie {
-		if session.CSRF, err = newToken(KindCSRF); err != nil {
-			return Session{}, err
-		}
-		csrfHash = digest(session.CSRF)
-	}
+	var session Session
 	// The attempt is counted once, above. Finishing is repeated alone when
-	// a rotation makes the key snapshot old (review of #41): the session is
-	// created only together with clearing the counters of the versions that
-	// act at commit. Keys are read outside the transaction (never Ring
-	// inside one); the transaction holds the current key row, so no
-	// rotation can commit before it.
+	// a rotation makes the key snapshot old (review of #41). Keys are read
+	// outside the transaction (never Ring inside one); the transaction holds
+	// the current key row, so no rotation can commit before it.
 	for try := 1; ; try++ {
 		keys, err := s.throttleKeys(ctx, username)
 		if err != nil {
 			return Session{}, err
 		}
+		session = waiting
 		err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 			if err := holdCurrentVersion(ctx, tx, keys[0].Version); err != nil {
 				return err
 			}
 			// The account as it is at commit (review of #43): the row is
-			// share-locked, so a password change, a disabling or a role
-			// change either commits first and is seen here, or waits for
-			// this session and then revokes it. The password was checked
-			// against stored; a different hash now means it was replaced.
+			// share-locked, so a password change, a disabling, a role change
+			// or an enabled TOTP either commits first and is seen here, or
+			// waits for this session and then revokes it. The password was
+			// checked against stored; a different hash now means it was replaced.
 			var current string
 			var nowDisabled bool
 			if err := tx.QueryRow(ctx, `SELECT password_hash, role, disabled_at IS NOT NULL FROM mimas.admins WHERE id = $1 FOR SHARE`,
@@ -579,20 +601,22 @@ func (s *Service) login(ctx context.Context, username, password string, transpor
 			if current != stored || nowDisabled {
 				return errAccountChanged
 			}
-			// The old version first: the same row order as countAttempt.
-			for i := len(keys) - 1; i >= 0; i-- {
-				if _, err := tx.Exec(ctx, `DELETE FROM mimas.login_throttle WHERE key_version = $1 AND name_key = $2`, keys[i].Version, keys[i].Key); err != nil {
+			withTOTP, err := hasTOTP(ctx, tx, adminID)
+			if err != nil {
+				return err
+			}
+			ttl := s.policy.SecondFactorTTL
+			if !withTOTP {
+				session.Stage, ttl = StageEnrollment, s.policy.EnrollmentTTL
+				// Without TOTP the password was the whole proof: the
+				// failures end here. With TOTP they end only with a right
+				// code, so a known password does not reset the count of
+				// guessed codes.
+				if err := clearCounters(ctx, tx, keys); err != nil {
 					return err
 				}
 			}
-			var sessionID string
-			if err := tx.QueryRow(ctx, `INSERT INTO mimas.admin_sessions (admin_id, token_hash, expires_at, transport, csrf_hash)
-				VALUES ($1, $2, now() + $3::interval, $4, $5) RETURNING id, expires_at`, adminID, digest(token), interval(s.policy.SessionTTL),
-				transport, csrfHash).Scan(&sessionID, &session.ExpiresAt); err != nil {
-				return err
-			}
-			return audit.Record(ctx, tx, audit.Event{Action: "session.create", TargetKind: "session", TargetID: sessionID,
-				Details: map[string]any{"transport": string(transport)}, Actor: &audit.Actor{Kind: audit.ActorAdmin, ID: username}})
+			return insertSession(ctx, tx, adminID, username, transport, waitingCSRF, ttl, &session, map[string]any{})
 		})
 		if try < 3 && staleKeys(err) {
 			continue
@@ -691,7 +715,8 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Principal, er
 			FROM mimas.admins AS a
 			WHERE s.token_hash = $1 AND a.id = s.admin_id AND s.transport = 'bearer' AND a.disabled_at IS NULL
 				AND s.revoked_at IS NULL AND s.expires_at > now() AND s.last_seen_at > now() - $2::interval
-			RETURNING s.id, a.id, a.username, a.role`, digest(token), interval(s.policy.SessionIdle)).Scan(&p.CredentialID, &p.AdminID, &p.Username, &p.Role)
+			RETURNING s.id, a.id, a.username, a.role, s.stage, s.transport`, digest(token), interval(s.policy.SessionIdle)).Scan(
+			&p.CredentialID, &p.AdminID, &p.Username, &p.Role, &p.Stage, &p.Transport)
 	case KindAPI:
 		p.Kind = KindAPI
 		err = s.pool.QueryRow(ctx, `UPDATE mimas.api_tokens AS t SET last_used_at = now()
@@ -738,8 +763,8 @@ func (s *Service) AuthenticateCookie(ctx context.Context, token, csrf string, ch
 		WHERE s.token_hash = $1 AND a.id = s.admin_id AND s.transport = 'cookie' AND a.disabled_at IS NULL
 			AND s.revoked_at IS NULL AND s.expires_at > now() AND s.last_seen_at > now() - $2::interval
 			AND (NOT $3 OR s.csrf_hash = $4)
-		RETURNING s.id, a.id, a.username, a.role`,
-		digest(token), interval(s.policy.SessionIdle), checkCSRF, csrfDigest).Scan(&p.CredentialID, &p.AdminID, &p.Username, &p.Role)
+		RETURNING s.id, a.id, a.username, a.role, s.stage, s.transport`,
+		digest(token), interval(s.policy.SessionIdle), checkCSRF, csrfDigest).Scan(&p.CredentialID, &p.AdminID, &p.Username, &p.Role, &p.Stage, &p.Transport)
 	if err == nil {
 		return p, nil
 	}

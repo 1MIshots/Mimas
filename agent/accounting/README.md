@@ -120,11 +120,30 @@ JSON-файл. Один UPDATE под BEGIN IMMEDIATE атомарно заме�
 
 ```sh
 go test -race -count=1 ./agent/accounting
-python3 agent/accounting/mutation_check.py
+MIMAS_JOURNAL_DISK_FULL_REQUIRED=1 go test -race -v -run '^TestAccountingOnFullFilesystem$' ./agent/accounting
+MIMAS_JOURNAL_DISK_FULL_REQUIRED=1 python3 agent/accounting/mutation_check.py
 MIMAS_TEST_DATABASE_URL=postgres://… MIMAS_TEST_DATABASE_REQUIRED=1 go test -race -run TestDurableAgentOutboxAgainstThePostgresLedger ./panel/internal/usage
 ```
 
-SIGKILL проверяет смерть процесса и восстановление SQLite WAL. Отключение
-питания, ENOSPC именно этой БД, физический накопитель и настоящий Xray
-в этом компоненте не проверены. ENOSPC журнала команд из #46 не заменяет
-эти испытания учёта. Windows ACL и запуск на arm64 также не проверялись.
+SIGKILL проверяет смерть процесса и восстановление SQLite WAL.
+
+**ENOSPC (только Linux).** Оснастка та же, что у журнала команд: отдельный
+дочерний тест в приватном mount namespace монтирует tmpfs 4 МиБ, опустошает
+WAL (`wal_checkpoint(TRUNCATE)`) и заполняет файловую систему до ошибки
+**ядра** ENOSPC, что подтверждается отдельной записью в другой файл. Затем
+по очереди проверяются все записи учёта: `StartRun`, `Record`,
+`BeginCollection`, `CompleteCollection`, `Finalize`, `Acknowledge`.
+Каждая должна вернуть ошибку SQLite «disk is full» — не `ErrFull` очереди —
+и не выдать ни запуска движка, ни билета, ни отметки свежести. После
+освобождения места и переоткрытия снимок на диске совпадает с прежним
+полностью. Затем та же операция выполняется один раз: номера продолжаются,
+байты не теряются и не удваиваются, номер чтения не пропускается.
+Переменные те же, что у журнала: `MIMAS_JOURNAL_DISK_FULL_REQUIRED=1`
+превращает отсутствие оснастки в ошибку, `MIMAS_JOURNAL_ALLOW_SUDO_NAMESPACE=1`
+(только CI) разрешает `sudo -n unshare --mount`. Без `REQUIRED` мутации
+ENOSPC пропускаются вместе с тестом и считаются выжившими.
+
+Отключение питания, физический накопитель (ext4/XFS) и настоящий Xray в
+этом компоненте не проверены. Tmpfs проверяет настоящий отказ ядра и
+обработку ошибки SQLite, но не поведение накопителя. Windows ACL и запуск
+на arm64 также не проверялись.

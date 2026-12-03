@@ -1682,21 +1682,21 @@ CASES = [
     # A2 step 10в-2 (ADR-0026 п. 6–7): the client address behind trusted
     # proxies and the bot's address list, checked before any token.
     ("A2 proxy: an untrusted peer's header is ignored", SRV, "clientaddr.go",
-     "\tif !contains(trusted, address) {\n\t\treturn address, nil\n\t}\n\tentries", "\tif false {\n\t\treturn address, nil\n\t}\n\tentries",
+     "\tif !contains(trusted, address) {\n\t\treturn address, nil\n\t}\n\t// Walk", "\tif false {\n\t\treturn address, nil\n\t}\n\t// Walk",
      "TestClientAddressBehindTrustedProxies"),
     ("A2 proxy: the header is read from the right", SRV, "clientaddr.go",
-     "entry := strings.TrimSpace(entries[len(entries)-1])", "entry := strings.TrimSpace(entries[0])",
+     "comma := strings.LastIndexByte(rest, ',')", "comma := strings.IndexByte(rest, ',')",
      "TestClientAddressBehindTrustedProxies"),
     ("A2 proxy: trusted hops are skipped", SRV, "clientaddr.go",
-     "\t\tif !contains(trusted, address) {\n\t\t\treturn address, nil\n\t\t}", "\t\tif true {\n\t\t\treturn address, nil\n\t\t}",
+     "if address = ip.Unmap(); !contains(trusted, address) {", "if address = ip.Unmap(); true {",
      "TestClientAddressBehindTrustedProxies"),
-    ("A2 proxy: the hops are bounded", SRV, "clientaddr.go", "\t\tif hops == MaxForwardedHops {", "\t\tif false {",
+    ("A2 proxy: the hops are bounded", SRV, "clientaddr.go", "\t\t\tif hops == MaxForwardedHops {", "\t\t\tif hops == MaxForwardedHops+1000 {",
      "TestClientAddressRefusesABrokenHeaderFromAProxy"),
     ("A2 proxy: no IPv6 zone", SRV, "clientaddr.go", 'if err != nil || ip.Zone() != "" {', "if err != nil {",
      "TestClientAddressRefusesABrokenHeaderFromAProxy"),
     ("A2 proxy: the peer written as IPv6 is IPv4", SRV, "clientaddr.go", "address := peer.Addr().Unmap()", "address := peer.Addr()",
      "TestClientAddressBehindTrustedProxies"),
-    ("A2 proxy: a client written as IPv6 is IPv4", SRV, "clientaddr.go", "\t\taddress = ip.Unmap()", "\t\taddress = ip",
+    ("A2 proxy: a client written as IPv6 is IPv4", SRV, "clientaddr.go", "if address = ip.Unmap(); !contains", "if address = ip; !contains",
      "TestClientAddressBehindTrustedProxies"),
     ("A2 proxy: the bot's list is checked", API, "web.go", "if h.allowed != nil && !contains(h.allowed, address) {", "if false {",
      "TestTheIntegrationListenerChecksTheClientAddressFirst"),
@@ -1778,6 +1778,14 @@ CASES = [
     ("A2 cert fix: a listen port is plain", CFG, "config.go",
      "\tif strconv.Itoa(number) != port {", "\tif false {",
      "TestListenMustBeAnExplicitHostAndPort|TestAdminSettingsAreChecked|TestTheDirectAdminWayIsChecked"),
+    # Issues #73 and #74 (review of A2 10в-2): a chain of only trusted
+    # proxies names no client, and the header is walked from the right.
+    ("A2 proxy chain: only proxies name no client", SRV, "clientaddr.go",
+     "\t// is (issue #73).\n\treturn netip.Addr{}, ErrForwardedFor", "\t// is (issue #73).\n\treturn address, nil",
+     "TestClientAddressRefusesABrokenHeaderFromAProxy"),
+    ("A2 proxy chain: header values from the last", SRV, "clientaddr.go",
+     "for i := len(values) - 1; i >= 0; i-- {", "for i := range values {",
+     "TestClientAddressBehindTrustedProxies"),
 ]
 
 

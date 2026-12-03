@@ -407,6 +407,11 @@ func validateListen(listen string) error {
 	if err != nil || number < 1 || number > 65535 {
 		return errors.New("settings: listen port must be 1-65535")
 	}
+	// The port is also part of the admin address the browser sends, and a
+	// browser writes 0443 as 443 (issue #69): only the plain form.
+	if strconv.Itoa(number) != port {
+		return errors.New("settings: listen port must be a plain number without leading zeros or a sign")
+	}
 	return nil
 }
 

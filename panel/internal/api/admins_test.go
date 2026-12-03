@@ -103,7 +103,7 @@ func TestParallelDemotionsLeaveAnAdministrator(t *testing.T) {
 	r := e.expect(e.do("POST", "/api/v1/admins", admin, map[string]string{"username": "second", "password": password, "role": "administrator"}), 201, "create")
 	second := r.body["id"].(string)
 	first := adminID(t, e, "admin")
-	other := e.expect(e.do("POST", "/api/v1/sessions", "", map[string]string{"username": "second", "password": password}), 201, "login").body["token"].(string)
+	other := e.sessionFor("second")
 	blocker, err := e.pool.Begin(testCtx(t))
 	if err != nil {
 		t.Fatal(err)

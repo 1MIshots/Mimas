@@ -9,6 +9,7 @@ import (
 
 	"github.com/1mishots/mimas/panel/internal/audit"
 	"github.com/1mishots/mimas/panel/internal/auth"
+	"github.com/1mishots/mimas/panel/internal/server"
 )
 
 // access says who may call a route (ADR-0023 п.2). The route table below is
@@ -16,6 +17,7 @@ import (
 // own expectation and call every route with every role.
 type access struct {
 	public  bool        // no credential (setup, login)
+	attempt bool        // checks a secret a guesser could try: limited per client address first (ADR-0026 п. 12)
 	roles   []auth.Role // administrator sessions with one of these roles
 	tokens  string      // API tokens: "" none, anyToken every token, otherwise the scope required
 	confirm bool        // dangerous: needs a fresh TOTP confirmation of the session (п.16)
@@ -69,11 +71,11 @@ var (
 // password and TOTP (п.3, the last row of the matrix).
 func (h *handler) routes() []route {
 	return []route{
-		{"POST /api/v1/setup", ClassAdmin, access{public: true}, h.setup},
-		{"POST /api/v1/sessions", ClassAdmin, access{public: true}, h.login},
+		{"POST /api/v1/setup", ClassAdmin, access{public: true, attempt: true}, h.setup},
+		{"POST /api/v1/sessions", ClassAdmin, access{public: true, attempt: true}, h.login},
 		{"DELETE /api/v1/sessions/current", ClassAdmin, access{roles: everyRole, stages: everyStage}, h.logout},
-		{"POST /api/v1/sessions/current/second-factor", ClassAdmin, access{roles: everyRole, stages: secondFactor}, h.secondFactor},
-		{"POST /api/v1/sessions/current/confirmation", ClassAdmin, access{roles: everyRole}, h.confirmSession},
+		{"POST /api/v1/sessions/current/second-factor", ClassAdmin, access{roles: everyRole, stages: secondFactor, attempt: true}, h.secondFactor},
+		{"POST /api/v1/sessions/current/confirmation", ClassAdmin, access{roles: everyRole, attempt: true}, h.confirmSession},
 		{"GET /api/v1/whoami", ClassAdmin, access{roles: everyRole, stages: everyStage}, h.whoami},
 		{"GET /api/v1/whoami", ClassIntegration, access{tokens: anyToken}, h.whoami},
 		{"PUT /api/v1/me/password", ClassAdmin, access{roles: everyRole}, h.changePassword},
@@ -138,6 +140,7 @@ func (h *handler) table(class Class) []route {
 			merged.tokens = rt.tokens
 		}
 		merged.public = merged.public || rt.public
+		merged.attempt = merged.attempt || rt.attempt
 		merged.confirm = merged.confirm || rt.confirm
 	}
 	return routes
@@ -182,12 +185,20 @@ type confirmer interface {
 	Confirmed(ctx context.Context, p auth.Principal) (bool, error)
 }
 
-// guard checks, in order: who calls (401), the session's stage (403
+// guard checks, in order: the attempts of the client address on a route
+// that checks a secret (429), who calls (401), the session's stage (403
 // second_factor_required or totp_enrollment_required), whether the route
 // allows that role or token (403 forbidden), and a confirmation for a
 // dangerous route (403 confirmation_required). Nothing runs before all pass.
 func (h *handler) guard(rt route) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if rt.attempt && h.attempts != nil {
+			if wait := h.attempts.Take(server.AddressKey(requestAddress(r))); wait > 0 {
+				h.refused("login")
+				h.fail(w, "rate", rateLimited{wait})
+				return
+			}
+		}
 		if rt.public {
 			rt.handle(w, r)
 			return

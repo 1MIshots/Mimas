@@ -597,9 +597,10 @@ webhooks.
     [`DIRECT-ADMIN-REPORT.md`](../../panel/DIRECT-ADMIN-REPORT.md)).
     10в-2: `trusted_proxies` и `integration.allowed_ips` (сделано,
     [`CLIENT-ADDRESS-REPORT.md`](../../panel/CLIENT-ADDRESS-REPORT.md)).
-    10в-3: частота
-    по токену интеграции и частота входа и установки по адресу до
-    проверки пароля (перенесена сюда из 10а и 10б). За Nginx у всех соединений `listen`
+    10в-3 — двумя PR. 10в-3а: частота входа, установки и кодов TOTP по
+    адресу до проверки пароля (перенесена сюда из 10а и 10б; сделано,
+    [`LOGIN-RATE-REPORT.md`](../../panel/LOGIN-RATE-REPORT.md)). 10в-3б:
+    частота запросов бота по токену и по адресу. За Nginx у всех соединений `listen`
     один адрес, а через туннель — `127.0.0.1`. Настоящий адрес есть
     только у прямого HTTPS и у `listen` с `trusted_proxies`.
     10г — восстановление доступа администратора (`recovery-token`,

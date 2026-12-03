@@ -24,6 +24,12 @@ def flags(plan):
 
 
 class Scenarios(unittest.TestCase):
+    def test_agent_has_its_own_go_package_scope(self):
+        plan = run([("M", "agent/journal/commands.go"), ("A", "agent/journal/crash_test.go")])
+        self.assertEqual(flags(plan), {"lint", "go"})
+        self.assertEqual(plan["go_packages"], "./agent/...")
+        self.assertEqual(plan["full"], "false")
+
     def test_only_documents(self):
         plan = run([("M", "docs/plan/a2-foundation.md"), ("A", "panel/NEW-REPORT.md"), ("M", "CLAUDE.md")])
         self.assertEqual(flags(plan), {"docs"})

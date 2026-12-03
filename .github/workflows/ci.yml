@@ -143,12 +143,14 @@ jobs:
           MIMAS_JOURNAL_DISK_FULL_REQUIRED: '1'
           MIMAS_JOURNAL_ALLOW_SUDO_NAMESPACE: '1'
         run: go test -race -count=1 -v -run '^TestJournalOnFullFilesystem$' ./agent/journal
-      - name: Agent lease boot clock in a time namespace
+      - name: Agent lease boot clock and store on a full private filesystem
         if: needs.changes.outputs.full == 'true' || contains(needs.changes.outputs.go_packages, './agent/')
         env:
           MIMAS_LEASE_TIME_NAMESPACE_REQUIRED: '1'
           MIMAS_LEASE_ALLOW_SUDO_NAMESPACE: '1'
-        run: go test -race -count=1 -v -run '^(TestKernelClockReading|TestKernelBootClockInTimeNamespace)$' ./agent/lease
+          MIMAS_JOURNAL_DISK_FULL_REQUIRED: '1'
+          MIMAS_JOURNAL_ALLOW_SUDO_NAMESPACE: '1'
+        run: go test -race -count=1 -v -run '^(TestKernelClockReading|TestKernelBootClockInTimeNamespace|TestLeaseStoreOnFullFilesystem)$' ./agent/lease
       - name: Bounded envelope framing fuzz
         if: needs.changes.outputs.channel == 'true'
         run: go test -run '^$' -fuzz '^FuzzEnvelopeFraming$' -fuzztime 20s -parallel 2 ./spikes/a0-02-channel

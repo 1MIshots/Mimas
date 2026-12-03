@@ -223,10 +223,27 @@ func TestRebootWithoutSynchronizedClockExpires(t *testing.T) {
 			t.Fatalf("expired lease rebound: %+v", r)
 		}
 	}
-	// A reboot after the deadline stays expired even with a good clock.
-	mustState(t, l, at(ttl, 30*time.Second, bootB, true), Expired, 0)
-	if _, changed := l.Rebind(at(ttl, 30*time.Second, bootB, true)); changed {
-		t.Fatal("expired lease rebound")
+	// The unusable clock may become usable: a later synchronized reading
+	// still counts from the receipt.
+	mustState(t, l, at(20*time.Minute, time.Minute, bootB, true), Valid, 40*time.Minute)
+}
+
+func TestExpiryOnAUsableClockAfterRebootIsPinned(t *testing.T) {
+	l := persisted(t, accepted(t))
+	// A usable clock after the reboot shows the deadline has passed.
+	now := at(ttl, 30*time.Second, bootB, true)
+	mustState(t, l, now, Expired, 0)
+	r, changed := l.Rebind(now)
+	if !changed || r.BootID != bootB || r.BoundBoot != 30*time.Second || r.NotAfterBoot != 30*time.Second {
+		t.Fatalf("expiry not pinned to the new boot: %+v %v", r, changed)
+	}
+	// Setting the wall clock back afterwards revives nothing in this boot;
+	// the unpinned lease would have been revived.
+	setback := at(10*time.Minute, time.Minute, bootB, true)
+	mustState(t, r, setback, Expired, 0)
+	mustState(t, l, setback, Valid, 50*time.Minute)
+	if _, ok := r.EngineDeadline(setback); ok {
+		t.Fatal("engine deadline for a pinned expiry")
 	}
 }
 

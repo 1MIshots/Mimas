@@ -34,6 +34,11 @@ type Options struct {
 	// client address (ADR-0026 п. 12); 0 leaves them unlimited, which only
 	// tests use: serve always passes rate_limits.login_per_minute.
 	LoginPerMinute int
+	// IntegrationTokenPerMinute and IntegrationAddressPerMinute bound the
+	// requests to a non-admin listener for each API token and each client
+	// address (ADR-0026 п. 12); 0 leaves them unlimited (tests only).
+	IntegrationTokenPerMinute   int
+	IntegrationAddressPerMinute int
 	// Listener names this listener in the log of refused requests.
 	Listener string
 }
@@ -190,6 +195,15 @@ func (h *handler) clientAddress(next http.Handler) http.Handler {
 		if h.allowed != nil && !contains(h.allowed, address) {
 			h.fail(w, "address", errAddressNotAllowed)
 			return
+		}
+		// Counted before any token is looked up: a flood with made-up
+		// tokens costs no database work past the limit.
+		if h.addressRequests != nil {
+			if wait := h.addressRequests.Take(server.AddressKey(address)); wait > 0 {
+				h.refused("address")
+				h.fail(w, "rate", rateLimited{wait, "requests from this address"})
+				return
+			}
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), clientAddressKey{}, address)))
 	})

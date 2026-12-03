@@ -115,6 +115,13 @@
   предела — 429 `rate_limited` с `Retry-After`, до проверки пароля: счётчик
   блокировки по имени не растёт. У каждого listener свой счёт; IPv6
   считается по сети /64. Отчёт — [`LOGIN-RATE-REPORT.md`](LOGIN-RATE-REPORT.md).
+- `rate_limits.integration_token_per_minute` (по умолчанию 3000) и
+  `rate_limits.integration_address_per_minute` (по умолчанию 6000), оба
+  от 1 до 600000 — сколько запросов в минуту `listen` принимает на один
+  API-токен и с одного адреса клиента. Адрес считается до поиска токена,
+  токен — сразу после. Сверх предела — 429 `rate_limited` с
+  `Retry-After`. За Nginx без `trusted_proxies` все клиенты — один адрес.
+  Отчёт — [`BOT-RATE-REPORT.md`](BOT-RATE-REPORT.md).
 
 ## Резервные копии (A2, шаг 7)
 

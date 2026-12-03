@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A2 шаг 10в-3б (ADR-0026 п. 12, сценарий 9): запросы к `listen`
+  ограничены по адресу клиента (до поиска токена) и по API-токену:
+  `rate_limits.integration_address_per_minute` (6000) и
+  `rate_limits.integration_token_per_minute` (3000); сверх предела — 429
+  `rate_limited` с `Retry-After`. Административные listener не
+  затронуты. [Отчёт](panel/BOT-RATE-REPORT.md).
+
 - A2 шаг 10в-3а (ADR-0026 п. 12–13): попытки входа, установки и проверки
   кода TOTP ограничены по адресу клиента (`rate_limits.login_per_minute`,
   по умолчанию 10 в минуту) до проверки пароля; сверх предела — 429

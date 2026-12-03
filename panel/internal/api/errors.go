@@ -134,7 +134,7 @@ var (
 		"Запрос от доверенного прокси без верного X-Forwarded-For.", "A request from a trusted proxy without a valid X-Forwarded-For.",
 		"Настройте прокси так, чтобы он передавал адрес клиента в X-Forwarded-For.", "Make the proxy pass the client address in X-Forwarded-For.")
 	codeRateLimited = define("rate_limited", http.StatusTooManyRequests,
-		"Слишком много попыток с этого адреса.", "Too many attempts from this address.",
+		"Слишком много запросов: превышен предел частоты.", "Too many requests: a rate limit is exceeded.",
 		"Подождите время из Retry-After и попробуйте снова.", "Wait for the Retry-After time and try again.")
 	codeAmbiguous = define("ambiguous_credentials", http.StatusBadRequest,
 		"В запросе сразу cookie сессии и заголовок Authorization.", "The request carries both a session cookie and an Authorization header.",
@@ -169,10 +169,13 @@ var (
 )
 
 // rateLimited: a request over a rate limit (ADR-0026 п. 12), with the time
-// until the next one is allowed.
-type rateLimited struct{ wait time.Duration }
+// until the next one is allowed and what was counted.
+type rateLimited struct {
+	wait time.Duration
+	what string
+}
 
-func (e rateLimited) Error() string { return "too many attempts from this address; try again later" }
+func (e rateLimited) Error() string { return "too many " + e.what + "; try again later" }
 
 type correlationKey struct{}
 

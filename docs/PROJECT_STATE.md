@@ -272,7 +272,9 @@ A2 закрыты ([`plan/a2-foundation.md`](plan/a2-foundation.md)).
    Порядок PR 10а–10д — в плане. 10а (пределы соединений,
    [`panel/FLOOD-REPORT.md`](../panel/FLOOD-REPORT.md)) слит; 10б
    (отдельный HTTPS-вход администратора,
-   [`panel/ADMIN-LISTENER-REPORT.md`](../panel/ADMIN-LISTENER-REPORT.md)) —
+   [`panel/ADMIN-LISTENER-REPORT.md`](../panel/ADMIN-LISTENER-REPORT.md))
+   слит; 10в-1 (прямой HTTPS по списку адресов,
+   [`panel/DIRECT-ADMIN-REPORT.md`](../panel/DIRECT-ADMIN-REPORT.md)) —
    Claude. Тестовый поддомен владельца указывает на тестовый VPS.
 2. **Диск агента (R12, без решений владельца):** журналы команд, учёта
    и разрешений слиты. Остаются отключение питания (проверка fsync на

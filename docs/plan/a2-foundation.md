@@ -592,10 +592,12 @@ webhooks.
     10б — классы маршрутов и административный listener на loopback с
     HTTPS и именем админки; интеграция остаётся на `listen` (сделано,
     [`ADMIN-LISTENER-REPORT.md`](../../panel/ADMIN-LISTENER-REPORT.md)).
-    10в — `admin.https_listen` с отказом до TLS, `admin.allowed_ips`,
-    `integration.allowed_ips`, `trusted_proxies`, частота по токену
-    интеграции. Сюда из 10а и 10б перенесена частота входа и установки
-    по адресу до проверки пароля. За Nginx у всех соединений `listen`
+    10в — тремя PR. 10в-1: `admin.https_listen` с отказом до TLS и
+    `admin.allowed_ips` (сделано,
+    [`DIRECT-ADMIN-REPORT.md`](../../panel/DIRECT-ADMIN-REPORT.md)).
+    10в-2: `trusted_proxies` и `integration.allowed_ips`. 10в-3: частота
+    по токену интеграции и частота входа и установки по адресу до
+    проверки пароля (перенесена сюда из 10а и 10б). За Nginx у всех соединений `listen`
     один адрес, а через туннель — `127.0.0.1`. Настоящий адрес есть
     только у прямого HTTPS и у `listen` с `trusted_proxies`.
     10г — восстановление доступа администратора (`recovery-token`,

@@ -368,12 +368,12 @@ func serve(ctx context.Context, cfg config.Config) error {
 		servers = append(servers, served{controlListener, controlServer})
 	}
 	if cfg.Admin != nil {
-		admin, err := adminServer(cfg, svc, pool, nodeStore, logger)
+		admin, err := adminServers(cfg, svc, pool, nodeStore, logger)
 		if err != nil {
 			closeAll(controlListener)
 			return err
 		}
-		servers = append(servers, admin)
+		servers = append(servers, admin...)
 	}
 	plain, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
@@ -424,31 +424,70 @@ func closeServed(servers []served) {
 	}
 }
 
-// adminServer opens the administrator's own listener (ADR-0026 п. 1): HTTPS
-// on the loopback address of the SSH tunnel with the admin hostname's
-// certificate, a bound on connections before TLS, and only the admin routes
-// under the admin Host.
-func adminServer(cfg config.Config, svc *auth.Service, pool *pgxpool.Pool, nodeStore *nodes.Store, logger *slog.Logger) (served, error) {
+// adminServers opens the administrator's own listeners (ADR-0026 п. 1, 5):
+// HTTPS on the loopback address of the SSH tunnel and, when configured, the
+// direct way open only to admin.allowed_ips. Both use the admin hostname's
+// certificate, bound connections before TLS and serve only the admin routes,
+// each under its own Host and Origin; a session is valid on both.
+func adminServers(cfg config.Config, svc *auth.Service, pool *pgxpool.Pool, nodeStore *nodes.Store, logger *slog.Logger) ([]served, error) {
 	a := cfg.Admin
 	cert, err := server.LoadCertificate(a.TLSCertFile, a.TLSKeyFile, a.Hostname, logger)
 	if err != nil {
-		return served{}, fmt.Errorf("settings: admin: %w", err)
+		return nil, fmt.Errorf("settings: admin: %w", err)
 	}
-	handler, err := api.New(svc, pool, nodeStore, logger, api.Options{WebOrigins: []string{a.Origin()}, Class: api.ClassAdmin})
+	handler := func(origin string) (http.Handler, error) {
+		h, err := api.New(svc, pool, nodeStore, logger, api.Options{WebOrigins: []string{origin}, Class: api.ClassAdmin})
+		if err != nil {
+			return nil, fmt.Errorf("settings: admin: %w", err)
+		}
+		return api.AccessLog(logger, h), nil
+	}
+	tunnelHandler, err := handler(a.Origin())
 	if err != nil {
-		return served{}, fmt.Errorf("settings: admin: %w", err)
+		return nil, err
 	}
 	plain, err := net.Listen("tcp", a.TunnelListen)
 	if err != nil {
-		return served{}, errors.New("cannot listen on the configured admin tunnel address")
+		return nil, errors.New("cannot listen on the configured admin tunnel address")
 	}
-	limited, err := limitConnections(plain, a.Connections(), logger, "admin")
+	// Every tunnel connection comes from the loopback address: no
+	// per-address bound there.
+	limited, err := limitConnections(plain, config.Connections{Max: a.Connections().Max}, logger, "admin")
 	if err != nil {
 		_ = plain.Close()
-		return served{}, err
+		return nil, err
 	}
 	slog.Info("admin listener", "address", plain.Addr().String(), "origin", a.Origin())
-	return served{tls.NewListener(limited, server.AdminTLS(cert)), server.New(api.AccessLog(logger, handler))}, nil
+	servers := []served{{tls.NewListener(limited, server.AdminTLS(cert)), server.New(tunnelHandler)}}
+	if a.HTTPSListen == "" {
+		return servers, nil
+	}
+	directHandler, err := handler(a.HTTPSOrigin())
+	if err != nil {
+		closeServed(servers)
+		return nil, err
+	}
+	direct, err := net.Listen("tcp", a.HTTPSListen)
+	if err != nil {
+		closeServed(servers)
+		return nil, errors.New("cannot listen on the configured admin https address")
+	}
+	// ADR-0026 п. 11: an address outside allowed_ips is closed before the
+	// connection limit and before TLS; one drop record a minute for both.
+	dropped := server.DropLog(logger, "admin_https", time.Minute)
+	allowed, err := server.Allow(direct, a.AllowedPrefixes(), dropped)
+	if err == nil {
+		limits := a.Connections()
+		allowed, err = server.Limit(allowed, server.Limits{Total: limits.Max, PerAddress: limits.MaxPerAddress}, dropped)
+	}
+	if err != nil {
+		_ = direct.Close()
+		closeServed(servers)
+		return nil, err
+	}
+	slog.Info("admin https listener", "address", direct.Addr().String(), "origin", a.HTTPSOrigin(),
+		"allowed_ips", len(a.AllowedPrefixes()))
+	return append(servers, served{tls.NewListener(allowed, server.AdminTLS(cert)), server.New(directHandler)}), nil
 }
 
 // limitConnections bounds the connections one listener holds at once

@@ -37,7 +37,7 @@ func TestAdminSettingsAreOptionalAndHaveDefaults(t *testing.T) {
 		a.TLSCertFile != "/etc/mimas/admin.crt" || a.TLSKeyFile != "/etc/mimas/admin.key" {
 		t.Fatalf("admin = %+v", a)
 	}
-	if a.Connections() != (Connections{Max: DefaultAdminMaxConnections}) {
+	if a.Connections() != (Connections{Max: DefaultAdminMaxConnections, MaxPerAddress: DefaultAdminMaxPerAddress}) {
 		t.Fatalf("admin connections = %+v", a.Connections())
 	}
 	if a.Origin() != "https://admin.example.com:8443" {
@@ -47,7 +47,7 @@ func TestAdminSettingsAreOptionalAndHaveDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Admin.Origin() != "https://admin.example.com" || cfg.Admin.Connections() != (Connections{Max: 32}) {
+	if cfg.Admin.Origin() != "https://admin.example.com" || cfg.Admin.Connections() != (Connections{Max: 32, MaxPerAddress: DefaultAdminMaxPerAddress}) {
 		t.Fatalf("origin %q connections %+v", cfg.Admin.Origin(), cfg.Admin.Connections())
 	}
 }
@@ -74,7 +74,7 @@ func TestAdminSettingsAreChecked(t *testing.T) {
 		"no certificate":             `,"admin":{"hostname":"admin.example.com","tunnel_listen":"127.0.0.1:8443","tls_key_file":"/k"}`,
 		"no key":                     `,"admin":{"hostname":"admin.example.com","tunnel_listen":"127.0.0.1:8443","tls_cert_file":"/c"}`,
 		"too few connections":        adminBlock(`,"max_connections":15`),
-		"an unknown field":           adminBlock(`,"allowed_ips":[]`),
+		"an unknown field":           adminBlock(`,"allowed_hosts":[]`),
 		// The admin origin follows from admin.hostname; a second list of
 		// origins would be a second way in (ADR-0026 п. 1).
 		"web_origins next to admin": adminBlock("") + `,"web_origins":["https://admin.example.com:8443"]`,

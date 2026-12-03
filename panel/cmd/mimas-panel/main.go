@@ -4,6 +4,7 @@
 //	mimas-panel migrate -config /etc/mimas/panel.json
 //	mimas-panel setup-token -config /etc/mimas/panel.json -out /root/mimas-setup-token [-ttl 1h]
 //	mimas-panel init-ca -config /etc/mimas/panel.json
+//	mimas-panel export-audit -url https://admin.example.net [-out mimas-audit.ndjson]
 //
 // Migrations are an explicit operator step (ADR-0002); `serve` refuses a
 // database whose schema version is not the one this binary expects.
@@ -65,6 +66,11 @@ func run(args []string) error {
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		command, args = args[0], args[1:]
 	}
+	if command == "export-audit" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return runAuditDownload(ctx, args)
+	}
 	flags := flag.NewFlagSet("mimas-panel "+command, flag.ContinueOnError)
 	configPath := flags.String("config", "/etc/mimas/panel.json", "settings file")
 	checkOnly := flags.Bool("check-config", false, "validate the settings file and exit (serve)")
@@ -124,7 +130,7 @@ func run(args []string) error {
 	case "rotate-kek", "rotate-dek":
 		return rotateKeys(ctx, cfg, command, *newKEK, *purpose)
 	default:
-		return fmt.Errorf("unknown command %q (use serve, migrate, setup-token, init-ca, init-keys, rotate-kek, rotate-dek, backup, verify-backup or rehearse-backup)", command)
+		return fmt.Errorf("unknown command %q (use serve, migrate, setup-token, init-ca, init-keys, rotate-kek, rotate-dek, backup, verify-backup, rehearse-backup or export-audit)", command)
 	}
 }
 

@@ -3,8 +3,9 @@ package e2e
 import (
 	"bufio"
 	"encoding/json"
-	"io"
-	"net/http"
+	"encoding/pem"
+	"net/http/httptest"
+	"net/http/httputil"
 	"net/url"
 	"os"
 	"os/exec"
@@ -14,19 +15,35 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/1mishots/mimas/panel/internal/audit"
 	"github.com/1mishots/mimas/panel/internal/dbtest"
 )
 
 func TestDownloadAuditExportWithTheRealBinary(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the panel runs on Linux; SIGTERM is not available on Windows")
+	if runtime.GOOS != "linux" {
+		t.Skip("the CLI fixture uses the Linux trust store")
 	}
 	database := dbtest.Fresh(t)
 	binary := build(t)
 	listen := freePort(t)
 	cfg := settings(t, database, listen)
 	migrate(t, binary, cfg)
+
+	// A full page of fixtures plus the normal login/setup records must take
+	// at least two requests. No panel process is running during this seed.
+	conn, err := pgx.Connect(t.Context(), database.AppURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(t.Context())
+	if _, err := conn.Exec(t.Context(), `
+		INSERT INTO mimas.audit_events (actor_kind, action)
+		SELECT 'system', 'export.fixture' FROM generate_series(1, 500)
+	`); err != nil {
+		t.Fatal(err)
+	}
 
 	tokFile := filepath.Join(t.TempDir(), "setup-token")
 	if out, err := exec.Command(binary, "setup-token", "-config", cfg, "-out", tokFile).CombinedOutput(); err != nil {
@@ -47,58 +64,40 @@ func TestDownloadAuditExportWithTheRealBinary(t *testing.T) {
 	session := c.login("admin", passphrase, device)
 	c.must(200, "POST", "/api/v1/sessions/current/confirmation", session, map[string]string{"code": device.code(t)})
 
-	original := c.must(200, "GET", "/api/v1/audit?limit=500", session, nil)["events"].([]any)
-	want := make([]int64, 0, len(original))
-	for _, row := range original {
-		want = append(want, int64(row.(map[string]any)["id"].(float64)))
-	}
-
-	file := filepath.Join(t.TempDir(), "mimas-audit.ndjson")
-	f, err := os.OpenFile(file, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	rows, err := conn.Query(t.Context(), "SELECT id FROM mimas.audit_events ORDER BY id")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
-	params := url.Values{"limit": {"2"}}
-	pages := 0
-	for {
-		pages++
-		if pages > len(want)+1 {
-			t.Fatal("export did not terminate")
-		}
-		req, err := http.NewRequest(http.MethodPost, c.base+"/api/v1/audit/export?"+params.Encode(), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		req.Header.Set("Authorization", "Bearer "+session)
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "application/x-ndjson" {
-			resp.Body.Close()
-			t.Fatalf("export HTTP %d (%s)", resp.StatusCode, resp.Header.Get("Content-Type"))
-		}
-		_, err = io.Copy(f, resp.Body)
-		resp.Body.Close()
-		if err != nil {
-			t.Fatal(err)
-		}
-		through := resp.Header.Get("X-Mimas-Audit-Through")
-		if through == "" || (pages > 1 && through != params.Get("through")) {
-			t.Fatal("unstable export ceiling")
-		}
-		next := resp.Header.Get("X-Mimas-Next-After")
-		if next == "" {
-			break
-		}
-		params.Set("after", next)
-		params.Set("through", through)
-	}
-	if err := f.Close(); err != nil {
+	want, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
 		t.Fatal(err)
 	}
 
+	target, err := url.Parse(c.base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gateway := httptest.NewTLSServer(httputil.NewSingleHostReverseProxy(target))
+	defer gateway.Close()
+	root := filepath.Join(t.TempDir(), "test-ca.pem")
+	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: gateway.Certificate().Raw})
+	if err := os.WriteFile(root, cert, 0600); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	file := filepath.Join(dir, "mimas-audit.ndjson")
+	cmd := exec.CommandContext(t.Context(), binary, "export-audit", "-url", gateway.URL, "-out", file)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "SSL_CERT_FILE="+root)
+	cmd.Stdin = strings.NewReader(session + "\n")
+	if out, err := cmd.CombinedOutput(); err != nil || strings.Contains(string(out), session) {
+		t.Fatalf("export-audit failed or exposed the session, exit error %v", err)
+	}
+
+	info, err := os.Stat(file)
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("audit file is not private: %v, %v", info, err)
+	}
 	download, err := os.Open(file)
 	if err != nil {
 		t.Fatal(err)
@@ -116,12 +115,13 @@ func TestDownloadAuditExportWithTheRealBinary(t *testing.T) {
 	if err := scanner.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if pages < 2 || !slices.Equal(received, want) {
-		t.Fatalf("exported ids %v, want %v (%d pages)", received, want, pages)
+	if !slices.Equal(received, want) {
+		t.Fatalf("downloaded %d ordered ids, want %d exact ids", len(received), len(want))
 	}
+	pages := (len(want) + 499) / 500
 	audited := c.must(200, "GET", "/api/v1/audit?action=audit.export", session, nil)["events"].([]any)
-	if len(audited) != pages {
-		t.Fatalf("downloaded %d pages, audited %d", pages, len(audited))
+	if pages < 2 || len(audited) != pages {
+		t.Fatalf("expected %d pages, audited %d", pages, len(audited))
 	}
 	panel.stop(t)
 	t.Logf("downloaded %d NDJSON records in %d pages; one audit event per page", len(received), pages)

@@ -44,6 +44,12 @@ func kindOf(token string) (Kind, bool) {
 	return "", false
 }
 
+// ValidSessionToken checks the wire format of a session bearer.
+func ValidSessionToken(token string) bool {
+	kind, ok := kindOf(token)
+	return ok && kind == KindSession
+}
+
 // csrfKind validates the exact shape of a CSRF token.
 func csrfKind(token string) (Kind, bool) {
 	body, found := strings.CutPrefix(token, string(KindCSRF))

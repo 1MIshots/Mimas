@@ -6,64 +6,26 @@
 
 ## Скачать журнал в один файл
 
-Выполните на своём компьютере в Bash, например в WSL. Замените
-`https://admin.example.net` на HTTPS-адрес панели. По запросу введите поле
-`token` **той же полной сессии**, которую только что подтвердили. Ввод
-скрыт, токен передаётся curl через stdin. Запустите сразу после
-подтверждения, оно действует пять минут.
+В Linux или WSL откройте свой каталог, например `~`. Нужен
+`mimas-panel` с командой `export-audit`. Подставьте HTTPS-адрес панели и
+введите поле `token` из подтверждённой сессии Administrator. Ввод скрыт.
+Подтверждение действует пять минут.
 
 ```bash
-MIMAS_URL='https://admin.example.net' bash <<'BASH'
-set -euo pipefail
-umask 077
-read -rsp 'Токен подтверждённой сессии Administrator: ' audit_session </dev/tty
-printf '\n'
-if [[ ! $audit_session =~ ^mimas_ses_[A-Za-z0-9_-]+$ ]]; then
-    printf '%s\n' 'Нужен токен полной сессии из ответа входа.' >&2
-    exit 1
-fi
-
-audit_tmp=$(mktemp -d .mimas-audit.XXXXXXXX)
-trap 'rm -f -- "$audit_tmp/headers" "$audit_tmp/page" "$audit_tmp/export"; rmdir -- "$audit_tmp"' EXIT
-: > "$audit_tmp/export"
-audit_after=0
-audit_through=''
-audit_header() {
-    awk -v name="$1" 'tolower($1) == name ":" {sub(/\r$/, "", $2); value=$2} END {print value}' "$audit_tmp/headers"
-}
-while :; do
-    audit_query="limit=500&after=$audit_after"
-    if [[ -n $audit_through ]]; then audit_query+="&through=$audit_through"; fi
-    printf 'header = "Authorization: Bearer %s"\n' "$audit_session" |
-        curl -q --config - --proto '=https' --silent --show-error --fail --max-time 60 \
-            --request POST --dump-header "$audit_tmp/headers" --output "$audit_tmp/page" \
-            "${MIMAS_URL%/}/api/v1/audit/export?$audit_query"
-    audit_ceiling=$(audit_header x-mimas-audit-through)
-    if [[ $(audit_header content-type) != application/x-ndjson ||
-          ! $audit_ceiling =~ ^(0|[1-9][0-9]{0,18})$ ||
-          ( -n $audit_through && $audit_through != "$audit_ceiling" ) ]]; then
-        printf '%s\n' 'Панель вернула неверный формат или границу экспорта.' >&2
-        exit 1
-    fi
-    audit_through=$audit_ceiling
-    cat -- "$audit_tmp/page" >> "$audit_tmp/export"
-    audit_next=$(audit_header x-mimas-next-after)
-    if [[ -z $audit_next ]]; then break; fi
-    if [[ ! $audit_next =~ ^[1-9][0-9]{0,18}$ ]] || (( audit_next <= audit_after || audit_next > audit_through )); then
-        printf '%s\n' 'Панель вернула неверный курсор экспорта.' >&2
-        exit 1
-    fi
-    audit_after=$audit_next
-done
-ln -T -- "$audit_tmp/export" mimas-audit.ndjson
-printf '%s\n' 'Сохранено в mimas-audit.ndjson'
-BASH
+(
+    IFS= read -rsp 'Токен подтверждённой сессии Administrator: ' mimas_session
+    printf '\n'
+    printf '%s\n' "$mimas_session" |
+        mimas-panel export-audit -url 'https://admin.example.net' -out ./mimas-audit.ndjson
+)
 ```
 
-Файл появляется в текущем каталоге после скачивания всех страниц. Если
-файл с таким именем уже есть, выберите другой каталог. При HTTP 403
-проверьте роль, подтвердите сессию снова и запустите команду ещё раз.
-При обрыве связи или отказе частичный файл удаляется.
+Команда использует системную проверку HTTPS-сертификатов. Файл появляется
+после получения всех страниц и имеет права `600`. Для другого имени
+замените значение `-out`. При обрыве, ошибке страницы или неверном
+сертификате готового файла не будет. Существующий файл сохраняется.
+При HTTP 401 или 403 подтвердите действующую сессию Administrator и
+повторите скачивание.
 
 ## Запросы для клиентов панели
 

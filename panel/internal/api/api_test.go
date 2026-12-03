@@ -44,11 +44,13 @@ func (b *syncBuffer) String() string {
 }
 
 type env struct {
-	t    *testing.T
-	url  string
-	svc  *auth.Service
-	pool *pgxpool.Pool
-	logs *syncBuffer
+	t      *testing.T
+	url    string
+	svc    *auth.Service
+	pool   *pgxpool.Pool
+	logs   *syncBuffer
+	logger *slog.Logger
+	nodes  *nodes.Store
 }
 
 func testCtx(t *testing.T) context.Context {
@@ -57,7 +59,15 @@ func testCtx(t *testing.T) context.Context {
 	return ctx
 }
 
+// newEnv serves the API with the test stand-in for a TOTP confirmation:
+// dangerous operations pass. newEnvWith(t, noConfirmation{}) serves it as the
+// program does until A2 step 4: they are refused.
 func newEnv(t *testing.T) *env {
+	t.Helper()
+	return newEnvWith(t, confirmedForTests{})
+}
+
+func newEnvWith(t *testing.T, confirm confirmer) *env {
 	t.Helper()
 	database := dbtest.Fresh(t)
 	if _, err := schema.Migrate(testCtx(t), database.OwnerURL); err != nil {
@@ -78,9 +88,10 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(AccessLog(logger, New(svc, pool, nodes.New(pool, ca), logger)))
+	store := nodes.New(pool, ca)
+	srv := httptest.NewServer(AccessLog(logger, mustAPI(t, svc, pool, store, logger, confirm)))
 	t.Cleanup(srv.Close)
-	return &env{t: t, url: srv.URL, svc: svc, pool: pool, logs: logs}
+	return &env{t: t, url: srv.URL, svc: svc, pool: pool, logs: logs, logger: logger, nodes: store}
 }
 
 type response struct {
@@ -91,6 +102,17 @@ type response struct {
 }
 
 func (e *env) do(method, path, bearer string, body any) response {
+	e.t.Helper()
+	headers := map[string]string{}
+	if bearer != "" {
+		headers["Authorization"] = "Bearer " + bearer
+	}
+	return e.request(method, path, body, headers)
+}
+
+// request sends a request with the given headers; "Host" sets the Host
+// header (the address the request claims to come to).
+func (e *env) request(method, path string, body any, headers map[string]string) response {
 	e.t.Helper()
 	var reader io.Reader
 	switch b := body.(type) {
@@ -108,8 +130,12 @@ func (e *env) do(method, path, bearer string, body any) response {
 	if reader != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if bearer != "" {
-		req.Header.Set("Authorization", "Bearer "+bearer)
+	for name, value := range headers {
+		if name == "Host" {
+			req.Host = value
+			continue
+		}
+		req.Header.Set(name, value)
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -223,10 +249,12 @@ func TestEveryInvalidCredentialGetsTheSame401(t *testing.T) {
 		if r.header.Get("WWW-Authenticate") != "Bearer" {
 			t.Fatalf("%s: no WWW-Authenticate", name)
 		}
+		// Only the correlation_id of the request may differ (ADR-0023 п.17).
+		raw := strings.Replace(r.raw, r.body["correlation_id"].(string), "", 1)
 		if first == "" {
-			first = r.raw
-		} else if r.raw != first {
-			t.Fatalf("%s: 401 body differs, it tells why: %s vs %s", name, r.raw, first)
+			first = raw
+		} else if raw != first {
+			t.Fatalf("%s: 401 body differs, it tells why: %s vs %s", name, raw, first)
 		}
 	}
 	req, _ := http.NewRequest("GET", e.url+"/api/v1/whoami", nil)

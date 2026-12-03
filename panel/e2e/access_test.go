@@ -56,8 +56,7 @@ func TestAccessStateReachesTheTestAgent(t *testing.T) {
 	const password = "a long administrator passphrase"
 	c.must(201, "POST", "/api/v1/setup", "", map[string]string{"setup_token": strings.TrimSpace(string(setupToken)), "username": "admin", "password": password})
 	session := c.must(201, "POST", "/api/v1/sessions", "", map[string]string{"username": "admin", "password": password})["token"].(string)
-	rights := c.must(201, "POST", "/api/v1/api-tokens", session, map[string]any{"name": "billing", "integration": "billing",
-		"scopes": []string{"entitlements:read", "entitlements:write"}, "expires_in": "720h"})["token"].(string)
+	_, rights := issueToken(t, database.OwnerURL, "admin", "billing", "billing", "entitlements:read", "entitlements:write")
 	put := func(externalID, eventID string, version int, state string) {
 		c.must(200, "PUT", "/api/v1/entitlements/"+externalID, rights, map[string]any{"event_id": eventID, "version": version,
 			"user_handle": "user-" + externalID, "state": state})
@@ -248,7 +247,9 @@ func TestAccessStateReachesTheTestAgent(t *testing.T) {
 	for _, ev := range events {
 		seen[ev.(map[string]any)["action"].(string)] = true
 	}
-	for _, action := range []string{"admin.setup", "session.create", "api_token.create", "entitlement.event", "node.create",
+	// The integration's token comes from the test harness (until TOTP the
+	// program refuses to issue one), so there is no api_token.create here.
+	for _, action := range []string{"admin.setup", "session.create", "entitlement.event", "node.create",
 		"node.enrollment_token.issue", "node.enroll"} {
 		if !seen[action] {
 			t.Errorf("no %s in the audit log", action)

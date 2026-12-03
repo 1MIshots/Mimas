@@ -47,8 +47,11 @@ type Config struct {
 	ShutdownTimeout       time.Duration
 	Control               *Control // nil: no node control endpoint
 	AuditRetentionDays    int
-	databaseURL           secret // the application role (serve)
-	migrateDatabaseURL    secret // the owner of the schema (migrate)
+	// WebOrigins are the admin UI origins for browser sessions (ADR-0023);
+	// the API validates them when serve starts. Empty: no cookie sessions.
+	WebOrigins         []string
+	databaseURL        secret // the application role (serve)
+	migrateDatabaseURL secret // the owner of the schema (migrate)
 }
 
 // Control configures the node control endpoint (ADR-0019). The CA key file
@@ -96,6 +99,7 @@ type settings struct {
 	AuditRetentionDays    *int     `json:"audit_retention_days"`
 	ShutdownTimeout       string   `json:"shutdown_timeout"`
 	Control               *Control `json:"control"`
+	WebOrigins            []string `json:"web_origins"`
 }
 
 // Load reads the settings for `serve` and the other commands that work as
@@ -170,7 +174,7 @@ func parseSettings(path string) (Config, settings, error) {
 	if err := decoder.Decode(&trailing); err != io.EOF {
 		return Config{}, settings{}, errors.New("settings: trailing data after the JSON object")
 	}
-	cfg := Config{Listen: s.Listen, ShutdownTimeout: DefaultShutdownTimeout, KEKFile: s.KEKFile}
+	cfg := Config{Listen: s.Listen, ShutdownTimeout: DefaultShutdownTimeout, KEKFile: s.KEKFile, WebOrigins: s.WebOrigins}
 	if err := validateListen(s.Listen); err != nil {
 		return Config{}, settings{}, err
 	}

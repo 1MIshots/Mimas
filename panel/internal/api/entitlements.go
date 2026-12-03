@@ -7,21 +7,12 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/1mishots/mimas/panel/internal/auth"
 	"github.com/1mishots/mimas/panel/internal/entitlements"
 )
 
-// integration lets only an integration's API token through: a right has one
-// writing source (§7.2), so an administrator session does not act for one.
-func (h *handler) integration(next func(http.ResponseWriter, *http.Request)) func(http.ResponseWriter, *http.Request) {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if p := principal(r); p.Kind != auth.KindAPI || p.Integration == "" {
-			h.fail(w, "integration", auth.ErrForbidden)
-			return
-		}
-		next(w, r)
-	}
-}
+// Only an integration's API token reaches these routes (the route table): a
+// right has one writing source (§7.2), and a token with an entitlements scope
+// always names its integration (the database checks it).
 
 func entitlementJSON(e entitlements.Entitlement) map[string]any {
 	var until *string
@@ -69,11 +60,9 @@ func (h *handler) putEntitlement(w http.ResponseWriter, r *http.Request) {
 	case entitlements.OutcomeApplied:
 		reply(w, http.StatusOK, body)
 	case entitlements.OutcomeStale:
-		body["error"], body["message"] = "stale_version", "the right already has this or a newer version; nothing changed"
-		reply(w, http.StatusConflict, body)
+		reply(w, codeStaleVersion.Status, catalogued(w, body, codeStaleVersion, codeStaleVersion.EN))
 	case entitlements.OutcomeUserMismatch:
-		body["error"], body["message"] = "user_mismatch", "the right belongs to another user; nothing changed"
-		reply(w, http.StatusConflict, body)
+		reply(w, codeUserMismatch.Status, catalogued(w, body, codeUserMismatch, codeUserMismatch.EN))
 	default:
 		h.fail(w, "put entitlement", errors.New("unknown outcome"))
 	}

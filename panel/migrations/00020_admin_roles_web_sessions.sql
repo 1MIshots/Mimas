@@ -10,8 +10,12 @@
 --    cookie session has a CSRF token of its own: a separate random value,
 --    stored only as SHA-256, never derived from the session token.
 --  * The database keeps at least one active administrator once any account
---    exists; the application also checks it under row locks, so parallel
---    demotions cannot both pass.
+--    exists. Its check takes a transaction lock first, so of two
+--    transactions that change administrators at the same moment the second
+--    is refused at once (serialization_failure) and never checks a state
+--    the first one is still changing (review of #43); a later one checks the
+--    committed state. The application also serializes these changes under
+--    row locks, so its own requests do not meet this refusal.
 
 -- +goose Up
 ALTER TABLE mimas.admins ADD COLUMN role text NOT NULL DEFAULT 'administrator';
@@ -33,6 +37,9 @@ COMMENT ON COLUMN mimas.admin_sessions.csrf_hash IS 'mimas:class=secret-hash';
 -- +goose StatementBegin
 CREATE FUNCTION mimas.admins_keep_an_administrator() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+    IF NOT pg_try_advisory_xact_lock(hashtextextended('mimas.admins_keep_an_administrator', 0)) THEN
+        RAISE EXCEPTION 'another change of administrators is in progress; retry' USING ERRCODE = 'serialization_failure';
+    END IF;
     IF EXISTS (SELECT 1 FROM mimas.admins)
         AND NOT EXISTS (SELECT 1 FROM mimas.admins WHERE role = 'administrator' AND disabled_at IS NULL) THEN
         RAISE EXCEPTION 'at least one active administrator must remain' USING ERRCODE = 'check_violation';

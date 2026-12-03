@@ -2,7 +2,6 @@ package auth
 
 import (
 	"context"
-	"crypto/subtle"
 	"errors"
 	"fmt"
 	"regexp"
@@ -370,6 +369,10 @@ func (s *Service) throttleKeys(ctx context.Context, username string) ([]panelcry
 	return keys, nil
 }
 
+// errAccountChanged: the account's password was replaced, or the account was
+// disabled, after this login checked the password (review of #43).
+var errAccountChanged = errors.New("the account changed during the login")
+
 // errStaleThrottleKeys: the key snapshot of a login is older than the
 // login-throttle version the database writes now (a rotation came between).
 var errStaleThrottleKeys = errors.New("login counter keys changed; read them again")
@@ -516,9 +519,8 @@ func (s *Service) login(ctx context.Context, username, password string, transpor
 	}
 	var adminID, stored string
 	var role Role
-	var disabled bool
-	err := s.pool.QueryRow(ctx, `SELECT id, password_hash, role, disabled_at IS NOT NULL FROM mimas.admins WHERE username = $1`,
-		username).Scan(&adminID, &stored, &role, &disabled)
+	err := s.pool.QueryRow(ctx, `SELECT id, password_hash, role FROM mimas.admins WHERE username = $1`,
+		username).Scan(&adminID, &stored, &role)
 	known := err == nil
 	if errors.Is(err, pgx.ErrNoRows) {
 		stored = s.dummy
@@ -530,8 +532,9 @@ func (s *Service) login(ctx context.Context, username, password string, transpor
 	}
 	ok, verr := s.verify(stored, password)
 	s.release()
-	// A disabled account is refused like a wrong password, after the same work.
-	if !known || verr != nil || !ok || disabled {
+	// A disabled account is refused like a wrong password, after the same
+	// work, by the check at the session's commit below.
+	if !known || verr != nil || !ok {
 		s.loginFailed(ctx, username, "invalid_credentials", known)
 		return Session{}, ErrInvalidCredentials
 	}
@@ -562,6 +565,20 @@ func (s *Service) login(ctx context.Context, username, password string, transpor
 			if err := holdCurrentVersion(ctx, tx, keys[0].Version); err != nil {
 				return err
 			}
+			// The account as it is at commit (review of #43): the row is
+			// share-locked, so a password change, a disabling or a role
+			// change either commits first and is seen here, or waits for
+			// this session and then revokes it. The password was checked
+			// against stored; a different hash now means it was replaced.
+			var current string
+			var nowDisabled bool
+			if err := tx.QueryRow(ctx, `SELECT password_hash, role, disabled_at IS NOT NULL FROM mimas.admins WHERE id = $1 FOR SHARE`,
+				adminID).Scan(&current, &session.Role, &nowDisabled); err != nil {
+				return err
+			}
+			if current != stored || nowDisabled {
+				return errAccountChanged
+			}
 			// The old version first: the same row order as countAttempt.
 			for i := len(keys) - 1; i >= 0; i-- {
 				if _, err := tx.Exec(ctx, `DELETE FROM mimas.login_throttle WHERE key_version = $1 AND name_key = $2`, keys[i].Version, keys[i].Key); err != nil {
@@ -579,6 +596,10 @@ func (s *Service) login(ctx context.Context, username, password string, transpor
 		})
 		if try < 3 && staleKeys(err) {
 			continue
+		}
+		if errors.Is(err, errAccountChanged) {
+			s.loginFailed(ctx, username, "invalid_credentials", true)
+			return Session{}, ErrInvalidCredentials
 		}
 		if err != nil {
 			return Session{}, err
@@ -693,34 +714,52 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Principal, er
 
 // AuthenticateCookie resolves a session token from the browser cookie. With
 // checkCSRF (every changing request) the session's own CSRF token must come
-// too; it is compared by digest in constant time. Only a session issued for
-// the cookie is accepted here.
+// too. Only a session issued for the cookie is accepted here.
+//
+// One UPDATE decides and refreshes (review of #43): it waits for a
+// revocation another transaction is committing (a logout, or the role change
+// or disabling that revokes the account's sessions) and then checks the row
+// again, so the request is refused; a wrong CSRF token matches no row and
+// does not extend the session. Only when nothing matched, a read tells a CSRF
+// failure from an invalid session.
 func (s *Service) AuthenticateCookie(ctx context.Context, token, csrf string, checkCSRF bool) (Principal, error) {
 	if kind, ok := kindOf(token); !ok || kind != KindSession {
 		return Principal{}, ErrUnauthenticated
 	}
-	p := Principal{Kind: KindSession}
-	var stored []byte
-	err := s.pool.QueryRow(ctx, `SELECT s.id, a.id, a.username, a.role, s.csrf_hash
-		FROM mimas.admin_sessions AS s JOIN mimas.admins AS a ON a.id = s.admin_id
-		WHERE s.token_hash = $1 AND s.transport = 'cookie' AND a.disabled_at IS NULL
-			AND s.revoked_at IS NULL AND s.expires_at > now() AND s.last_seen_at > now() - $2::interval`,
-		digest(token), interval(s.policy.SessionIdle)).Scan(&p.CredentialID, &p.AdminID, &p.Username, &p.Role, &stored)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Principal{}, ErrUnauthenticated
-	}
-	if err != nil {
-		return Principal{}, err
-	}
+	var csrfDigest []byte
 	if checkCSRF {
-		if kind, ok := csrfKind(csrf); !ok || kind != KindCSRF || subtle.ConstantTimeCompare(digest(csrf), stored) != 1 {
-			return Principal{}, ErrCSRF
+		if kind, ok := csrfKind(csrf); ok && kind == KindCSRF {
+			csrfDigest = digest(csrf)
 		}
 	}
-	if _, err := s.pool.Exec(ctx, `UPDATE mimas.admin_sessions SET last_seen_at = now() WHERE id = $1`, p.CredentialID); err != nil {
+	p := Principal{Kind: KindSession}
+	err := s.pool.QueryRow(ctx, `UPDATE mimas.admin_sessions AS s SET last_seen_at = now()
+		FROM mimas.admins AS a
+		WHERE s.token_hash = $1 AND a.id = s.admin_id AND s.transport = 'cookie' AND a.disabled_at IS NULL
+			AND s.revoked_at IS NULL AND s.expires_at > now() AND s.last_seen_at > now() - $2::interval
+			AND (NOT $3 OR s.csrf_hash = $4)
+		RETURNING s.id, a.id, a.username, a.role`,
+		digest(token), interval(s.policy.SessionIdle), checkCSRF, csrfDigest).Scan(&p.CredentialID, &p.AdminID, &p.Username, &p.Role)
+	if err == nil {
+		return p, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
 		return Principal{}, err
 	}
-	return p, nil
+	if !checkCSRF {
+		return Principal{}, ErrUnauthenticated
+	}
+	var valid bool
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM mimas.admin_sessions AS s JOIN mimas.admins AS a ON a.id = s.admin_id
+		WHERE s.token_hash = $1 AND s.transport = 'cookie' AND a.disabled_at IS NULL
+			AND s.revoked_at IS NULL AND s.expires_at > now() AND s.last_seen_at > now() - $2::interval)`,
+		digest(token), interval(s.policy.SessionIdle)).Scan(&valid); err != nil {
+		return Principal{}, err
+	}
+	if valid {
+		return Principal{}, ErrCSRF
+	}
+	return Principal{}, ErrUnauthenticated
 }
 
 // Logout revokes the caller's own session.

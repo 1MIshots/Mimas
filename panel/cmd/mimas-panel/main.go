@@ -319,7 +319,14 @@ func serve(ctx context.Context, cfg config.Config) error {
 		if err != nil {
 			return errors.New("cannot listen on the configured control address")
 		}
-		controlListener = tls.NewListener(plain, tlsConfig)
+		// ADR-0026 п. 12: a connection over the limit is closed before
+		// the TLS handshake.
+		limited, err := limitConnections(plain, cfg.Control.Connections(), logger, "control")
+		if err != nil {
+			_ = plain.Close()
+			return err
+		}
+		controlListener = tls.NewListener(limited, tlsConfig)
 		controlServer = server.New(api.AccessLog(logger, control.Handler(control.Stores{Nodes: nodeStore, Commands: commands.New(pool), Access: accessstate.New(pool),
 			Usage: usage.New(pool), Leases: leases.New(pool, cfg.AuthorizationLeaseTTL)}, logger)))
 		slog.Info("node control endpoint listening", "address", plain.Addr().String(), "ca_fingerprint", ca.Fingerprint())
@@ -349,12 +356,20 @@ func serve(ctx context.Context, cfg config.Config) error {
 		return fmt.Errorf("settings: web_origins: %w", err)
 	}
 	mux.Handle("/api/", apiHandler)
-	listener, err := net.Listen("tcp", cfg.Listen)
+	plain, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
 		if controlListener != nil {
 			_ = controlListener.Close()
 		}
 		return errors.New("cannot listen on the configured address")
+	}
+	listener, err := limitConnections(plain, cfg.Connections, logger, "listen")
+	if err != nil {
+		_ = plain.Close()
+		if controlListener != nil {
+			_ = controlListener.Close()
+		}
+		return err
 	}
 	slog.Info("mimas-panel listening", "address", listener.Addr().String(),
 		"authorization_lease_ttl", cfg.AuthorizationLeaseTTL.String())
@@ -372,6 +387,14 @@ func serve(ctx context.Context, cfg config.Config) error {
 	first := <-results
 	cancel()
 	return errors.Join(first, <-results)
+}
+
+// limitConnections bounds the connections one listener holds at once
+// (ADR-0026 п. 12): a flood of connections must not use up the memory of
+// the server. Drops are logged at most once a minute per listener.
+func limitConnections(inner net.Listener, limits config.Connections, logger *slog.Logger, name string) (net.Listener, error) {
+	return server.Limit(inner, server.Limits{Total: limits.Max, PerAddress: limits.MaxPerAddress},
+		server.DropLog(logger, name, time.Minute))
 }
 
 func reencryptKeys(ctx context.Context, ring *panelcrypto.Ring, logger *slog.Logger) {

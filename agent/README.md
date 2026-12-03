@@ -1,5 +1,9 @@
 # Компоненты Mimas Agent
 
+Срок AuthorizationLease на Linux-ноде (ADR-0013) — [lease/README.md](lease/README.md),
+проверки — [LEASE-REPORT.md](LEASE-REPORT.md). Хранение разрешений и отзыв
+при истечении — задача будущего сервиса агента.
+
 Журнал учёта трафика — [accounting/README.md](accounting/README.md),
 проверки — [ACCOUNTING-REPORT.md](ACCOUNTING-REPORT.md). Он развивается
 следующим отдельным PR поверх журнала команд #46.

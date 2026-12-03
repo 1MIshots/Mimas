@@ -83,6 +83,7 @@ age v1.3.2 (ADR-0003, шаг 7 A2; в ветке `codex/a2-backup`).
 | `panel/` | Mimas Panel: `cmd/mimas-panel` (команды `serve`, `migrate`, `init-ca`, `setup-token`, `init-keys`, `rotate-kek`, `rotate-dek`), `internal/*`, миграции `00001`–`00019`. Описание запуска и API — [`panel/README.md`](../panel/README.md) |
 | `panel/internal/testagent` | Тестовый агент — только для тестов |
 | `panel/e2e` | Тесты настоящей программы; перезапускают PostgreSQL, идут отдельным шагом |
+| `agent/lease` | Срок AuthorizationLease (ADR-0013): часы загрузки и синхронизация на Linux, перепривязка после перезагрузки; без хранения и сервиса. Контракт — [agent/lease/README.md](../agent/lease/README.md), проверки — [LEASE-REPORT.md](../agent/LEASE-REPORT.md) |
 | `agent/journal` | Подготовка части R12: намерения, результаты и отметки команд на SQLite; пока без сервиса/исполнителя. Контракт — [agent/README.md](../agent/README.md), проверки — [JOURNAL-REPORT.md](../agent/JOURNAL-REPORT.md) |
 | `installer/` | Установщик ноды (bash) и `cmd/mimas-release` (A0-04) |
 | `spikes/a0-0X-*` | Эксперименты A0; рабочий код их не импортирует |

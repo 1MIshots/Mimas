@@ -19,7 +19,12 @@ type want struct {
 	administrator, operator, read bool
 	token                         string // "" none, anyToken, or the scope
 	confirm                       bool
+	stages                        []auth.Stage // nil: a full session only
 }
+
+// full: a full session may call the route (every caller of the matrix test
+// has one).
+func (w want) full() bool { return w.stages == nil || slices.Contains(w.stages, auth.StageFull) }
 
 var (
 	all       = want{administrator: true, operator: true, read: true}
@@ -30,11 +35,22 @@ var (
 func with(w want, f func(*want)) want { f(&w); return w }
 
 var wantMatrix = map[string]want{
-	"POST /api/v1/setup":                                    {public: true},
-	"POST /api/v1/sessions":                                 {public: true},
-	"DELETE /api/v1/sessions/current":                       all,
-	"GET /api/v1/whoami":                                    with(all, func(w *want) { w.token = anyToken }),
-	"PUT /api/v1/me/password":                               all,
+	"POST /api/v1/setup":                          {public: true},
+	"POST /api/v1/sessions":                       {public: true},
+	"DELETE /api/v1/sessions/current":             with(all, func(w *want) { w.stages = auth.Stages() }),
+	"POST /api/v1/sessions/current/second-factor": with(all, func(w *want) { w.stages = []auth.Stage{auth.StageSecondFactor} }),
+	"POST /api/v1/sessions/current/confirmation":  all,
+	"GET /api/v1/whoami":                          with(all, func(w *want) { w.token, w.stages = anyToken, auth.Stages() }),
+	"PUT /api/v1/me/password":                     all,
+	"GET /api/v1/me/totp":                         all,
+	"POST /api/v1/me/totp/enrollment": with(all, func(w *want) {
+		w.confirm, w.stages = true, []auth.Stage{auth.StageEnrollment, auth.StageRecovery, auth.StageFull}
+	}),
+	"POST /api/v1/me/totp/enrollment/confirm": with(all, func(w *want) {
+		w.stages = []auth.Stage{auth.StageEnrollment, auth.StageRecovery, auth.StageFull}
+	}),
+	"POST /api/v1/me/totp/disable":                          all,
+	"POST /api/v1/me/recovery-codes":                        with(all, func(w *want) { w.confirm = true }),
 	"GET /api/v1/admins":                                    adminOnly,
 	"POST /api/v1/admins":                                   with(adminOnly, func(w *want) { w.confirm = true }),
 	"PATCH /api/v1/admins/{id}":                             with(adminOnly, func(w *want) { w.confirm = true }),
@@ -87,6 +103,12 @@ func TestTheRouteTableMatchesTheExpectedMatrix(t *testing.T) {
 		if rt.tokens != w.token || rt.public != w.public || rt.confirm != w.confirm {
 			t.Errorf("%s: tokens %q public %v confirm %v, want %q %v %v", rt.pattern, rt.tokens, rt.public, rt.confirm, w.token, w.public, w.confirm)
 		}
+		for _, stage := range auth.Stages() {
+			got := rt.stageAllowed(auth.Principal{Kind: auth.KindSession, Stage: stage})
+			if wanted := w.stages == nil && stage == auth.StageFull || slices.Contains(w.stages, stage); got != wanted {
+				t.Errorf("%s: stage %s allowed %v, want %v", rt.pattern, stage, got, wanted)
+			}
+		}
 	}
 	for pattern := range wantMatrix {
 		if !seen[pattern] {
@@ -112,8 +134,7 @@ func callers(t *testing.T, e *env) []caller {
 		if _, err := e.svc.CreateAdmin(testCtx(t), name, password, role); err != nil {
 			t.Fatal(err)
 		}
-		r := e.expect(e.do("POST", "/api/v1/sessions", "", map[string]string{"username": name, "password": password}), 201, "login "+name)
-		out = append(out, caller{name: name, role: role, bearer: r.body["token"].(string)})
+		out = append(out, caller{name: name, role: role, bearer: e.sessionFor(name)})
 	}
 	_, token := e.apiToken(admin, auth.Scopes()...)
 	return append(out, caller{name: "api token", bearer: token, token: true})
@@ -138,14 +159,14 @@ func TestEveryRouteRefusesExactlyTheCallersTheMatrixRefuses(t *testing.T) {
 			if pattern == "DELETE /api/v1/sessions/current" && c.role != "" {
 				// Logging out ends the caller's session: use a fresh one.
 				name := map[auth.Role]string{auth.RoleAdministrator: "admin", auth.RoleOperator: "operator", auth.RoleReadOnly: "read-only"}[c.role]
-				bearer = e.expect(e.do("POST", "/api/v1/sessions", "", map[string]string{"username": name, "password": password}), 201, "login").body["token"].(string)
+				bearer = e.sessionFor(name)
 			}
 			var body any
 			if method != "GET" && method != "DELETE" {
 				body = "{}"
 			}
 			r := e.do(method, path, bearer, body)
-			allowed := w.public || (c.role != "" && w.roleAllowed(c.role)) || (c.token && w.token != "")
+			allowed := w.public || (c.role != "" && w.roleAllowed(c.role) && w.full()) || (c.token && w.token != "")
 			switch {
 			case c.name == "anonymous" && !w.public:
 				if r.status != 401 {
@@ -166,10 +187,11 @@ func TestEveryRouteRefusesExactlyTheCallersTheMatrixRefuses(t *testing.T) {
 	}
 }
 
-// Until TOTP exists (A2 step 4) every dangerous operation is refused for
-// every role, before anything changes (owner's order of introduction).
+// The program's confirmer (the auth service): without a TOTP confirmation of
+// the session every dangerous operation is refused before anything changes
+// (ADR-0023 п.16).
 func TestDangerousOperationsAreRefusedWithoutAConfirmation(t *testing.T) {
-	e := newEnvWith(t, noConfirmation{})
+	e := newEnvWith(t, nil)
 	e.setUp()
 	session := e.login()
 	before := count(t, e, `SELECT count(*) FROM mimas.audit_events`)

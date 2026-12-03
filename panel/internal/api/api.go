@@ -50,9 +50,10 @@ type handler struct {
 }
 
 // New returns the /api/v1 handler. Every route is registered from the route
-// table (routes.go); a dangerous operation is refused until TOTP exists.
+// table (routes.go); a dangerous operation needs the session's TOTP
+// confirmation, which the auth service keeps.
 func New(svc *auth.Service, pool *pgxpool.Pool, nodeStore *nodes.Store, logger *slog.Logger, opts Options) (http.Handler, error) {
-	return newAPI(svc, pool, nodeStore, logger, opts, noConfirmation{})
+	return newAPI(svc, pool, nodeStore, logger, opts, svc)
 }
 
 func newAPI(svc *auth.Service, pool *pgxpool.Pool, nodeStore *nodes.Store, logger *slog.Logger, opts Options, confirm confirmer) (http.Handler, error) {
@@ -157,7 +158,7 @@ func (h *handler) login(w http.ResponseWriter, r *http.Request) {
 			h.fail(w, "login", err)
 			return
 		}
-		reply(w, http.StatusCreated, map[string]any{"token": session.Token, "role": string(session.Role), "expires_at": session.ExpiresAt.UTC()})
+		reply(w, http.StatusCreated, sessionReply(session, auth.TransportBearer))
 		return
 	}
 	switch {
@@ -177,7 +178,20 @@ func (h *handler) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setSessionCookie(w, session.Token)
-	reply(w, http.StatusCreated, map[string]any{"csrf_token": session.CSRF, "role": string(session.Role), "expires_at": session.ExpiresAt.UTC()})
+	reply(w, http.StatusCreated, sessionReply(session, auth.TransportCookie))
+}
+
+// sessionReply describes a new session: a Bearer session's token, or a
+// cookie session's CSRF token (its token is only in the cookie), with the
+// stage that says what the session may do next (ADR-0023 п.10–11).
+func sessionReply(session auth.Session, transport auth.Transport) map[string]any {
+	out := map[string]any{"role": string(session.Role), "stage": string(session.Stage), "expires_at": session.ExpiresAt.UTC()}
+	if transport == auth.TransportCookie {
+		out["csrf_token"] = session.CSRF
+	} else {
+		out["token"] = session.Token
+	}
+	return out
 }
 
 func (h *handler) logout(w http.ResponseWriter, r *http.Request) {
@@ -193,7 +207,8 @@ func (h *handler) logout(w http.ResponseWriter, r *http.Request) {
 
 func (h *handler) whoami(w http.ResponseWriter, r *http.Request) {
 	p := principal(r)
-	out := map[string]any{"kind": "session", "admin_id": p.AdminID, "username": p.Username, "role": string(p.Role), "scopes": auth.Scopes()}
+	out := map[string]any{"kind": "session", "admin_id": p.AdminID, "username": p.Username, "role": string(p.Role), "stage": string(p.Stage),
+		"scopes": auth.Scopes()}
 	if p.Kind == auth.KindAPI {
 		out["kind"], out["token_id"], out["token_name"], out["scopes"] = "api_token", p.CredentialID, p.Name, p.Scopes
 		out["integration"] = p.Integration

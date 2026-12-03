@@ -98,25 +98,21 @@ func TestAdministratorScenarioWithTheRealBinary(t *testing.T) {
 	}
 	c.must(409, "POST", "/api/v1/setup", "", map[string]string{"setup_token": setupToken, "username": "other", "password": password})
 
-	session := c.must(201, "POST", "/api/v1/sessions", "", map[string]string{"username": "admin", "password": password})["token"].(string)
-	// ADR-0023: issuing and revoking API tokens are dangerous operations;
-	// until TOTP (A2 step 4) the real program refuses both, and the harness
-	// writes and revokes tokens in the database instead.
-	for _, refused := range []map[string]any{
-		c.must(403, "POST", "/api/v1/api-tokens", session, map[string]any{"name": "billing", "scopes": []string{"users:read"}, "expires_in": "720h"}),
-	} {
-		if refused["error"] != "confirmation_required" || refused["correlation_id"] == "" {
-			t.Fatalf("API token without a confirmation: %v", refused)
-		}
+	admin := &phone{}
+	session := c.login("admin", password, admin)
+	// ADR-0023 п.16: issuing and revoking API tokens are dangerous
+	// operations; the real program asks this session for a TOTP
+	// confirmation first, then allows them for five minutes.
+	request := map[string]any{"name": "billing", "scopes": []string{"users:read"}, "expires_in": "720h"}
+	if refused := c.must(403, "POST", "/api/v1/api-tokens", session, request); refused["error"] != "confirmation_required" || refused["correlation_id"] == "" {
+		t.Fatalf("API token without a confirmation: %v", refused)
 	}
-	tokenID, apiToken := issueToken(t, database.OwnerURL, "admin", "billing", "", "users:read")
+	c.must(200, "POST", "/api/v1/sessions/current/confirmation", session, map[string]string{"code": admin.code(t)})
+	created := c.must(201, "POST", "/api/v1/api-tokens", session, request)
+	tokenID, apiToken := created["id"].(string), created["token"].(string)
 	c.must(200, "GET", "/api/v1/users", apiToken, nil)
 	c.must(403, "GET", "/api/v1/api-tokens", apiToken, nil)
-	if refused := c.must(403, "DELETE", "/api/v1/api-tokens/"+tokenID, session, nil); refused["error"] != "confirmation_required" {
-		t.Fatalf("revoke without a confirmation: %v", refused)
-	}
-	c.must(200, "GET", "/api/v1/users", apiToken, nil)
-	revokeToken(t, database.OwnerURL, tokenID)
+	c.must(204, "DELETE", "/api/v1/api-tokens/"+tokenID, session, nil)
 	c.must(401, "GET", "/api/v1/users", apiToken, nil)
 	// Step 4: the external panel writes a right with its integration token.
 	_, rights := issueToken(t, database.OwnerURL, "admin", "billing", "billing", "entitlements:read", "entitlements:write")
@@ -132,7 +128,7 @@ func TestAdministratorScenarioWithTheRealBinary(t *testing.T) {
 	second.ready(t, listen)
 	c.must(401, "GET", "/api/v1/users", apiToken, nil)
 	c.must(401, "GET", "/api/v1/whoami", session, nil)
-	again := c.must(201, "POST", "/api/v1/sessions", "", map[string]string{"username": "admin", "password": password})["token"].(string)
+	again := c.login("admin", password, admin)
 	c.must(200, "GET", "/api/v1/whoami", again, nil)
 	stored := c.must(200, "GET", "/api/v1/entitlements/sub-1", rights, nil)["entitlement"].(map[string]any)
 	if stored["version"].(float64) != 2 || stored["state"] != "active" {
@@ -145,7 +141,7 @@ func TestAdministratorScenarioWithTheRealBinary(t *testing.T) {
 	if !strings.Contains(logs, "path=/api/v1/users") || !strings.Contains(logs, "status=401") {
 		t.Fatalf("access log missing:\n%s", logs)
 	}
-	for _, secret := range []string{password, setupToken, session, apiToken, again, rights, rights[len("mimas_api_"):],
+	for _, secret := range []string{password, setupToken, session, apiToken, again, rights, rights[len("mimas_api_"):], admin.key,
 		setupToken[len("mimas_setup_"):], session[len("mimas_ses_"):], apiToken[len("mimas_api_"):]} {
 		if strings.Contains(logs, secret) {
 			t.Fatalf("panel output holds a secret:\n%s", logs)

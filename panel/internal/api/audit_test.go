@@ -98,9 +98,12 @@ func TestEveryChangeIsAuditedWithoutSecrets(t *testing.T) {
 	for _, ev := range events {
 		actions = append(actions, ev["action"].(string))
 	}
-	want := []string{"setup_token.create", "admin.setup", "login.failed", "session.create", "api_token.create", "entitlement.event",
+	// The first login enables TOTP (ADR-0023 В3-а); a later one passes the
+	// second factor: two sessions each, the restricted one and the full one.
+	want := []string{"setup_token.create", "admin.setup", "login.failed", "session.create", "totp.enrollment.start", "totp.enable",
+		"session.create", "api_token.create", "entitlement.event",
 		"node.create", "node.enrollment_token.issue", "node.enroll", "command.enqueue", "node.certificate.revoke", "api_token.revoke",
-		"session.create", "api_token.create"}
+		"session.create", "session.create", "api_token.create"}
 	if !slices.Equal(actions, want) {
 		t.Fatalf("audited actions\n got %v\nwant %v", actions, want)
 	}
@@ -111,20 +114,26 @@ func TestEveryChangeIsAuditedWithoutSecrets(t *testing.T) {
 	if a := actorOf(2); a["kind"] != "anonymous" {
 		t.Errorf("failed login: %v", a)
 	}
-	if a := actorOf(5); a["kind"] != "api_token" || a["id"] != tokenID {
+	for _, i := range []int{4, 5, 6} {
+		if a := actorOf(i); a["kind"] != "admin" || a["id"] != "admin" {
+			t.Errorf("%s by the administrator: %v", events[i]["action"], a)
+		}
+	}
+	if a := actorOf(8); a["kind"] != "api_token" || a["id"] != tokenID {
 		t.Errorf("right written by the integration: %v", a)
 	}
-	if a := actorOf(6); a["kind"] != "admin" || a["id"] != "admin" {
+	if a := actorOf(9); a["kind"] != "admin" || a["id"] != "admin" {
 		t.Errorf("node created by the administrator: %v", a)
 	}
-	if a := actorOf(8); a["kind"] != "node" || a["id"] != nodeID {
+	if a := actorOf(11); a["kind"] != "node" || a["id"] != nodeID {
 		t.Errorf("enrollment by the node: %v", a)
 	}
-	if ev := events[5]; ev["outcome"] != "applied" || ev["target_kind"] != "entitlement" {
+	if ev := events[8]; ev["outcome"] != "applied" || ev["target_kind"] != "entitlement" {
 		t.Errorf("right event: %v", ev)
 	}
 	raw, _ := json.Marshal(events)
-	for name, secret := range map[string]string{"password": password, "setup token": setupToken, "session": session,
+	totpKey, _ := e.keys.Load("admin")
+	for name, secret := range map[string]string{"TOTP key": totpKey.(string), "password": password, "setup token": setupToken, "session": session,
 		"API token": apiToken, "enrollment token": enrollToken, "command payload": marker, "wrong password": "a wrong passphrase of length"} {
 		if strings.Contains(string(raw), secret) {
 			t.Errorf("the audit log contains the %s", name)

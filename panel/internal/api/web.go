@@ -1,0 +1,150 @@
+package api
+
+import (
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"github.com/1mishots/mimas/panel/internal/auth"
+)
+
+// Options configures the API.
+type Options struct {
+	// WebOrigins are the exact origins of the admin UI, such as
+	// https://admin.example.com:8443 (ADR-0023 п.13, 15). Empty disables
+	// browser (cookie) sessions; Bearer sessions and API tokens still work.
+	// Separate listeners for the tunnel and the direct way are ADR-0026.
+	WebOrigins []string
+}
+
+// sessionCookieName: the __Host- prefix makes the browser keep the cookie
+// only from HTTPS, for this exact host, with Path=/ and no Domain.
+const sessionCookieName = "__Host-mimas_session"
+
+// csrfHeader carries the CSRF token of a cookie session: a separate random
+// value given in the login reply, never the session token (ADR-0023 п.15).
+const csrfHeader = "X-Mimas-CSRF"
+
+type web struct {
+	origins map[string]bool // "https://host[:port]"
+	hosts   map[string]bool // the Host header of each origin
+}
+
+// ValidateWebOrigins checks the configured admin origins.
+func ValidateWebOrigins(origins []string) error {
+	_, err := newWeb(origins)
+	return err
+}
+
+func newWeb(origins []string) (web, error) {
+	w := web{origins: map[string]bool{}, hosts: map[string]bool{}}
+	for _, origin := range origins {
+		u, err := url.Parse(origin)
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" ||
+			origin != strings.ToLower(origin) || u.Port() == "443" || strings.HasSuffix(origin, "/") || u.Hostname() == "" {
+			return web{}, fmt.Errorf("web origin %q must be https://host or https://host:port in lower case, without a path and without :443", origin)
+		}
+		w.origins[origin] = true
+		w.hosts[u.Host] = true
+	}
+	return w, nil
+}
+
+func (w web) enabled() bool { return len(w.origins) > 0 }
+
+func (w web) hostAllowed(r *http.Request) bool { return w.hosts[strings.ToLower(r.Host)] }
+
+// sameOrigin: the request comes from the admin page itself. Origin must be
+// exactly the origin of the address the request came to; without Origin the
+// browser must say Sec-Fetch-Site: same-origin. A page of another program on
+// the administrator's computer (http://localhost:3000 and so on) fails both.
+func (w web) sameOrigin(r *http.Request) bool {
+	if !w.hostAllowed(r) {
+		return false
+	}
+	origin := r.Header.Values("Origin")
+	switch len(origin) {
+	case 1:
+		return w.origins[origin[0]] && origin[0] == "https://"+strings.ToLower(r.Host)
+	case 0:
+		site := r.Header.Values("Sec-Fetch-Site")
+		return len(site) == 1 && site[0] == "same-origin"
+	}
+	return false
+}
+
+// sessionCookie returns the session cookie of the request; two of them are
+// ambiguous and refused.
+func sessionCookie(r *http.Request) (string, bool, error) {
+	var values []string
+	for _, c := range r.Cookies() {
+		if c.Name == sessionCookieName {
+			values = append(values, c.Value)
+		}
+	}
+	switch len(values) {
+	case 0:
+		return "", false, nil
+	case 1:
+		return values[0], true, nil
+	}
+	return "", true, errBothCredentials
+}
+
+func changing(r *http.Request) bool { return r.Method != http.MethodGet && r.Method != http.MethodHead }
+
+// credentials resolves who calls. A request with the session cookie is a
+// browser request: it must come to an admin address, and a changing one
+// must pass both CSRF checks (Origin and the session's own CSRF token)
+// whatever else it carries — an Authorization header does not exempt it
+// and, next to the cookie, is refused as ambiguous (ADR-0023 V14).
+func (h *handler) credentials(r *http.Request) (auth.Principal, error) {
+	token, hasCookie, err := sessionCookie(r)
+	if err != nil {
+		return auth.Principal{}, err
+	}
+	if !hasCookie {
+		return h.svc.Authenticate(r.Context(), bearer(r))
+	}
+	if !h.web.enabled() {
+		return auth.Principal{}, errNoWebSessions
+	}
+	if !h.web.hostAllowed(r) {
+		return auth.Principal{}, errWrongHost
+	}
+	check := changing(r)
+	if check && (!h.web.sameOrigin(r) || len(r.Header.Values(csrfHeader)) != 1) {
+		return auth.Principal{}, auth.ErrCSRF
+	}
+	if len(r.Header.Values("Authorization")) != 0 {
+		return auth.Principal{}, errBothCredentials
+	}
+	return h.svc.AuthenticateCookie(r.Context(), token, r.Header.Get(csrfHeader), check)
+}
+
+func setSessionCookie(w http.ResponseWriter, token string) {
+	http.SetCookie(w, &http.Cookie{Name: sessionCookieName, Value: token, Path: "/", Secure: true, HttpOnly: true,
+		SameSite: http.SameSiteStrictMode})
+}
+
+func clearSessionCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{Name: sessionCookieName, Value: "", Path: "/", MaxAge: -1, Secure: true, HttpOnly: true,
+		SameSite: http.SameSiteStrictMode})
+}
+
+// secure sets the headers of every API reply (ADR-0023 п.13, plan A2 step 5)
+// and gives the request its correlation_id.
+func (h *handler) secure(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r, id := withCorrelation(r)
+		header := w.Header()
+		header.Set("X-Correlation-ID", id)
+		header.Set("Cache-Control", "no-store")
+		header.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+		header.Set("X-Content-Type-Options", "nosniff")
+		header.Set("Referrer-Policy", "no-referrer")
+		header.Set("Strict-Transport-Security", "max-age=31536000")
+		next.ServeHTTP(&apiWriter{ResponseWriter: w, correlation: id}, r)
+	})
+}

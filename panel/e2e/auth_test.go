@@ -99,15 +99,27 @@ func TestAdministratorScenarioWithTheRealBinary(t *testing.T) {
 	c.must(409, "POST", "/api/v1/setup", "", map[string]string{"setup_token": setupToken, "username": "other", "password": password})
 
 	session := c.must(201, "POST", "/api/v1/sessions", "", map[string]string{"username": "admin", "password": password})["token"].(string)
-	created := c.must(201, "POST", "/api/v1/api-tokens", session, map[string]any{"name": "billing", "scopes": []string{"users:read"}, "expires_in": "720h"})
-	apiToken, tokenID := created["token"].(string), created["id"].(string)
+	// ADR-0023: issuing and revoking API tokens are dangerous operations;
+	// until TOTP (A2 step 4) the real program refuses both, and the harness
+	// writes and revokes tokens in the database instead.
+	for _, refused := range []map[string]any{
+		c.must(403, "POST", "/api/v1/api-tokens", session, map[string]any{"name": "billing", "scopes": []string{"users:read"}, "expires_in": "720h"}),
+	} {
+		if refused["error"] != "confirmation_required" || refused["correlation_id"] == "" {
+			t.Fatalf("API token without a confirmation: %v", refused)
+		}
+	}
+	tokenID, apiToken := issueToken(t, database.OwnerURL, "admin", "billing", "", "users:read")
 	c.must(200, "GET", "/api/v1/users", apiToken, nil)
 	c.must(403, "GET", "/api/v1/api-tokens", apiToken, nil)
-	c.must(204, "DELETE", "/api/v1/api-tokens/"+tokenID, session, nil)
+	if refused := c.must(403, "DELETE", "/api/v1/api-tokens/"+tokenID, session, nil); refused["error"] != "confirmation_required" {
+		t.Fatalf("revoke without a confirmation: %v", refused)
+	}
+	c.must(200, "GET", "/api/v1/users", apiToken, nil)
+	revokeToken(t, database.OwnerURL, tokenID)
 	c.must(401, "GET", "/api/v1/users", apiToken, nil)
 	// Step 4: the external panel writes a right with its integration token.
-	rights := c.must(201, "POST", "/api/v1/api-tokens", session, map[string]any{"name": "billing", "integration": "billing",
-		"scopes": []string{"entitlements:read", "entitlements:write"}, "expires_in": "720h"})["token"].(string)
+	_, rights := issueToken(t, database.OwnerURL, "admin", "billing", "billing", "entitlements:read", "entitlements:write")
 	right := map[string]any{"event_id": "evt-1", "version": 2, "user_handle": "alice", "state": "active", "quota_bytes": 1 << 30}
 	c.must(200, "PUT", "/api/v1/entitlements/sub-1", rights, right)
 	c.must(200, "PUT", "/api/v1/entitlements/sub-1", rights, right)

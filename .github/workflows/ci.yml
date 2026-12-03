@@ -137,12 +137,14 @@ jobs:
           python3 agent/journal/mutation_check.py
           python3 agent/accounting/mutation_check.py
           python3 agent/lease/mutation_check.py
-      - name: Agent journal on a full private filesystem
+      - name: Agent journals on a full private filesystem
         if: needs.changes.outputs.full == 'true' || contains(needs.changes.outputs.go_packages, './agent/')
         env:
           MIMAS_JOURNAL_DISK_FULL_REQUIRED: '1'
           MIMAS_JOURNAL_ALLOW_SUDO_NAMESPACE: '1'
-        run: go test -race -count=1 -v -run '^TestJournalOnFullFilesystem$' ./agent/journal
+        run: |
+          go test -race -count=1 -v -run '^TestJournalOnFullFilesystem$' ./agent/journal
+          go test -race -count=1 -v -run '^TestAccountingOnFullFilesystem$' ./agent/accounting
       - name: Agent lease boot clock and store on a full private filesystem
         if: needs.changes.outputs.full == 'true' || contains(needs.changes.outputs.go_packages, './agent/')
         env:

@@ -8,6 +8,9 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 CASES = [
+    ("disk full: failed intent never grants execution", "commands.go", [("return Receipt{}, err\n\t} // a failed/ambiguous commit", "return Receipt{Entry: receipt.Entry, Permit: &Permit{store: s, ref: c.Ref}}, nil\n\t} // a failed/ambiguous commit")], "TestJournalOnFullFilesystem"),
+    ("disk full: failed result never reports success", "commands.go", [("return Entry{}, err\n\t}\n\treturn out, nil", "return out, nil\n\t}\n\treturn out, nil")], "TestJournalOnFullFilesystem"),
+    ("disk full: failed purge never reports success", "commands.go", [("return 0, err\n\t}\n\treturn n, nil", "return n, nil\n\t}\n\treturn n, nil")], "TestJournalOnFullFilesystem"),
     ("transaction really commits", "db.go", [("return s.commit(tx)", "return nil")], "TestCommittedIntentSurvivesReopenWithoutAnotherPermit"),
     ("ambiguous commit never grants execution", "db.go", [("return s.commit(tx)", "_ = s.commit(tx); return nil")], "TestWriteFailureAndAmbiguousCommitNeverGrantAPermit"),
     ("new identities validated before filesystem writes", "db.go", [("return nodeIDPattern.MatchString(id.NodeID) && id.Epoch > 0", "return true")], "TestInvalidIdentitiesCannotCreateState"),

@@ -78,6 +78,11 @@ type Config struct {
 	// LoginPerMinute bounds setup, login and the TOTP code steps for each
 	// client address on each listener that serves them (ADR-0026 п. 12).
 	LoginPerMinute int
+	// IntegrationTokenPerMinute and IntegrationAddressPerMinute bound the
+	// requests to `listen` for each API token and each client address
+	// (ADR-0026 п. 12).
+	IntegrationTokenPerMinute   int
+	IntegrationAddressPerMinute int
 	// WebOrigins are the admin UI origins for browser sessions (ADR-0023);
 	// the API validates them when serve starts. Empty: no cookie sessions.
 	WebOrigins         []string
@@ -179,9 +184,33 @@ const (
 	MaxLoginPerMinute     = 600
 )
 
+// Defaults of the bot's rates on `listen`: well above a bot's sync (50 a
+// second for one token), low enough that a flood stays a trickle of
+// database work. A whole proxy counts as one address without
+// trusted_proxies.
+const (
+	DefaultIntegrationTokenPerMinute   = 3000
+	DefaultIntegrationAddressPerMinute = 6000
+	MaxIntegrationPerMinute            = 600000
+)
+
 // rateSettings is the rate_limits block (ADR-0026 п. 12).
 type rateSettings struct {
-	LoginPerMinute *int `json:"login_per_minute"`
+	LoginPerMinute              *int `json:"login_per_minute"`
+	IntegrationTokenPerMinute   *int `json:"integration_token_per_minute"`
+	IntegrationAddressPerMinute *int `json:"integration_address_per_minute"`
+}
+
+// integrationRate applies the default and the bounds of one of the bot's
+// rates.
+func integrationRate(name string, value *int, fallback int) (int, error) {
+	if value == nil {
+		return fallback, nil
+	}
+	if *value < 1 || *value > MaxIntegrationPerMinute {
+		return 0, fmt.Errorf("settings: rate_limits.%s must be between 1 and %d", name, MaxIntegrationPerMinute)
+	}
+	return *value, nil
 }
 
 // TrustedProxies are the proxies (Nginx) whose X-Forwarded-For names the
@@ -397,6 +426,19 @@ func parseSettings(path string) (Config, settings, error) {
 	if cfg.LoginPerMinute < 1 || cfg.LoginPerMinute > MaxLoginPerMinute {
 		return Config{}, settings{}, fmt.Errorf("settings: rate_limits.login_per_minute must be between 1 and %d", MaxLoginPerMinute)
 	}
+	var rates rateSettings
+	if s.RateLimits != nil {
+		rates = *s.RateLimits
+	}
+	tokenRate, err := integrationRate("integration_token_per_minute", rates.IntegrationTokenPerMinute, DefaultIntegrationTokenPerMinute)
+	if err != nil {
+		return Config{}, settings{}, err
+	}
+	addressRate, err := integrationRate("integration_address_per_minute", rates.IntegrationAddressPerMinute, DefaultIntegrationAddressPerMinute)
+	if err != nil {
+		return Config{}, settings{}, err
+	}
+	cfg.IntegrationTokenPerMinute, cfg.IntegrationAddressPerMinute = tokenRate, addressRate
 	if s.Integration != nil {
 		// Without an admin block `listen` serves the administrator too, and
 		// the bot's list would cut the administrator off.

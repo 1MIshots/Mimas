@@ -29,3 +29,32 @@ func TestLoginRateLimit(t *testing.T) {
 		}
 	}
 }
+
+// The bot's requests on `listen` are limited per API token and per client
+// address; both have defaults and bounds.
+func TestIntegrationRateLimits(t *testing.T) {
+	cfg, err := loadAdmin(t, "")
+	if err != nil || cfg.IntegrationTokenPerMinute != DefaultIntegrationTokenPerMinute ||
+		cfg.IntegrationAddressPerMinute != DefaultIntegrationAddressPerMinute {
+		t.Fatalf("defaults: %d %d %v", cfg.IntegrationTokenPerMinute, cfg.IntegrationAddressPerMinute, err)
+	}
+	cfg, err = loadAdmin(t, `,"rate_limits":{"integration_token_per_minute":1,"integration_address_per_minute":600000}`)
+	if err != nil || cfg.IntegrationTokenPerMinute != 1 || cfg.IntegrationAddressPerMinute != MaxIntegrationPerMinute {
+		t.Fatalf("edges: %d %d %v", cfg.IntegrationTokenPerMinute, cfg.IntegrationAddressPerMinute, err)
+	}
+	// Setting one leaves the other at its default.
+	cfg, err = loadAdmin(t, `,"rate_limits":{"login_per_minute":5}`)
+	if err != nil || cfg.IntegrationTokenPerMinute != DefaultIntegrationTokenPerMinute {
+		t.Fatalf("login only: %d %v", cfg.IntegrationTokenPerMinute, err)
+	}
+	for _, bad := range []string{
+		`,"rate_limits":{"integration_token_per_minute":0}`,
+		`,"rate_limits":{"integration_address_per_minute":0}`,
+		`,"rate_limits":{"integration_token_per_minute":600001}`,
+		`,"rate_limits":{"integration_address_per_minute":-5}`,
+	} {
+		if _, err := loadAdmin(t, bad); err == nil {
+			t.Errorf("%s: accepted", bad)
+		}
+	}
+}

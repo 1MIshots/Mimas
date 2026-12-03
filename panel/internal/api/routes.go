@@ -195,7 +195,7 @@ func (h *handler) guard(rt route) http.Handler {
 		if rt.attempt && h.attempts != nil {
 			if wait := h.attempts.Take(server.AddressKey(requestAddress(r))); wait > 0 {
 				h.refused("login")
-				h.fail(w, "rate", rateLimited{wait})
+				h.fail(w, "rate", rateLimited{wait, "login attempts from this address"})
 				return
 			}
 		}
@@ -207,6 +207,15 @@ func (h *handler) guard(rt route) http.Handler {
 		if err != nil {
 			h.fail(w, "authenticate", err)
 			return
+		}
+		// The bot's requests are counted per token once the token is known
+		// (ADR-0026 п. 12); an unknown token spends nothing of a real one.
+		if p.Kind == auth.KindAPI && h.tokenRequests != nil {
+			if wait := h.tokenRequests.Take(p.CredentialID); wait > 0 {
+				h.refused("token")
+				h.fail(w, "rate", rateLimited{wait, "requests with this API token"})
+				return
+			}
 		}
 		if !rt.stageAllowed(p) {
 			h.fail(w, "access", auth.StageError(p.Stage))

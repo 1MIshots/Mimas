@@ -365,7 +365,8 @@ func serve(ctx context.Context, cfg config.Config) error {
 	// the integration list is checked before any token.
 	apiHandler, err := api.New(svc, pool, nodeStore, logger, api.Options{WebOrigins: origins, Class: listenClass,
 		TrustedProxies: cfg.TrustedProxies(), AllowedIPs: cfg.IntegrationAllowed(),
-		LoginPerMinute: cfg.LoginPerMinute, Listener: "listen"})
+		LoginPerMinute: cfg.LoginPerMinute, Listener: "listen",
+		IntegrationTokenPerMinute: cfg.IntegrationTokenPerMinute, IntegrationAddressPerMinute: cfg.IntegrationAddressPerMinute})
 	if err != nil {
 		closeAll(controlListener)
 		return fmt.Errorf("settings: web_origins: %w", err)

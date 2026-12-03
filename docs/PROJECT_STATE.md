@@ -280,8 +280,10 @@ A2 закрыты ([`plan/a2-foundation.md`](plan/a2-foundation.md)).
    слит; 10в-3а (частота попыток входа,
    [`panel/LOGIN-RATE-REPORT.md`](../panel/LOGIN-RATE-REPORT.md)) слит;
    10в-3б (частота запросов бота,
-   [`panel/BOT-RATE-REPORT.md`](../panel/BOT-RATE-REPORT.md)) — Claude,
-   затем 10г (восстановление доступа) и 10д (runbook, браузер). Тестовый поддомен владельца указывает на тестовый VPS.
+   [`panel/BOT-RATE-REPORT.md`](../panel/BOT-RATE-REPORT.md)) слит;
+   10г-1 (восстановление доступа с сервера, миграция 22,
+   [`panel/RECOVERY-REPORT.md`](../panel/RECOVERY-REPORT.md)) — Claude,
+   затем 10г-2 (событие на Дашборде) и 10д (runbook, браузер). Тестовый поддомен владельца указывает на тестовый VPS.
 2. **Диск агента (R12, без решений владельца):** журналы команд, учёта
    и разрешений слиты. Остаются отключение питания (проверка fsync на
    блочном уровне) — **Codex, параллельно шагу 10** (`docs/HANDOFF.md`),

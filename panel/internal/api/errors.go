@@ -235,7 +235,7 @@ func classify(w http.ResponseWriter, err error) (*apiError, string) {
 	case errors.Is(err, auth.ErrUnauthenticated):
 		w.Header().Set("WWW-Authenticate", "Bearer")
 		return codeUnauthenticated, err.Error()
-	case errors.Is(err, auth.ErrInvalidCredentials), errors.Is(err, auth.ErrInvalidSetupToken):
+	case errors.Is(err, auth.ErrInvalidCredentials), errors.Is(err, auth.ErrInvalidSetupToken), errors.Is(err, auth.ErrInvalidRecoveryToken):
 		return codeInvalidCredentials, err.Error()
 	case errors.As(err, &locked):
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(locked.RetryAfter.Seconds()))))

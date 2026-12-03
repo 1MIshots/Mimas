@@ -3,6 +3,7 @@
 //	mimas-panel [serve] -config /etc/mimas/panel.json [-check-config]
 //	mimas-panel migrate -config /etc/mimas/panel.json
 //	mimas-panel setup-token -config /etc/mimas/panel.json -out /root/mimas-setup-token [-ttl 1h]
+//	mimas-panel recovery-token -config /etc/mimas/panel.json -account <name> -out /root/mimas-recovery-token [-ttl 1h]
 //	mimas-panel init-ca -config /etc/mimas/panel.json
 //	mimas-panel export-audit -url https://admin.example.net [-out mimas-audit.ndjson]
 //
@@ -14,6 +15,9 @@
 // as an over-privileged role.
 // `setup-token` writes a one-time token for creating the first administrator
 // into a new private file; the token is never printed (ADR-0017).
+// `recovery-token` does the same for recovering the access of one account
+// that lost its password or TOTP (ADR-0026 п. 8): the token, spent at
+// POST /api/v1/recovery, sets a new password and resets TOTP.
 // `init-ca` creates the panel CA for node certificates once (ADR-0019); with
 // a "control" block in the settings, `serve` also runs the node control
 // endpoint (mutual TLS) on its own address.
@@ -74,11 +78,12 @@ func run(args []string) error {
 	flags := flag.NewFlagSet("mimas-panel "+command, flag.ContinueOnError)
 	configPath := flags.String("config", "/etc/mimas/panel.json", "settings file")
 	checkOnly := flags.Bool("check-config", false, "validate the settings file and exit (serve)")
-	out := flags.String("out", "", "new private file (setup-token, init-keys or backup)")
+	out := flags.String("out", "", "new private file (setup-token, recovery-token, init-keys or backup)")
 	backupInput := flags.String("in", "", "encrypted archive (verify-backup or rehearse-backup)")
 	backupIdentity := flags.String("identity-file", "", "private off-panel age identity file (verify-backup or rehearse-backup)")
 	backupDigest := flags.String("sha256", "", "trusted external ciphertext digest (verify-backup or rehearse-backup)")
-	ttl := flags.Duration("ttl", time.Hour, "setup token lifetime, at most 24h (setup-token)")
+	ttl := flags.Duration("ttl", time.Hour, "token lifetime, at most 24h (setup-token, recovery-token)")
+	account := flags.String("account", "", "the account whose access is recovered (recovery-token)")
 	purpose := flags.String("purpose", "", "DEK purpose (rotate-dek)")
 	newKEK := flags.String("new-kek-file", "", "new private KEK file (rotate-kek)")
 	if err := flags.Parse(args); err != nil {
@@ -125,12 +130,14 @@ func run(args []string) error {
 		return createBackup(ctx, cfg, *out)
 	case "setup-token":
 		return setupToken(ctx, cfg, *out, *ttl)
+	case "recovery-token":
+		return recoveryToken(ctx, cfg, *account, *out, *ttl)
 	case "init-ca":
 		return initCA(cfg)
 	case "rotate-kek", "rotate-dek":
 		return rotateKeys(ctx, cfg, command, *newKEK, *purpose)
 	default:
-		return fmt.Errorf("unknown command %q (use serve, migrate, setup-token, init-ca, init-keys, rotate-kek, rotate-dek, backup, verify-backup, rehearse-backup or export-audit)", command)
+		return fmt.Errorf("unknown command %q (use serve, migrate, setup-token, recovery-token, init-ca, init-keys, rotate-kek, rotate-dek, backup, verify-backup, rehearse-backup or export-audit)", command)
 	}
 }
 
@@ -247,11 +254,48 @@ func setupToken(ctx context.Context, cfg config.Config, out string, ttl time.Dur
 	if err != nil {
 		return err
 	}
+	if err := writeTokenFile(out, func() (string, error) { return svc.CreateSetupToken(ctx, ttl) }); err != nil {
+		return err
+	}
+	fmt.Printf("setup token written to %s; it expires in %s and works once\n", out, ttl)
+	return nil
+}
+
+// recoveryToken writes a one-time token that recovers the access of account
+// (ADR-0026 п. 8) the same way: a new file, mode 600, never printed.
+func recoveryToken(ctx context.Context, cfg config.Config, account, out string, ttl time.Duration) error {
+	if account == "" || out == "" {
+		return errors.New("recovery-token needs -account <name> and -out <new file>")
+	}
+	pool, err := openCurrent(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	// recovery-token never logs anybody in: it needs no login counter keys.
+	svc, err := auth.NewService(pool, auth.Hasher{}, auth.DefaultPolicy(), nil)
+	if err != nil {
+		return err
+	}
+	err = writeTokenFile(out, func() (string, error) { return svc.CreateRecoveryToken(ctx, account, ttl) })
+	if errors.Is(err, auth.ErrNotFound) {
+		return fmt.Errorf("no active account %q", account)
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Printf("recovery token for %s written to %s; it expires in %s and can be used once at POST /api/v1/recovery\n", account, out, ttl)
+	return nil
+}
+
+// writeTokenFile writes the token create makes into a file that did not
+// exist before, with mode 600; on any error the file is removed.
+func writeTokenFile(out string, create func() (string, error)) error {
 	file, err := os.OpenFile(out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return fmt.Errorf("create the token file (it must not exist yet): %w", err)
 	}
-	token, err := svc.CreateSetupToken(ctx, ttl)
+	token, err := create()
 	if err == nil {
 		_, err = file.WriteString(token + "\n")
 	}
@@ -262,7 +306,6 @@ func setupToken(ctx context.Context, cfg config.Config, out string, ttl time.Dur
 		_ = os.Remove(out)
 		return err
 	}
-	fmt.Printf("setup token written to %s; it expires in %s and works once\n", out, ttl)
 	return nil
 }
 

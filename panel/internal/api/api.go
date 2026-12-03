@@ -196,6 +196,27 @@ func (h *handler) setup(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusCreated, map[string]string{"id": admin.ID, "username": admin.Username})
 }
 
+// recover spends a recovery token made on the host and sets the account's
+// new password (ADR-0026 п. 9): TOTP is reset and every session ends, so
+// the reply carries no session; the next login enrolls TOTP again.
+func (h *handler) recover(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		RecoveryToken string `json:"recovery_token"`
+		Password      string `json:"password"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		h.fail(w, "recovery", err)
+		return
+	}
+	username, err := h.svc.Recover(r.Context(), in.RecoveryToken, in.Password)
+	if err != nil {
+		h.fail(w, "recovery", err)
+		return
+	}
+	h.logger.Warn("administrator access recovered from the host", "username", username)
+	reply(w, http.StatusOK, map[string]string{"username": username})
+}
+
 // login issues a Bearer session (scripts) or, with "web": true, a browser
 // session in the __Host- cookie. A browser login must come from the admin
 // page itself (login CSRF); its reply carries the session's CSRF token, a

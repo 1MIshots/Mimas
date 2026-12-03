@@ -33,25 +33,34 @@ func ClientAddress(r *http.Request, trusted []netip.Prefix) (netip.Addr, error) 
 	if !contains(trusted, address) {
 		return address, nil
 	}
-	entries := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
-	for hops := 0; len(entries) > 0; hops++ {
-		if hops == MaxForwardedHops {
-			return netip.Addr{}, ErrForwardedFor
-		}
-		entry := strings.TrimSpace(entries[len(entries)-1])
-		entries = entries[:len(entries)-1]
-		ip, err := netip.ParseAddr(entry)
-		if err != nil || ip.Zone() != "" {
-			return netip.Addr{}, ErrForwardedFor
-		}
-		address = ip.Unmap()
-		if !contains(trusted, address) {
-			return address, nil
+	// Walk the header values and their entries from the right, without
+	// splitting or copying what lies left of the client (issue #74).
+	values := r.Header.Values("X-Forwarded-For")
+	hops := 0
+	for i := len(values) - 1; i >= 0; i-- {
+		rest := values[i]
+		for more := true; more; {
+			entry := rest
+			comma := strings.LastIndexByte(rest, ',')
+			if more = comma >= 0; more {
+				entry, rest = rest[comma+1:], rest[:comma]
+			}
+			if hops == MaxForwardedHops {
+				return netip.Addr{}, ErrForwardedFor
+			}
+			hops++
+			ip, err := netip.ParseAddr(strings.TrimSpace(entry))
+			if err != nil || ip.Zone() != "" {
+				return netip.Addr{}, ErrForwardedFor
+			}
+			if address = ip.Unmap(); !contains(trusted, address) {
+				return address, nil
+			}
 		}
 	}
-	// Only trusted proxies (a missing header is one empty entry and was
-	// refused above): the leftmost one.
-	return address, nil
+	// No header, or only trusted proxies in it: nobody says who the client
+	// is (issue #73).
+	return netip.Addr{}, ErrForwardedFor
 }
 
 func contains(prefixes []netip.Prefix, ip netip.Addr) bool {

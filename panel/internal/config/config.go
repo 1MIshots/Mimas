@@ -37,7 +37,23 @@ const (
 	DefaultAuditRetentionDays = 365
 	MinAuditRetentionDays     = 90
 	MaxAuditRetentionDays     = 3650
+	// Connection limits (ADR-0026 п. 12, owner 2026-12-03): a flood of
+	// connections must not use up the memory of a small server. Measured in
+	// panel/FLOOD-REPORT.md: about 90 KiB per connection that sends large
+	// headers, so the default of `listen` stays under 50 MiB.
+	DefaultMaxConnections        = 512
+	DefaultControlMaxConnections = 1024 // one long-lived connection per node
+	MinMaxConnections            = 16
+	MaxMaxConnections            = 65536
 )
+
+// Connections bound the connections one listener holds at once.
+// MaxPerAddress 0 turns the per-address bound off (the default: behind a
+// proxy every connection of `listen` comes from the proxy's address).
+type Connections struct {
+	Max           int
+	MaxPerAddress int
+}
 
 // Config is the validated panel configuration.
 type Config struct {
@@ -45,8 +61,9 @@ type Config struct {
 	Listen                string
 	AuthorizationLeaseTTL time.Duration
 	ShutdownTimeout       time.Duration
-	Control               *Control // nil: no node control endpoint
-	Backup                *Backup  // nil: backup has not been configured
+	Connections           Connections // of `listen`
+	Control               *Control    // nil: no node control endpoint
+	Backup                *Backup     // nil: backup has not been configured
 	AuditRetentionDays    int
 	// WebOrigins are the admin UI origins for browser sessions (ADR-0023);
 	// the API validates them when serve starts. Empty: no cookie sessions.
@@ -62,6 +79,21 @@ type Control struct {
 	CAKeyFile   string   `json:"ca_key_file"`
 	CACertFile  string   `json:"ca_cert_file"`
 	ServerNames []string `json:"server_names"`
+	// Connection limits of the control listener; parsing fills the defaults.
+	MaxConnections           *int `json:"max_connections,omitempty"`
+	MaxConnectionsPerAddress *int `json:"max_connections_per_address,omitempty"`
+}
+
+// Connections returns the connection limits of the control listener.
+func (c Control) Connections() Connections {
+	limits := Connections{}
+	if c.MaxConnections != nil {
+		limits.Max = *c.MaxConnections
+	}
+	if c.MaxConnectionsPerAddress != nil {
+		limits.MaxPerAddress = *c.MaxConnectionsPerAddress
+	}
+	return limits
 }
 
 // Backup has only public age recipients; decryption identities stay off-panel.
@@ -114,6 +146,8 @@ type settings struct {
 	Control               *Control `json:"control"`
 	Backup                *Backup  `json:"backup"`
 	WebOrigins            []string `json:"web_origins"`
+	MaxConnections        *int     `json:"max_connections"`
+	MaxConnectionsPerAddr *int     `json:"max_connections_per_address"`
 }
 
 // Load reads the settings for `serve` and the other commands that work as
@@ -192,6 +226,11 @@ func parseSettings(path string) (Config, settings, error) {
 	if err := validateListen(s.Listen); err != nil {
 		return Config{}, settings{}, err
 	}
+	connections, err := connectionLimits(s.MaxConnections, s.MaxConnectionsPerAddr, DefaultMaxConnections)
+	if err != nil {
+		return Config{}, settings{}, fmt.Errorf("settings: %w", err)
+	}
+	cfg.Connections = connections
 	if s.AuthorizationLeaseTTL == "" {
 		return Config{}, settings{}, errors.New("settings: authorization_lease_ttl is required (no default; ADR-0013)")
 	}
@@ -215,6 +254,11 @@ func parseSettings(path string) (Config, settings, error) {
 		if err := validateControl(*s.Control); err != nil {
 			return Config{}, settings{}, err
 		}
+		limits, err := connectionLimits(s.Control.MaxConnections, s.Control.MaxConnectionsPerAddress, DefaultControlMaxConnections)
+		if err != nil {
+			return Config{}, settings{}, fmt.Errorf("settings: control: %w", err)
+		}
+		s.Control.MaxConnections, s.Control.MaxConnectionsPerAddress = &limits.Max, &limits.MaxPerAddress
 		cfg.Control = s.Control
 	}
 	if s.Backup != nil {
@@ -239,6 +283,25 @@ func validateListen(listen string) error {
 		return errors.New("settings: listen port must be 1-65535")
 	}
 	return nil
+}
+
+// connectionLimits applies the default and checks the bounds of one
+// listener's connection limits.
+func connectionLimits(maxConns, perAddress *int, defaultMax int) (Connections, error) {
+	limits := Connections{Max: defaultMax}
+	if maxConns != nil {
+		limits.Max = *maxConns
+	}
+	if perAddress != nil {
+		limits.MaxPerAddress = *perAddress
+	}
+	if limits.Max < MinMaxConnections || limits.Max > MaxMaxConnections {
+		return Connections{}, fmt.Errorf("max_connections must be between %d and %d", MinMaxConnections, MaxMaxConnections)
+	}
+	if limits.MaxPerAddress < 0 || limits.MaxPerAddress > limits.Max {
+		return Connections{}, errors.New("max_connections_per_address must be between 0 (off) and max_connections")
+	}
+	return limits, nil
 }
 
 func validateControl(c Control) error {

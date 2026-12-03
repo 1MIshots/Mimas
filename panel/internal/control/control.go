@@ -38,20 +38,33 @@ const maxBodyBytes = 64 << 10
 var supported = []int{1}
 
 // TLSConfig is TLS 1.3 only, with a server certificate issued by the panel CA
-// and client certificates verified against that CA when presented.
+// and client certificates verified against that CA when presented. The
+// certificate is renewed on a full handshake when at most seven days remain;
+// existing connections keep running (ADR-0019, R17).
 func TLSConfig(ca *pki.CA, names []string) (*tls.Config, error) {
-	cert, err := ca.ServerCertificate(names, time.Now())
+	return tlsConfig(ca, names, time.Now)
+}
+
+func tlsConfig(ca *pki.CA, names []string, now func() time.Time) (*tls.Config, error) {
+	// Retain the configured names, never names supplied by a ClientHello or
+	// later changes to the caller's slice.
+	names = slices.Clone(names)
+	certs, err := newServerCertificates(ca.Certificate(), now, func(at time.Time) (tls.Certificate, error) {
+		return ca.ServerCertificate(names, at)
+	}, slog.Default())
 	if err != nil {
 		return nil, err
 	}
 	// NextProtos enables HTTP/2 (ADR-0007): http.Server.Serve speaks h2 on a
 	// TLS listener only when the connection negotiated it by ALPN.
 	return &tls.Config{
-		NextProtos:   []string{"h2", "http/1.1"},
-		MinVersion:   tls.VersionTLS13,
-		Certificates: []tls.Certificate{cert},
-		ClientAuth:   tls.VerifyClientCertIfGiven,
-		ClientCAs:    ca.Pool(),
+		NextProtos: []string{"h2", "http/1.1"},
+		MinVersion: tls.VersionTLS13,
+		// With no static Certificates, Go calls GetCertificate even without
+		// SNI (nodes may connect to an IP); every full handshake checks renewal.
+		GetCertificate: certs.get,
+		ClientAuth:     tls.VerifyClientCertIfGiven,
+		ClientCAs:      ca.Pool(),
 	}, nil
 }
 

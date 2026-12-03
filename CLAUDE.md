@@ -19,11 +19,24 @@ ADR шага 0, шаг 2 (роли БД, срок хранения аудита)
 ревью Codex. Дерево `bbe2367` совпадает с проверенным `3dc66f3`. GitHub CI на
 `main` не подтверждён (лимит Actions). Полный набор 473/473 мутаций пойман
 Codex локально в WSL на коде `bbe2367` (один полный прогон). ADR-0023
-принят; шаги 3 и 5 A2 (роли, учётные записи, веб-сессии, CSRF, каталог
-ошибок) слиты в `main` (#43, `d5d2696`, 2026-12-03); шаг 4 (TOTP) — PR #48,
-ветка `feat/a2-totp`, ждёт ревью Codex.**
+принят, шаги 3 и 5 A2 слиты в `main` (#43, миграция 20). Журналы
+команд и учёта (#46 и #47) и обновление серверного сертификата (#45)
+также в `main` (`4be88ba`); шаг 4 (TOTP) — PR #48, ветка `feat/a2-totp`
+(миграция 21), ждёт ревью Codex.**
 Подробно и с таблицей веток — `docs/PROJECT_STATE.md`; как продолжить
 работу — `docs/HANDOFF.md`.
+
+**Шаг 7 A2 ([#44](https://github.com/1MIshots/Mimas/pull/44)):**
+`backup`, `verify-backup` и `rehearse-backup` проверяют резервную копию
+и её восстановление в одноразовом PostgreSQL 18. Основание — ADR-0002/0003.
+Запуск в `docs/runbooks/backups.md`, проверка в `panel/BACKUP-REPORT.md`.
+Рабочее восстановление и смена эпохи входят в шаги 8–9, ADR-0024
+остаётся проектом.
+
+**Сертификат канала ([#45](https://github.com/1MIshots/Mimas/pull/45)):** серверный
+лист обновляется без перезапуска (ADR-0019). Инструкция —
+`docs/runbooks/control-certificates.md`. Ротация удостоверений нод и CA
+остаётся отдельной частью R17.
 
 - A0 завершена 2026-11-29 (`docs/a0-summary.md`, `docs/a0-exit-review.md`,
   решения владельца — `docs/a0-owner-decisions.md`).
@@ -54,6 +67,32 @@ Codex локально в WSL на коде `bbe2367` (один полный п�
   #48. Подтверждённый Administrator скачивает NDJSON по страницам;
   отправка идёт после записи события экспорта. Команда и контракт —
   `docs/runbooks/audit-export.md`, проверки — `panel/AUDIT-EXPORT-REPORT.md`.
+- Подготовка R12 (2026-12-03, отдельная ветка `feat/agent-command-journal`
+  от `474ebb3`): `agent/journal` сохраняет намерения, исходы, подтверждения,
+  отметку и границу команд на SQLite. Есть испытания SIGKILL и мутации;
+  контракт — `agent/README.md`, проверки и ограничения —
+  `agent/JOURNAL-REPORT.md`. SQLite/libc закреплены согласованной парой
+  (ADR-0012, решение 8-А), её проверяет CI. Журнал учёта, исполнитель,
+  часы загрузки и отключение питания остаются открытыми; R12 целиком
+  не закрыт. Работа по A2 в других ветках сюда не переносилась.
+  Продолжение #46: ENOSPC на приватной tmpfs 4 МиБ, четыре операции и
+  восстановление после освобождения места проверены; 39/39 мутаций.
+  После ревью Claude: отказ открыть незнакомый файл не меняет его WAL
+  (осмотр только на чтение), 40/40 мутаций; мутации CI копируют `agent/`.
+  В CI оснастка обязательна. Физическое отключение питания ещё не проверено.
+- Следующий участок R12: `agent/accounting`, ветка `feat/agent-usage-journal`
+  поверх #46 (`90fcc85`). SQLite хранит последние кумулятивные счётчики и
+  outbox до ACK; есть SIGKILL и проверка с настоящим PostgreSQL ledger.
+  Контракт — `agent/accounting/README.md`, отчёт — `agent/ACCOUNTING-REPORT.md`.
+  Продолжение #47: BeginCollection/CompleteCollection и collected по
+  ADR-0021 У1, 42/42 мутаций (после ревью Claude 45/45), 20 SIGKILL за прогон, проверка свежести
+  через настоящий ledger. Экспериментальный формат usage.sqlite3 — v2,
+  v1 отклоняется без изменения файла (автомиграции нет). После ревью Claude:
+  осмотр только на чтение (WAL после аварии тоже не меняется); `collected`
+  передаёт только процесс, выполнивший чтение (простой и перезапуск не дают
+  ложной свежести); пакеты, номера и ACK сохраняются.
+  Сервис агента, динамические права, QuotaLease и отключение
+  питания сюда не входят. TOTP Claude и рабочий код панели не менялись.
 
 Ключевые находки, которые обязаны попасть в рабочий код:
 - Изменения пользователей через API Xray **не переживают рестарт**. Агент перед любым (пере)запуском движка заново материализует конфиг из текущего Access State.
@@ -81,6 +120,7 @@ docs/runbooks/   инструкции (vps-testing-guide.md — для влад�
 spikes/a0-0X-*/  эксперименты A0; у каждого REPORT.md; рабочий код их не импортирует
 installer/       установщик ноды (bash) + cmd/mimas-release (подпись выпусков)
 panel/           Mimas Panel (A1): cmd/mimas-panel, internal/*, migrations, e2e; panel/README.md, отчёты panel/*-REPORT.md
+agent/           компоненты будущего агента: дисковый журнал команд; agent/README.md
 .github/         CI
 ```
 
@@ -98,6 +138,8 @@ python3 -m unittest discover -s .github/ci -p 'test_*.py'   # скрипты CI 
 mimas-panel migrate -config …   # миграции вручную; serve отказывает при несовпадении версии схемы
 mimas-panel setup-token -config … -out <новый файл>  # токен установки первого администратора (не печатается)
 mimas-panel init-keys -out <новый файл>  # KEK; rotate-kek / rotate-dek -purpose … — docs/runbooks/encryption-keys.md
+mimas-panel backup -config …   # владелец схемы, два публичных age-получателя; docs/runbooks/backups.md
+mimas-panel verify-backup -in … -identity-file … -sha256 …  # вне панели, без БД; не restore
 go test -run '^$' -fuzz FuzzOverrides -fuzztime 30s ./spikes/a0-05-compiler/
 python3 -m unittest discover -v -s spikes/a0-01-engine -p 'test_*.py'
 bash -n <script.sh>             # синтаксис shell; в CI ещё shellcheck -S error

@@ -68,7 +68,10 @@ func run(args []string) error {
 	flags := flag.NewFlagSet("mimas-panel "+command, flag.ContinueOnError)
 	configPath := flags.String("config", "/etc/mimas/panel.json", "settings file")
 	checkOnly := flags.Bool("check-config", false, "validate the settings file and exit (serve)")
-	out := flags.String("out", "", "new file for the setup token (setup-token)")
+	out := flags.String("out", "", "new private file (setup-token, init-keys or backup)")
+	backupInput := flags.String("in", "", "encrypted archive (verify-backup or rehearse-backup)")
+	backupIdentity := flags.String("identity-file", "", "private off-panel age identity file (verify-backup or rehearse-backup)")
+	backupDigest := flags.String("sha256", "", "trusted external ciphertext digest (verify-backup or rehearse-backup)")
 	ttl := flags.Duration("ttl", time.Hour, "setup token lifetime, at most 24h (setup-token)")
 	purpose := flags.String("purpose", "", "DEK purpose (rotate-dek)")
 	newKEK := flags.String("new-kek-file", "", "new private KEK file (rotate-kek)")
@@ -88,8 +91,13 @@ func run(args []string) error {
 		fmt.Println("new KEK file created; its contents are never printed")
 		return nil
 	}
+	if command == "verify-backup" || command == "rehearse-backup" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return checkBackupFile(ctx, command, *backupInput, *backupIdentity, *backupDigest)
+	}
 	load := config.Load
-	if command == "migrate" {
+	if command == "migrate" || command == "backup" {
 		load = config.LoadForMigrate
 	}
 	cfg, err := load(*configPath)
@@ -107,6 +115,8 @@ func run(args []string) error {
 		return serve(ctx, cfg)
 	case "migrate":
 		return migrate(ctx, cfg)
+	case "backup":
+		return createBackup(ctx, cfg, *out)
 	case "setup-token":
 		return setupToken(ctx, cfg, *out, *ttl)
 	case "init-ca":
@@ -114,7 +124,7 @@ func run(args []string) error {
 	case "rotate-kek", "rotate-dek":
 		return rotateKeys(ctx, cfg, command, *newKEK, *purpose)
 	default:
-		return fmt.Errorf("unknown command %q (use serve, migrate, setup-token, init-ca, init-keys, rotate-kek or rotate-dek)", command)
+		return fmt.Errorf("unknown command %q (use serve, migrate, setup-token, init-ca, init-keys, rotate-kek, rotate-dek, backup, verify-backup or rehearse-backup)", command)
 	}
 }
 

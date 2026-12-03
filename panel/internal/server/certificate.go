@@ -16,8 +16,8 @@ import (
 // files (ADR-0026 п. 1). Every handshake checks whether either file changed
 // (modification time, size or mode) and then reads the pair again, so a
 // renewed certificate is used without a restart. A pair that fails the
-// checks (unreadable, not a matching pair, not for the admin name, a key that
-// others can read) is not taken: the working certificate stays, the failure
+// checks (unreadable, not a matching pair, not for the admin name, outside
+// its validity period, a key that others can read) is not taken: the working certificate stays, the failure
 // is logged once, and the pair is read again only after the files change
 // again.
 type Certificate struct {
@@ -105,6 +105,15 @@ func (c *Certificate) read() (*tls.Certificate, error) {
 	}
 	if err := cert.Leaf.VerifyHostname(c.hostname); err != nil {
 		return nil, fmt.Errorf("admin TLS certificate: not for the admin hostname: %w", err)
+	}
+	// A browser refuses a certificate outside its validity period, so such a
+	// pair must not replace the working one (issue #64).
+	now := time.Now()
+	if now.Before(cert.Leaf.NotBefore) {
+		return nil, fmt.Errorf("admin TLS certificate: not yet valid: valid from %s", cert.Leaf.NotBefore.UTC().Format(time.RFC3339))
+	}
+	if now.After(cert.Leaf.NotAfter) {
+		return nil, fmt.Errorf("admin TLS certificate: expired at %s", cert.Leaf.NotAfter.UTC().Format(time.RFC3339))
 	}
 	return &cert, nil
 }

@@ -118,8 +118,10 @@ func Open(ctx context.Context, dir string, id Identity) (*Store, error) {
 			}
 		}
 	}
-	// Inspect before setting persistent PRAGMAs on an unrecognized file.
-	inspect, err := connect(path, false)
+	// Inspect read-only before setting persistent PRAGMAs: closing a
+	// read-write connection would checkpoint a crash-left WAL into the file
+	// and delete it even when the file is then refused.
+	inspect, err := connectMode(path, "ro", false)
 	if err != nil {
 		return nil, err
 	}
@@ -190,12 +192,16 @@ func syncDirectory(path string) error {
 }
 
 func connect(path string, configured bool) (*sql.DB, error) {
+	return connectMode(path, "rw", configured)
+}
+
+func connectMode(path, mode string, configured bool) (*sql.DB, error) {
 	uri := filepath.ToSlash(path)
 	if filepath.VolumeName(path) != "" {
 		uri = "/" + uri
 	}
 	u := url.URL{Scheme: "file", Path: uri}
-	q := url.Values{"mode": {"rw"}}
+	q := url.Values{"mode": {mode}}
 	if configured {
 		q.Set("_txlock", "immediate")
 		for _, pragma := range []string{"busy_timeout(5000)", "journal_mode(WAL)", "synchronous(FULL)", "foreign_keys(ON)",

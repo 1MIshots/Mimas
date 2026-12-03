@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"strings"
 	"time"
@@ -154,13 +155,25 @@ func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 
 // List returns at most limit records after id after, in id order.
 func (s *Store) List(ctx context.Context, f Filter, after int64, limit int) ([]Entry, error) {
-	if after < 0 || limit < 1 || (f.Action != "" && !actionPattern.MatchString(f.Action)) || len(f.TargetID) > 128 {
+	if !validPage(f, after, limit) {
 		return nil, fmt.Errorf("%w: page or filter", ErrInvalid)
 	}
-	rows, err := s.pool.Query(ctx, `SELECT id, occurred_at, actor_kind, coalesce(actor_id, ''), action, coalesce(target_kind, ''),
+	return listEntries(ctx, s.pool, f, after, math.MaxInt64, limit)
+}
+
+func validPage(f Filter, after int64, limit int) bool {
+	return after >= 0 && limit >= 1 && (f.Action == "" || actionPattern.MatchString(f.Action)) && len(f.TargetID) <= 128
+}
+
+type auditReader interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}
+
+func listEntries(ctx context.Context, db auditReader, f Filter, after, through int64, limit int) ([]Entry, error) {
+	rows, err := db.Query(ctx, `SELECT id, occurred_at, actor_kind, coalesce(actor_id, ''), action, coalesce(target_kind, ''),
 		coalesce(target_id, ''), coalesce(outcome, ''), details::text FROM mimas.audit_events
-		WHERE id > $1 AND ($2 = '' OR action = $2) AND ($3 = '' OR target_id = $3) ORDER BY id LIMIT $4`,
-		after, f.Action, f.TargetID, limit)
+		WHERE id > $1 AND ($2 = '' OR action = $2) AND ($3 = '' OR target_id = $3) AND id <= $5 ORDER BY id LIMIT $4`,
+		after, f.Action, f.TargetID, limit, through)
 	if err != nil {
 		return nil, err
 	}

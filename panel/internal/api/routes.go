@@ -70,6 +70,7 @@ func (h *handler) routes() []route {
 		{"DELETE /api/v1/api-tokens/{id}", access{roles: administrators, confirm: true}, h.revokeToken},
 		{"GET /api/v1/users", access{roles: everyRole, tokens: auth.ScopeUsersRead}, h.listUsers},
 		{"GET /api/v1/audit", access{roles: everyRole}, h.listAudit},
+		{"POST /api/v1/audit/export", access{roles: administrators, confirm: true}, h.exportAudit},
 		{"PUT /api/v1/entitlements/{external_id}", access{tokens: auth.ScopeEntitlementsWrite}, h.putEntitlement},
 		{"GET /api/v1/entitlements/{external_id}", access{tokens: auth.ScopeEntitlementsRead}, h.getEntitlement},
 		{"GET /api/v1/entitlements", access{tokens: auth.ScopeEntitlementsRead}, h.listEntitlements},

@@ -59,6 +59,7 @@ var wantMatrix = map[string]want{
 	"DELETE /api/v1/api-tokens/{id}":                        with(adminOnly, func(w *want) { w.confirm = true }),
 	"GET /api/v1/users":                                     with(all, func(w *want) { w.token = auth.ScopeUsersRead }),
 	"GET /api/v1/audit":                                     all,
+	"POST /api/v1/audit/export":                             with(adminOnly, func(w *want) { w.confirm = true }),
 	"PUT /api/v1/entitlements/{external_id}":                {token: auth.ScopeEntitlementsWrite},
 	"GET /api/v1/entitlements/{external_id}":                {token: auth.ScopeEntitlementsRead},
 	"GET /api/v1/entitlements":                              {token: auth.ScopeEntitlementsRead},

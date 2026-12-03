@@ -78,6 +78,7 @@ func TestTheDirectAdminWayIsChecked(t *testing.T) {
 		"an IPv6 zone":                   adminBlock(`,"https_listen":"0.0.0.0:443","allowed_ips":["fe80::1%eth0"]`),
 		"too many entries":               adminBlock(`,"https_listen":"0.0.0.0:443","allowed_ips":[` + strings.Join(many, ",") + `]`),
 		"no port":                        adminBlock(`,"https_listen":"0.0.0.0","allowed_ips":["203.0.113.7"]`),
+		"a port with a zero (issue #69)": adminBlock(`,"https_listen":"0.0.0.0:0443","allowed_ips":["203.0.113.7"]`),
 		"the same address as the tunnel": adminBlock(`,"https_listen":"127.0.0.1:8443","allowed_ips":["127.0.0.1"]`),
 	} {
 		if _, err := loadAdmin(t, settings); err == nil {

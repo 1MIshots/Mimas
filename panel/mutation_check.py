@@ -1730,6 +1730,15 @@ CASES = [
     ("A2 proxy serve: only an unrestricted bot is reported", E2E, MAIN,
      "if cfg.Admin != nil && cfg.IntegrationAllowed() == nil {", "if cfg.Admin != nil {",
      "TestServeChecksTheIntegrationAddressBehindTheProxy"),
+    # Issues #64 and #69 (review of A2 10б and 10в-1): the admin certificate
+    # must be valid now, and a listen port is written in its plain form.
+    ("A2 cert fix: a not yet valid certificate is refused", SRV, "certificate.go",
+     "\tif now.Before(cert.Leaf.NotBefore) {", "\tif false {", "TestCertificateMustBeValidNow"),
+    ("A2 cert fix: an expired certificate is refused", SRV, "certificate.go",
+     "\tif now.After(cert.Leaf.NotAfter) {", "\tif false {", "TestCertificateMustBeValidNow"),
+    ("A2 cert fix: a listen port is plain", CFG, "config.go",
+     "\tif strconv.Itoa(number) != port {", "\tif false {",
+     "TestListenMustBeAnExplicitHostAndPort|TestAdminSettingsAreChecked|TestTheDirectAdminWayIsChecked"),
 ]
 
 

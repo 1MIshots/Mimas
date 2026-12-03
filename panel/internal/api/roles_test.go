@@ -72,6 +72,10 @@ var wantMatrix = map[string]want{
 	"GET /api/v1/nodes/{id}/commands":                       all,
 	"POST /api/v1/nodes/{id}/commands/{command_id}/resolve": with(adminOnly, func(w *want) { w.confirm = true }),
 	"GET /api/v1/nodes/{id}/access":                         all,
+
+	"GET /api/v1/admin/integrations/{integration}/entitlements":                     all,
+	"GET /api/v1/admin/integrations/{integration}/entitlements/{external_id}":       all,
+	"GET /api/v1/admin/integrations/{integration}/entitlements/{external_id}/usage": all,
 }
 
 func (w want) roleAllowed(r auth.Role) bool {
@@ -144,7 +148,7 @@ func callers(t *testing.T, e *env) []caller {
 func concrete(pattern string) (method, path string) {
 	method, path, _ = strings.Cut(pattern, " ")
 	path = strings.NewReplacer("{id}", "00000000-0000-4000-8000-000000000001", "{command_id}", "00000000-0000-4000-8000-000000000002",
-		"{external_id}", "nobody").Replace(path)
+		"{external_id}", "nobody", "{integration}", "billing").Replace(path)
 	return method, path
 }
 

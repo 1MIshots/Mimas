@@ -604,8 +604,11 @@ webhooks.
     [`BOT-RATE-REPORT.md`](../../panel/BOT-RATE-REPORT.md)). За Nginx у всех соединений `listen`
     один адрес, а через туннель — `127.0.0.1`. Настоящий адрес есть
     только у прямого HTTPS и у `listen` с `trusted_proxies`.
-    10г — восстановление доступа администратора (`recovery-token`,
-    `/api/v1/recovery`).
+    10г — восстановление доступа администратора, двумя PR. 10г-1:
+    `recovery-token` и `/api/v1/recovery`, миграция 22 (сделано,
+    [`RECOVERY-REPORT.md`](../../panel/RECOVERY-REPORT.md)). 10г-2: событие
+    восстановления в «Требует внимания» на Дашборде, пока Administrator
+    не отметит, что видел.
     10д — runbook и проверка в браузере через туннель на тестовом
     поддомене.
 

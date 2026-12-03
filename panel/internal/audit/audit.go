@@ -32,6 +32,9 @@ const (
 	ActorNode      = "node"
 	ActorSystem    = "system"
 	ActorAnonymous = "anonymous"
+	// ActorHost is whoever holds the host, its files and database: the
+	// recovery of an administrator's access (ADR-0026 п. 9).
+	ActorHost = "host"
 )
 
 var (

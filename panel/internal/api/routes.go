@@ -16,7 +16,7 @@ import (
 // the only place the server decides it; tests compare the table with their
 // own expectation and call every route with every role.
 type access struct {
-	public  bool        // no credential (setup, login)
+	public  bool        // no credential (setup, recovery, login)
 	attempt bool        // checks a secret a guesser could try: limited per client address first (ADR-0026 п. 12)
 	roles   []auth.Role // administrator sessions with one of these roles
 	tokens  string      // API tokens: "" none, anyToken every token, otherwise the scope required
@@ -72,6 +72,7 @@ var (
 func (h *handler) routes() []route {
 	return []route{
 		{"POST /api/v1/setup", ClassAdmin, access{public: true, attempt: true}, h.setup},
+		{"POST /api/v1/recovery", ClassAdmin, access{public: true, attempt: true}, h.recover},
 		{"POST /api/v1/sessions", ClassAdmin, access{public: true, attempt: true}, h.login},
 		{"DELETE /api/v1/sessions/current", ClassAdmin, access{roles: everyRole, stages: everyStage}, h.logout},
 		{"POST /api/v1/sessions/current/second-factor", ClassAdmin, access{roles: everyRole, stages: secondFactor, attempt: true}, h.secondFactor},

@@ -140,7 +140,7 @@ func TestEachListenerServesOnlyItsRoutesAndCredentials(t *testing.T) {
 	_, token := admin.apiToken(session, "entitlements:read", "users:read")
 
 	// Administrators' routes do not exist on the integration listener.
-	for _, path := range []string{"/api/v1/setup", "/api/v1/sessions"} {
+	for _, path := range []string{"/api/v1/setup", "/api/v1/recovery", "/api/v1/sessions"} {
 		r := integration.expect(integration.do("POST", path, "", map[string]string{"username": "admin", "password": password}), 404, path)
 		if r.body["error"] != "not_found" {
 			t.Fatalf("%s: %s", path, r.raw)

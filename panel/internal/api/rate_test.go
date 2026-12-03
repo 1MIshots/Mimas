@@ -20,6 +20,7 @@ import (
 // attemptRoutes are the routes that check a secret a guesser could try.
 var attemptRoutes = []string{
 	"POST /api/v1/setup",
+	"POST /api/v1/recovery",
 	"POST /api/v1/sessions",
 	"POST /api/v1/sessions/current/second-factor",
 	"POST /api/v1/sessions/current/confirmation",

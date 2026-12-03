@@ -36,6 +36,7 @@ func with(w want, f func(*want)) want { f(&w); return w }
 
 var wantMatrix = map[string]want{
 	"POST /api/v1/setup":                          {public: true},
+	"POST /api/v1/recovery":                       {public: true},
 	"POST /api/v1/sessions":                       {public: true},
 	"DELETE /api/v1/sessions/current":             with(all, func(w *want) { w.stages = auth.Stages() }),
 	"POST /api/v1/sessions/current/second-factor": with(all, func(w *want) { w.stages = []auth.Stage{auth.StageSecondFactor} }),

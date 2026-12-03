@@ -725,7 +725,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Principal, er
 				AND t.revoked_at IS NULL AND t.expires_at > now()
 			RETURNING t.id, a.id, a.username, t.name, t.scopes, coalesce(t.integration, '')`, digest(token)).Scan(
 			&p.CredentialID, &p.AdminID, &p.Username, &p.Name, &p.Scopes, &p.Integration)
-	default: // a setup token is never a bearer credential
+	default: // a setup or recovery token is never a bearer credential
 		return Principal{}, ErrUnauthenticated
 	}
 	if errors.Is(err, pgx.ErrNoRows) {

@@ -127,7 +127,9 @@ func Open(ctx context.Context, dir string, id Identity) (*Store, error) {
 			}
 		}
 	}
-	// Inspect before setting persistent PRAGMAs on an unrecognized file.
+	// Inspect read-only before setting persistent PRAGMAs: closing a
+	// read-write connection would checkpoint a crash-left WAL into the file
+	// and delete it even when the file is then refused.
 	inspect, err := connect(path, false)
 	if err != nil {
 		return nil, err
@@ -204,8 +206,9 @@ func connect(path string, configured bool) (*sql.DB, error) {
 		uri = "/" + uri
 	}
 	u := url.URL{Scheme: "file", Path: uri}
-	q := url.Values{"mode": {"rw"}}
+	q := url.Values{"mode": {"ro"}} // an inspection never writes
 	if configured {
+		q.Set("mode", "rw")
 		q.Set("_txlock", "immediate")
 		for _, pragma := range []string{"busy_timeout(5000)", "journal_mode(WAL)", "synchronous(FULL)", "foreign_keys(ON)",
 			"wal_autocheckpoint(256)", "journal_size_limit(1048576)", "max_page_count(4096)"} {

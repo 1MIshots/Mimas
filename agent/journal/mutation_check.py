@@ -16,6 +16,7 @@ CASES = [
     ("new identities validated before filesystem writes", "db.go", [("return nodeIDPattern.MatchString(id.NodeID) && id.Epoch > 0", "return true")], "TestInvalidIdentitiesCannotCreateState"),
     ("node and epoch checked when opening", "db.go", [("if stats.Identity != id {", "if stats.Identity != id && false {")], "TestMissingCorruptOrDifferentStateNeverInitializesItself"),
     ("foreign database refused", "db.go", [("app != applicationID || ", "")], "TestUnknownSchemaAndUnsafePathsAreRefused"),
+    ("refused journal inspected read-only", "db.go", [('url.Values{"mode": {"ro"}}', 'url.Values{"mode": {"rw"}}')], "TestRefusedJournalWithPendingWALIsLeftUnchanged"),
     ("future schema refused", "db.go", [("version != schemaVersion || ", "")], "TestUnknownSchemaAndUnsafePathsAreRefused"),
     ("private filesystem modes required", "db.go", [("runtime.GOOS != \"windows\" && info.Mode().Perm()&0o077 != 0", "false")], "TestUnknownSchemaAndUnsafePathsAreRefused"),
     ("symlink directory never followed", "db.go", [("info, err := os.Lstat(path)", "info, err := os.Stat(path)")], "TestUnknownSchemaAndUnsafePathsAreRefused"),

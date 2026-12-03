@@ -279,7 +279,11 @@ func (s *Store) Pending(ctx context.Context, limit int) (*Delivery, error) {
 		through = b.Seq
 	}
 	d := &Delivery{Batches: batches, store: s, through: through}
-	if v.Collection != nil {
+	// A mark is delivered only by the process that completed its reading
+	// (ADR-0021 У1, review of #47). It carries no time and the panel dates
+	// it on arrival: after downtime and a restart an older reading would
+	// look fresh. The batches, numbers and ACK position stay as they were.
+	if v.Collection != nil && v.Collection.ID > s.readBefore {
 		c := *v.Collection
 		d.Collected = &c
 		d.collectionID = c.ID

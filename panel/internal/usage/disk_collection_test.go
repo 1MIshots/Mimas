@@ -202,8 +202,13 @@ func TestFirstZeroDiskCollectionPersistsAndAcknowledgesWithoutPackets(t *testing
 	h := collectionFixture(t, 1, "zero-counter")
 	h.read(t, map[string]accounting.Counters{h.ids[0]: {}})
 	h.reopen(t)
+	// The zero reading of the previous process is kept, but is not fresh.
+	if d := h.pending(t, 128); len(d.Batches) != 0 || d.Collected != nil {
+		t.Fatal(d)
+	}
+	h.read(t, map[string]accounting.Counters{h.ids[0]: {}})
 	d := h.pending(t, 128)
-	if len(d.Batches) != 0 || d.Collected == nil || *d.Collected != (accounting.Collection{ID: 1, Through: 0}) {
+	if len(d.Batches) != 0 || d.Collected == nil || *d.Collected != (accounting.Collection{ID: 2, Through: 0}) {
 		t.Fatal(d)
 	}
 	ack := h.send(t, d)
@@ -246,5 +251,44 @@ func TestNewEngineCollectionDoesNotHideAnUnknownTail(t *testing.T) {
 	}
 	if r := report(t, h.ledger, h.ids[0]); r.State != StateUncertain || !r.Uncertain || r.Up != 7 || r.Down != 8 {
 		t.Fatal("fresh reading cleared unknown bytes", r)
+	}
+}
+
+// Downtime and an agent restart (review of #47): the panel stored the first
+// reading, then was unreachable for an hour while the agent read again and
+// restarted. The batch arrives once with its number, but the reading taken
+// before the restart does not renew freshness; a full reading of the new
+// process does.
+func TestDowntimeAndAgentRestartDoNotRenewFreshnessWithAnOldReading(t *testing.T) {
+	h := collectionFixture(t, 8, "downtime")
+	h.read(t, map[string]accounting.Counters{h.ids[0]: {Up: 7, Down: 8}})
+	first := h.pending(t, 128)
+	h.ack(t, first, h.send(t, first))
+	h.age(t)                                                               // an hour of downtime
+	h.read(t, map[string]accounting.Counters{h.ids[0]: {Up: 9, Down: 10}}) // never delivered
+	h.reopen(t)
+	d := h.pending(t, 128)
+	if len(d.Batches) != 1 || d.Batches[0].Seq != 2 || d.Batches[0].Up != 2 || d.Batches[0].Down != 2 {
+		t.Fatal(d.Batches)
+	}
+	ack := h.send(t, d)
+	if ack != 2 {
+		t.Fatal(ack)
+	}
+	h.ack(t, d, ack)
+	if r := report(t, h.ledger, h.ids[0]); r.State != StateStale || r.Up != 9 || r.Down != 10 {
+		t.Fatal("a reading taken before the restart renewed freshness", r)
+	}
+	if d.Collected != nil {
+		t.Fatal(*d.Collected)
+	}
+	h.read(t, map[string]accounting.Counters{h.ids[0]: {Up: 9, Down: 10}})
+	fresh := h.pending(t, 128)
+	if fresh.Collected == nil || *fresh.Collected != (accounting.Collection{ID: 3, Through: 2}) || len(fresh.Batches) != 0 {
+		t.Fatal(fresh)
+	}
+	h.ack(t, fresh, h.send(t, fresh))
+	if r := report(t, h.ledger, h.ids[0]); r.State != StateConfirmed || r.Up != 9 || r.Down != 10 {
+		t.Fatal(r)
 	}
 }

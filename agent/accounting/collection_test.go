@@ -26,7 +26,9 @@ func complete(t *testing.T, s *Store, reading *Reading, c map[string]Counters) {
 	check(t, s.CompleteCollection(ctx, reading, c))
 }
 
-func TestCollectionPersistsWithEveryBatchAndAcrossReopen(t *testing.T) {
+// The mark is stored with every batch of its reading. After a reopen the
+// batches remain, but the mark of the earlier process is not delivered.
+func TestCollectionPersistsWithEveryBatchButOnlyForItsProcess(t *testing.T) {
 	s, dir, r := fixture(t, 8)
 	reading := begin(t, s, r)
 	if pending(t, s).Collected != nil {
@@ -42,8 +44,8 @@ func TestCollectionPersistsWithEveryBatchAndAcrossReopen(t *testing.T) {
 	check(t, err)
 	defer s.Close()
 	d = pending(t, s)
-	if d.Collected == nil || *d.Collected != (Collection{ID: 1, Through: 1}) || len(d.Batches) != 1 {
-		t.Fatalf("%+v", d)
+	if d.Collected != nil || len(d.Batches) != 1 || d.Batches[0].Seq != 1 {
+		t.Fatalf("after reopen: %+v", d)
 	}
 	next := begin(t, s, r)
 	complete(t, s, next, map[string]Counters{right: {10, 20}})

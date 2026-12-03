@@ -37,6 +37,9 @@ type Store struct {
 	identity   Identity
 	commit     func(*sql.Tx) error // tests also exercise an ambiguous commit error
 	afterBegin func()              // tests observe the real SQLite lock boundary
+	// readBefore is the last reading number already taken when this handle
+	// opened. Its marks belong to an earlier process and are not delivered.
+	readBefore int64
 }
 
 func validIdentity(id Identity) bool { return nodeIDPattern.MatchString(id.NodeID) && id.Epoch > 0 }
@@ -150,15 +153,16 @@ func Open(ctx context.Context, dir string, id Identity) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
-	stats, err := s.Status(ctx)
+	v, err := load(ctx, db)
 	if err != nil {
 		_ = db.Close()
 		return nil, err
 	}
-	if stats.Identity != id {
+	if v.Identity != id {
 		_ = db.Close()
 		return nil, ErrIdentity
 	}
+	s.readBefore = v.Readings
 	return s, nil
 }
 

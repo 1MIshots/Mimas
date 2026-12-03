@@ -85,8 +85,8 @@ func TestProcessDeathPreservesCollectionBoundariesAndMonotonicIDs(t *testing.T) 
 					wantID := int64(3)
 					switch phase {
 					case "before begin commit":
-						wantID = 2
-						if d.Collected == nil || d.Collected.ID != 1 || v.NextSeq != 1 {
+						wantID = 2 // reading 1 is kept but belongs to the dead process
+						if d.Collected != nil || v.NextSeq != 1 || len(d.Batches) != 1 {
 							t.Fatal(d, v)
 						}
 					case "after begin", "before completion commit":
@@ -94,8 +94,11 @@ func TestProcessDeathPreservesCollectionBoundariesAndMonotonicIDs(t *testing.T) 
 							t.Fatal("uncommitted reading became fresh", d, v)
 						}
 					case "after completion":
-						if d.Collected == nil || *d.Collected != (Collection{ID: 2, Through: 2}) || v.NextSeq != 2 {
+						if v.NextSeq != 2 || len(d.Batches) != 2 || d.Batches[1].Up != 3 || d.Batches[1].Down != 5 {
 							t.Fatal("committed reading lost", d, v)
+						}
+						if d.Collected != nil {
+							t.Fatal("a reading of the dead process was delivered as fresh", d)
 						}
 					case "after ack":
 						if d.Collected != nil || v.NextSeq != 2 || v.AckedSeq != 2 || len(d.Batches) != 0 {

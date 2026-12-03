@@ -16,7 +16,7 @@ import (
 
 const databaseName = "usage.sqlite3"
 const applicationID = 0x4d494d55
-const schemaVersion = 1
+const schemaVersion = 2
 
 const schema = `
 CREATE TABLE accounting (
@@ -24,7 +24,7 @@ CREATE TABLE accounting (
  data BLOB NOT NULL CHECK(length(data)<=2097152)
 ) STRICT;
 PRAGMA application_id=1296649557;
-PRAGMA user_version=1;
+PRAGMA user_version=2;
 `
 
 var nodeIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)

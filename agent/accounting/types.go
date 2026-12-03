@@ -16,6 +16,7 @@ var (
 	ErrCounters = errors.New("incomplete, foreign or regressed counters")
 	ErrFull     = errors.New("accounting outbox has no space for the whole reading")
 	ErrOverflow = errors.New("accounting sequence, epoch or bytes exhausted")
+	ErrReading  = errors.New("accounting reading is stale or conflicts with its saved result")
 )
 
 type Identity struct {
@@ -43,9 +44,26 @@ type Batch struct {
 }
 
 type Delivery struct {
-	Batches []Batch `json:"batches"`
-	store   *Store
-	through int64
+	Batches      []Batch     `json:"batches"`
+	Collected    *Collection `json:"collected,omitempty"`
+	store        *Store
+	through      int64
+	collectionID int64
+}
+
+// Collection certifies a complete, committed cumulative reading. Through
+// includes every batch belonging to that reading, not only this delivery.
+type Collection struct {
+	ID      int64 `json:"id"`
+	Through int64 `json:"through"`
+}
+
+// Reading is an in-process ticket. BeginCollection commits its invalidation
+// of the previous mark before external counters may be read.
+type Reading struct {
+	store *Store
+	run   Run
+	id    int64
 }
 
 type Status struct {
@@ -63,4 +81,9 @@ type state struct {
 	Last              map[string]Counters
 	Finals            map[string]Counters
 	Pending           []Batch
+	Readings          int64
+	ActiveReading     bool
+	CompletedReading  int64
+	CompletedHash     [32]byte
+	Collection        *Collection
 }

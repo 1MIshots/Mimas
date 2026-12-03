@@ -58,6 +58,24 @@ func (s *Store) change(ctx context.Context, f func(*state) error) error {
 }
 
 func (v state) validate() error {
+	if v.Run.ID == "" && v.Readings != 0 {
+		return ErrInvalid
+	}
+	if v.Readings < 0 || v.CompletedReading < 0 || v.CompletedReading > v.Readings {
+		return ErrInvalid
+	}
+	if v.ActiveReading && (v.Readings == 0 || v.CompletedReading != 0 || v.Collection != nil) {
+		return ErrInvalid
+	}
+	if v.CompletedReading != 0 && (v.CompletedReading != v.Readings || v.CompletedHash == ([32]byte{})) {
+		return ErrInvalid
+	}
+	if v.CompletedReading == 0 && v.CompletedHash != ([32]byte{}) {
+		return ErrInvalid
+	}
+	if v.Collection != nil && (v.Collection.ID < 1 || v.Collection.ID != v.CompletedReading || v.Collection.Through < 0 || v.Collection.Through > v.NextSeq) {
+		return ErrInvalid
+	}
 	if !validIdentity(v.Identity) || v.Capacity < 1 || v.Capacity > MaxPending || v.AckedSeq < 0 || v.NextSeq < v.AckedSeq || len(v.Pending) > v.Capacity || v.NextSeq-v.AckedSeq != int64(len(v.Pending)) || len(v.Last)+len(v.Finals) > MaxRights || v.Last == nil || v.Finals == nil {
 		return ErrInvalid
 	}
@@ -147,6 +165,7 @@ func (s *Store) StartRun(ctx context.Context, rights []string) (Run, error) {
 				return err
 			}
 		}
+		v.clearCollection()
 		v.Run = Run{hex.EncodeToString(random[:]), v.Run.CounterEpoch + 1}
 		v.Last, v.Finals = ids, map[string]Counters{}
 		out = v.Run
@@ -162,41 +181,58 @@ func (s *Store) StartRun(ctx context.Context, rights []string) (Run, error) {
 // counters for served rights. Missing or decreasing is never inferred zero.
 // Last-seen and all deltas are committed together; no partial reading.
 func (s *Store) Record(ctx context.Context, run Run, counters map[string]Counters) error {
-	return s.change(ctx, func(v *state) error {
+	var readingErr error
+	err := s.change(ctx, func(v *state) error {
 		if run != v.Run || run.ID == "" {
 			return ErrRun
 		}
-		for id := range v.Last {
-			if _, ok := counters[id]; !ok {
-				return ErrCounters
-			}
+		candidate := v.clone()
+		readingErr = recordSnapshot(&candidate, counters)
+		v.clearCollection()
+		if readingErr != nil {
+			return nil
 		}
-		for id, cur := range counters {
-			prev, ok := v.Last[id]
-			if !ok {
-				if final, ok := v.Finals[id]; ok && final == cur {
-					continue
-				}
-				return ErrCounters
-			}
-			if cur.Up < prev.Up || cur.Down < prev.Down {
-				return ErrCounters
-			}
-		}
-		for _, id := range sorted(counters) {
-			cur, prev := counters[id], v.Last[id]
-			if _, final := v.Finals[id]; final {
-				continue
-			}
-			if cur != prev {
-				if err := v.issue(id, "usage", Counters{cur.Up - prev.Up, cur.Down - prev.Down}, cur); err != nil {
-					return err
-				}
-			}
-			v.Last[id] = cur
-		}
+		candidate.clearCollection()
+		*v = candidate
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	return readingErr
+}
+
+func recordSnapshot(v *state, counters map[string]Counters) error {
+	for id := range v.Last {
+		if _, ok := counters[id]; !ok {
+			return ErrCounters
+		}
+	}
+	for id, cur := range counters {
+		prev, ok := v.Last[id]
+		if !ok {
+			if final, ok := v.Finals[id]; ok && final == cur {
+				continue
+			}
+			return ErrCounters
+		}
+		if cur.Up < prev.Up || cur.Down < prev.Down {
+			return ErrCounters
+		}
+	}
+	for _, id := range sorted(counters) {
+		cur, prev := counters[id], v.Last[id]
+		if _, final := v.Finals[id]; final {
+			continue
+		}
+		if cur != prev {
+			if err := v.issue(id, "usage", Counters{cur.Up - prev.Up, cur.Down - prev.Down}, cur); err != nil {
+				return err
+			}
+		}
+		v.Last[id] = cur
+	}
+	return nil
 }
 
 // Finalize is called only after confirmed engine removal and an explicit
@@ -213,6 +249,7 @@ func (s *Store) Finalize(ctx context.Context, run Run, id string, cur Counters) 
 		if err := v.issue(id, "final", Counters{cur.Up - prev.Up, cur.Down - prev.Down}, cur); err != nil {
 			return err
 		}
+		v.clearCollection()
 		delete(v.Last, id)
 		v.Finals[id] = cur
 		return nil
@@ -241,7 +278,13 @@ func (s *Store) Pending(ctx context.Context, limit int) (*Delivery, error) {
 		total += b.Up + b.Down
 		through = b.Seq
 	}
-	return &Delivery{Batches: batches, store: s, through: through}, nil
+	d := &Delivery{Batches: batches, store: s, through: through}
+	if v.Collection != nil {
+		c := *v.Collection
+		d.Collected = &c
+		d.collectionID = c.ID
+	}
+	return d, nil
 }
 
 // Acknowledge requires the authenticated panel's reply for this exact
@@ -251,11 +294,13 @@ func (s *Store) Acknowledge(ctx context.Context, d *Delivery, acked int64) error
 		return ErrInvalid
 	}
 	return s.change(ctx, func(v *state) error {
-		if acked <= v.AckedSeq {
-			return nil
+		if acked > v.AckedSeq {
+			v.Pending = slices.DeleteFunc(v.Pending, func(b Batch) bool { return b.Seq <= acked })
+			v.AckedSeq = acked
 		}
-		v.Pending = slices.DeleteFunc(v.Pending, func(b Batch) bool { return b.Seq <= acked })
-		v.AckedSeq = acked
+		if v.Collection != nil && d.collectionID == v.Collection.ID && acked >= v.Collection.Through {
+			v.Collection = nil
+		}
 		return nil
 	})
 }

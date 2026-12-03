@@ -14,9 +14,12 @@
   `panel/internal/server`, `panel/internal/config`, `panel/internal/api`,
   `panel/internal/auth`, `panel/cmd/mimas-panel/main.go`,
   `panel/mutation_check.py`, `panel/e2e`. 10а слит (#58), 10б слит (#61);
-  10в — ветка `feat/a2-direct-admin`.
-- **Codex — задачи без пересечения с шагом 10** (1 и 2 сделаны, PR #60 и
-  #59 ждут ревью; 3–5 добавлены 2026-12-03):
+  10в-1 слит (#65); 10в-2 (`trusted_proxies`, `integration.allowed_ips`) —
+  ветка `feat/a2-client-address`, затем 10в-3 (частота). Claude также
+  исправляет issue #64 (срок сертификата админки, `server/certificate.go`).
+- **Codex — задачи без пересечения с шагом 10** (1–5 сделаны: PR #59, #60,
+  #66, #67 и issue #63, #64 ждут ревью и решений; 6–7 добавлены
+  2026-12-03):
   1. **R12, отключение питания** (ветка от `main`, например
      `feat/agent-power-loss`): проверка, что журналы `agent/journal`,
      `agent/accounting` и `agent/lease` не теряют подтверждённые записи и
@@ -78,7 +81,30 @@
      Опираться на уже слитые отчёты `agent/*-REPORT.md` и ADR-0008, 0012,
      0013, 0019, 0021. Варианты решений для владельца — с рекомендацией.
      Код — только после принятия.
-  После ревью #59 и #60 — довести их по замечаниям. Новые зависимости —
+  6. **Issue #63: чтение прав и расхода для администратора** (ветка от
+     `main`, например `feat/a2-admin-entitlement-reads`). ADR-0026 п. 3:
+     администратор читает права и расход через свои маршруты класса
+     `admin`; маршруты бота остаются только у токенов.
+     - Новые маршруты класса `admin` только на чтение, для полных сессий
+       всех ролей (ADR-0023). Интеграция выбирается явно: `external_id`
+       уникален только внутри интеграции (ADR-0018). Запись прав
+       сессиями по-прежнему запрещена.
+     - Тесты сначала: `panel/internal/api/classes_test.go`
+       (`integrationRoutes`, `adminToo` или новое ожидание),
+       `roles_test.go` (`wantMatrix`), проверка через
+       `newSplitEnv`. Мутации — отдельным блоком `A2 admin reads` в конце
+       списка `panel/mutation_check.py`.
+     - Трогать можно `panel/internal/api/routes.go`, новые файлы
+       обработчиков и тестов в `panel/internal/api`, при необходимости
+       `panel/internal/entitlements`, `panel/internal/usage`. Не трогать
+       `web.go`, `api.go`, `config`, `server`, `main.go`, `panel/e2e`:
+       там 10в-2 Claude. Отчёт — короткий раздел в
+       `panel/ADMIN-LISTENER-REPORT.md` или отдельный файл.
+  7. **Ревью шага 10в-1** ([#65](https://github.com/1MIshots/Mimas/pull/65),
+     слит; `panel/DIRECT-ADMIN-REPORT.md`): `server/allow.go`, разбор
+     `allowed_ips` в `config.go`, `adminServers` в `main.go`. Найденное —
+     issue, как #63 и #64; код не править.
+  После ревью #59, #60, #66, #67 — довести их по замечаниям. Новые зависимости —
   только через ADR.
 - Общие файлы: `CHANGELOG.md`, `CLAUDE.md`, `docs/PROJECT_STATE.md`,
   `.github/workflows/ci.yml`. При конфликте сохранять обе части.

@@ -33,20 +33,41 @@ func closedAtOnce(t *testing.T, address string) bool {
 	return err != nil
 }
 
-// hold opens n idle connections to address; the panel keeps each one until
-// its header timeout.
+// hold opens n idle connections to address and returns once the panel
+// holds all of them: a connection the panel closed (its place was still
+// taken by a probe that is closing) is opened again.
 func hold(t *testing.T, address string, n int) []net.Conn {
 	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
 	conns := make([]net.Conn, 0, n)
-	for i := 0; i < n; i++ {
-		c, err := net.DialTimeout("tcp", address, 2*time.Second)
-		if err != nil {
-			t.Fatal(err)
+	for {
+		for len(conns) < n {
+			c, err := net.DialTimeout("tcp", address, 2*time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			conns = append(conns, c)
 		}
-		conns = append(conns, c)
+		time.Sleep(200 * time.Millisecond) // the panel accepts or closes them
+		kept := conns[:0]
+		for _, c := range conns {
+			_ = c.SetReadDeadline(time.Now().Add(20 * time.Millisecond))
+			_, err := c.Read(make([]byte, 1))
+			if ne, ok := err.(net.Error); ok && ne.Timeout() {
+				_ = c.SetReadDeadline(time.Time{})
+				kept = append(kept, c)
+				continue
+			}
+			_ = c.Close()
+		}
+		conns = kept
+		if len(conns) == n {
+			return conns
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the panel holds only %d of %d connections", len(conns), n)
+		}
 	}
-	time.Sleep(200 * time.Millisecond) // the panel accepts them
-	return conns
 }
 
 // ADR-0026 п. 12 with the real binary: both listeners enforce their own
@@ -76,6 +97,8 @@ func TestServeLimitsConnectionsOfEachListener(t *testing.T) {
 	}
 	p := start(t, binary, cfg)
 	p.ready(t, listen)
+	// The readiness probe keeps idle keep-alive connections: they hold places.
+	http.DefaultClient.CloseIdleConnections()
 
 	held := hold(t, listen, 16)
 	if !closedAtOnce(t, listen) {

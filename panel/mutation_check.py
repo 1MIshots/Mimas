@@ -1515,7 +1515,7 @@ CASES = [
     ("A2 flood: the per-address bound is checked", SRV, "limit.go",
      "if limits.PerAddress < 0 || limits.PerAddress > limits.Total {", "if false {", "TestLimitRejectsUnboundedSettings"),
     ("A2 flood: one drop record per interval", SRV, "droplog.go", "if !last.IsZero() && t.Sub(last) < interval {",
-     "if false {", "TestDropLogWritesAtMostOneRecordPerInterval"),
+     "if !last.IsZero() && t.Sub(last) < 0 {", "TestDropLogWritesAtMostOneRecordPerInterval"),
     ("A2 flood: drop records count every drop", SRV, "droplog.go", "\t\tcounts[reason]++\n", "\t\tcounts[reason] = 1\n",
      "TestDropLogWritesAtMostOneRecordPerInterval"),
     ("A2 flood settings: connection bounds", CFG, "config.go",

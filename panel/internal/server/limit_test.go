@@ -49,6 +49,18 @@ func (l *fakeListener) Accept() (net.Conn, error) {
 	}
 	return c, nil
 }
+
+// offer hands c to the next Accept; a server that stopped accepting fails
+// the test instead of hanging it.
+func (l *fakeListener) offer(t *testing.T, c net.Conn) {
+	t.Helper()
+	select {
+	case l.conns <- c:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the server stopped accepting connections")
+	}
+}
+
 func (l *fakeListener) Close() error   { return nil }
 func (l *fakeListener) Addr() net.Addr { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)} }
 
@@ -140,10 +152,10 @@ func TestLimitClosesConnectionsOverTheTotalAtOnce(t *testing.T) {
 	inner, l, reasons := limited(t, Limits{Total: 2})
 	a := accepting(t, l)
 	first, second, third := from("192.0.2.1"), from("192.0.2.2"), from("192.0.2.3")
-	inner.conns <- first
-	inner.conns <- second
+	inner.offer(t, first)
+	inner.offer(t, second)
 	held := []net.Conn{a.next(t), a.next(t)}
-	inner.conns <- third
+	inner.offer(t, third)
 	reasons.waitFor(t, "total")
 	a.none(t)
 	if third.closes() != 1 {
@@ -154,7 +166,7 @@ func TestLimitClosesConnectionsOverTheTotalAtOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	fourth := from("192.0.2.4")
-	inner.conns <- fourth
+	inner.offer(t, fourth)
 	if got := a.next(t); got.RemoteAddr().String() != fourth.RemoteAddr().String() {
 		t.Fatalf("accepted %v after a place was freed", got.RemoteAddr())
 	}
@@ -164,21 +176,21 @@ func TestLimitBoundsConnectionsFromOneAddress(t *testing.T) {
 	inner, l, reasons := limited(t, Limits{Total: 10, PerAddress: 1})
 	a := accepting(t, l)
 	one, again, other := from("192.0.2.1"), from("192.0.2.1"), from("2001:db8::1")
-	inner.conns <- one
+	inner.offer(t, one)
 	held := a.next(t)
-	inner.conns <- again
+	inner.offer(t, again)
 	reasons.waitFor(t, "per_address")
 	a.none(t)
 	if again.closes() != 1 {
 		t.Fatalf("second connection from one address: %d closes", again.closes())
 	}
-	inner.conns <- other
+	inner.offer(t, other)
 	a.next(t)
 	if err := held.Close(); err != nil {
 		t.Fatal(err)
 	}
 	later := from("192.0.2.1")
-	inner.conns <- later
+	inner.offer(t, later)
 	if got := a.next(t); got.RemoteAddr().String() != later.RemoteAddr().String() {
 		t.Fatalf("accepted %v after the address freed its place", got.RemoteAddr())
 	}
@@ -187,14 +199,14 @@ func TestLimitBoundsConnectionsFromOneAddress(t *testing.T) {
 func TestLimitFreesAPlaceOnlyOnceForRepeatedClose(t *testing.T) {
 	inner, l, reasons := limited(t, Limits{Total: 1})
 	a := accepting(t, l)
-	inner.conns <- from("192.0.2.1")
+	inner.offer(t, from("192.0.2.1"))
 	held := a.next(t)
 	_ = held.Close()
 	_ = held.Close() // net/http and a handler may both close a connection
-	inner.conns <- from("192.0.2.2")
+	inner.offer(t, from("192.0.2.2"))
 	a.next(t)
 	extra := from("192.0.2.3")
-	inner.conns <- extra
+	inner.offer(t, extra)
 	reasons.waitFor(t, "total")
 	a.none(t)
 	if extra.closes() != 1 {

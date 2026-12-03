@@ -348,45 +348,107 @@ func serve(ctx context.Context, cfg config.Config) error {
 	mux := http.NewServeMux()
 	mux.Handle("/healthz", health)
 	mux.Handle("/readyz", health)
-	apiHandler, err := api.New(svc, pool, nodeStore, logger, api.Options{WebOrigins: cfg.WebOrigins})
+	// ADR-0026 п. 1–3: with an `admin` block the admin routes are served only
+	// on the administrator's own HTTPS listener, and `listen` keeps the
+	// integration routes; without it every route stays on `listen` (A1).
+	listenClass, origins := api.ClassAll, cfg.WebOrigins
+	if cfg.Admin != nil {
+		listenClass, origins = api.ClassIntegration, nil
+	} else {
+		logger.Warn("no admin block in the settings: the admin API is served on listen as in A1 (ADR-0026 step 10)")
+	}
+	apiHandler, err := api.New(svc, pool, nodeStore, logger, api.Options{WebOrigins: origins, Class: listenClass})
 	if err != nil {
-		if controlListener != nil {
-			_ = controlListener.Close()
-		}
+		closeAll(controlListener)
 		return fmt.Errorf("settings: web_origins: %w", err)
 	}
 	mux.Handle("/api/", apiHandler)
+	servers := []served{}
+	if controlServer != nil {
+		servers = append(servers, served{controlListener, controlServer})
+	}
+	if cfg.Admin != nil {
+		admin, err := adminServer(cfg, svc, pool, nodeStore, logger)
+		if err != nil {
+			closeAll(controlListener)
+			return err
+		}
+		servers = append(servers, admin)
+	}
 	plain, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
-		if controlListener != nil {
-			_ = controlListener.Close()
-		}
+		closeServed(servers)
 		return errors.New("cannot listen on the configured address")
 	}
 	listener, err := limitConnections(plain, cfg.Connections, logger, "listen")
 	if err != nil {
 		_ = plain.Close()
-		if controlListener != nil {
-			_ = controlListener.Close()
-		}
+		closeServed(servers)
 		return err
 	}
 	slog.Info("mimas-panel listening", "address", listener.Addr().String(),
 		"authorization_lease_ttl", cfg.AuthorizationLeaseTTL.String())
-	if controlServer == nil {
-		return server.Run(ctx, listener, server.New(api.AccessLog(logger, mux)), cfg.ShutdownTimeout)
-	}
-	// Both servers stop together: when one fails, the other is shut down too.
+	servers = append(servers, served{listener, server.New(api.AccessLog(logger, mux))})
+	// Every server stops together: when one fails, the others are shut down too.
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	results := make(chan error, 2)
-	go func() {
-		results <- server.Run(ctx, listener, server.New(api.AccessLog(logger, mux)), cfg.ShutdownTimeout)
-	}()
-	go func() { results <- server.Run(ctx, controlListener, controlServer, cfg.ShutdownTimeout) }()
-	first := <-results
+	results := make(chan error, len(servers))
+	for _, s := range servers {
+		go func() { results <- server.Run(ctx, s.listener, s.server, cfg.ShutdownTimeout) }()
+	}
+	errs := []error{<-results}
 	cancel()
-	return errors.Join(first, <-results)
+	for range len(servers) - 1 {
+		errs = append(errs, <-results)
+	}
+	return errors.Join(errs...)
+}
+
+// served is one listener of serve and its server.
+type served struct {
+	listener net.Listener
+	server   *http.Server
+}
+
+func closeAll(listeners ...net.Listener) {
+	for _, l := range listeners {
+		if l != nil {
+			_ = l.Close()
+		}
+	}
+}
+
+func closeServed(servers []served) {
+	for _, s := range servers {
+		_ = s.listener.Close()
+	}
+}
+
+// adminServer opens the administrator's own listener (ADR-0026 п. 1): HTTPS
+// on the loopback address of the SSH tunnel with the admin hostname's
+// certificate, a bound on connections before TLS, and only the admin routes
+// under the admin Host.
+func adminServer(cfg config.Config, svc *auth.Service, pool *pgxpool.Pool, nodeStore *nodes.Store, logger *slog.Logger) (served, error) {
+	a := cfg.Admin
+	cert, err := server.LoadCertificate(a.TLSCertFile, a.TLSKeyFile, a.Hostname, logger)
+	if err != nil {
+		return served{}, fmt.Errorf("settings: admin: %w", err)
+	}
+	handler, err := api.New(svc, pool, nodeStore, logger, api.Options{WebOrigins: []string{a.Origin()}, Class: api.ClassAdmin})
+	if err != nil {
+		return served{}, fmt.Errorf("settings: admin: %w", err)
+	}
+	plain, err := net.Listen("tcp", a.TunnelListen)
+	if err != nil {
+		return served{}, errors.New("cannot listen on the configured admin tunnel address")
+	}
+	limited, err := limitConnections(plain, a.Connections(), logger, "admin")
+	if err != nil {
+		_ = plain.Close()
+		return served{}, err
+	}
+	slog.Info("admin listener", "address", plain.Addr().String(), "origin", a.Origin())
+	return served{tls.NewListener(limited, server.AdminTLS(cert)), server.New(api.AccessLog(logger, handler))}, nil
 }
 
 // limitConnections bounds the connections one listener holds at once

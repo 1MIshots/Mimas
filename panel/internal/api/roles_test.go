@@ -89,7 +89,7 @@ func (w want) roleAllowed(r auth.Role) bool {
 func TestTheRouteTableMatchesTheExpectedMatrix(t *testing.T) {
 	h := &handler{}
 	seen := map[string]bool{}
-	for _, rt := range h.routes() {
+	for _, rt := range h.table(ClassAll) {
 		w, ok := wantMatrix[rt.pattern]
 		if !ok {
 			t.Errorf("route %s has no row in the expected matrix", rt.pattern)

@@ -18,6 +18,7 @@ import (
 type client struct {
 	t    *testing.T
 	base string
+	hc   *http.Client // nil: http.DefaultClient
 }
 
 func (c client) call(method, path, bearer string, body any) (int, map[string]any) {
@@ -34,7 +35,11 @@ func (c client) call(method, path, bearer string, body any) (int, map[string]any
 	if bearer != "" {
 		req.Header.Set("Authorization", "Bearer "+bearer)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	hc := c.hc
+	if hc == nil {
+		hc = http.DefaultClient
+	}
+	resp, err := hc.Do(req)
 	if err != nil {
 		c.t.Fatal(err)
 	}

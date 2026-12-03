@@ -14,8 +14,12 @@ type Options struct {
 	// WebOrigins are the exact origins of the admin UI, such as
 	// https://admin.example.com:8443 (ADR-0023 п.13, 15). Empty disables
 	// browser (cookie) sessions; Bearer sessions and API tokens still work.
-	// Separate listeners for the tunnel and the direct way are ADR-0026.
+	// The admin listener needs its origin; the integration listener has no
+	// browser sessions.
 	WebOrigins []string
+	// Class is the routes this handler serves (ADR-0026 п. 2): ClassAll on
+	// the single A1 listener, or one listener's class.
+	Class Class
 }
 
 // sessionCookieName: the __Host- prefix makes the browser keep the cookie
@@ -105,7 +109,11 @@ func (h *handler) credentials(r *http.Request) (auth.Principal, error) {
 		return auth.Principal{}, err
 	}
 	if !hasCookie {
-		return h.svc.Authenticate(r.Context(), bearer(r))
+		token := bearer(r)
+		if !h.accepts(token) {
+			return auth.Principal{}, auth.ErrUnauthenticated
+		}
+		return h.svc.Authenticate(r.Context(), token)
 	}
 	if !h.web.enabled() {
 		return auth.Principal{}, errNoWebSessions
@@ -121,6 +129,33 @@ func (h *handler) credentials(r *http.Request) (auth.Principal, error) {
 		return auth.Principal{}, errBothCredentials
 	}
 	return h.svc.AuthenticateCookie(r.Context(), token, r.Header.Get(csrfHeader), check)
+}
+
+// accepts: the admin listener takes administrator sessions only, the
+// integration listener API tokens only (ADR-0026 п. 3); the kind shows in
+// the token itself, so the other kind is refused without the database.
+func (h *handler) accepts(token string) bool {
+	kind, ok := auth.TokenKind(token)
+	switch h.class {
+	case ClassAdmin:
+		return ok && kind == auth.KindSession
+	case ClassIntegration:
+		return ok && kind == auth.KindAPI
+	}
+	return true
+}
+
+// adminHost refuses a request that does not come to the admin address before
+// anything else, a login too: the password check and the lockout counter
+// never see it (ADR-0026 scenario 5).
+func (h *handler) adminHost(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !h.web.hostAllowed(r) {
+			h.fail(w, "host", errWrongHost)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func setSessionCookie(w http.ResponseWriter, token string) {

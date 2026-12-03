@@ -53,6 +53,7 @@ type env struct {
 	nodes  *nodes.Store
 	clock  *testClock
 	keys   sync.Map // username -> its TOTP key, as the enrollment showed it
+	host   string   // the Host of every request unless a test sets one; "" the server's address
 }
 
 func testCtx(t *testing.T) context.Context {
@@ -135,6 +136,9 @@ func (e *env) request(method, path string, body any, headers map[string]string) 
 	}
 	if reader != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	if e.host != "" {
+		req.Host = e.host
 	}
 	for name, value := range headers {
 		if name == "Host" {

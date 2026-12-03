@@ -75,6 +75,14 @@ type Config struct {
 	Admin                 *Admin      // nil: the admin routes stay on `listen` (A1)
 	Backup                *Backup     // nil: backup has not been configured
 	AuditRetentionDays    int
+	// LoginPerMinute bounds setup, login and the TOTP code steps for each
+	// client address on each listener that serves them (ADR-0026 п. 12).
+	LoginPerMinute int
+	// IntegrationTokenPerMinute and IntegrationAddressPerMinute bound the
+	// requests to `listen` for each API token and each client address
+	// (ADR-0026 п. 12).
+	IntegrationTokenPerMinute   int
+	IntegrationAddressPerMinute int
 	// WebOrigins are the admin UI origins for browser sessions (ADR-0023);
 	// the API validates them when serve starts. Empty: no cookie sessions.
 	WebOrigins         []string
@@ -169,6 +177,42 @@ type Integration struct {
 	AllowedIPs []string `json:"allowed_ips"`
 }
 
+// Bounds of rate_limits.login_per_minute: enough for a person who mistypes
+// and retries, far below a password guesser's pace.
+const (
+	DefaultLoginPerMinute = 10
+	MaxLoginPerMinute     = 600
+)
+
+// Defaults of the bot's rates on `listen`: well above a bot's sync (50 a
+// second for one token), low enough that a flood stays a trickle of
+// database work. A whole proxy counts as one address without
+// trusted_proxies.
+const (
+	DefaultIntegrationTokenPerMinute   = 3000
+	DefaultIntegrationAddressPerMinute = 6000
+	MaxIntegrationPerMinute            = 600000
+)
+
+// rateSettings is the rate_limits block (ADR-0026 п. 12).
+type rateSettings struct {
+	LoginPerMinute              *int `json:"login_per_minute"`
+	IntegrationTokenPerMinute   *int `json:"integration_token_per_minute"`
+	IntegrationAddressPerMinute *int `json:"integration_address_per_minute"`
+}
+
+// integrationRate applies the default and the bounds of one of the bot's
+// rates.
+func integrationRate(name string, value *int, fallback int) (int, error) {
+	if value == nil {
+		return fallback, nil
+	}
+	if *value < 1 || *value > MaxIntegrationPerMinute {
+		return 0, fmt.Errorf("settings: rate_limits.%s must be between 1 and %d", name, MaxIntegrationPerMinute)
+	}
+	return *value, nil
+}
+
 // TrustedProxies are the proxies (Nginx) whose X-Forwarded-For names the
 // client on `listen` (ADR-0026 п. 7); nil: no proxy is trusted.
 func (c Config) TrustedProxies() []netip.Prefix { return c.trustedProxies }
@@ -217,21 +261,22 @@ func (c Config) GoString() string {
 }
 
 type settings struct {
-	KEKFile               string       `json:"kek_file"`
-	Listen                string       `json:"listen"`
-	DatabaseURLFile       string       `json:"database_url_file"`
-	MigrateURLFile        string       `json:"migrate_database_url_file"`
-	AuthorizationLeaseTTL string       `json:"authorization_lease_ttl"`
-	AuditRetentionDays    *int         `json:"audit_retention_days"`
-	ShutdownTimeout       string       `json:"shutdown_timeout"`
-	Control               *Control     `json:"control"`
-	Admin                 *Admin       `json:"admin"`
-	TrustedProxies        []string     `json:"trusted_proxies"`
-	Integration           *Integration `json:"integration"`
-	Backup                *Backup      `json:"backup"`
-	WebOrigins            []string     `json:"web_origins"`
-	MaxConnections        *int         `json:"max_connections"`
-	MaxConnectionsPerAddr *int         `json:"max_connections_per_address"`
+	KEKFile               string        `json:"kek_file"`
+	Listen                string        `json:"listen"`
+	DatabaseURLFile       string        `json:"database_url_file"`
+	MigrateURLFile        string        `json:"migrate_database_url_file"`
+	AuthorizationLeaseTTL string        `json:"authorization_lease_ttl"`
+	AuditRetentionDays    *int          `json:"audit_retention_days"`
+	ShutdownTimeout       string        `json:"shutdown_timeout"`
+	Control               *Control      `json:"control"`
+	Admin                 *Admin        `json:"admin"`
+	TrustedProxies        []string      `json:"trusted_proxies"`
+	Integration           *Integration  `json:"integration"`
+	RateLimits            *rateSettings `json:"rate_limits"`
+	Backup                *Backup       `json:"backup"`
+	WebOrigins            []string      `json:"web_origins"`
+	MaxConnections        *int          `json:"max_connections"`
+	MaxConnectionsPerAddr *int          `json:"max_connections_per_address"`
 }
 
 // Load reads the settings for `serve` and the other commands that work as
@@ -374,6 +419,26 @@ func parseSettings(path string) (Config, settings, error) {
 		return Config{}, settings{}, err
 	}
 	cfg.trustedProxies = proxies
+	cfg.LoginPerMinute = DefaultLoginPerMinute
+	if s.RateLimits != nil && s.RateLimits.LoginPerMinute != nil {
+		cfg.LoginPerMinute = *s.RateLimits.LoginPerMinute
+	}
+	if cfg.LoginPerMinute < 1 || cfg.LoginPerMinute > MaxLoginPerMinute {
+		return Config{}, settings{}, fmt.Errorf("settings: rate_limits.login_per_minute must be between 1 and %d", MaxLoginPerMinute)
+	}
+	var rates rateSettings
+	if s.RateLimits != nil {
+		rates = *s.RateLimits
+	}
+	tokenRate, err := integrationRate("integration_token_per_minute", rates.IntegrationTokenPerMinute, DefaultIntegrationTokenPerMinute)
+	if err != nil {
+		return Config{}, settings{}, err
+	}
+	addressRate, err := integrationRate("integration_address_per_minute", rates.IntegrationAddressPerMinute, DefaultIntegrationAddressPerMinute)
+	if err != nil {
+		return Config{}, settings{}, err
+	}
+	cfg.IntegrationTokenPerMinute, cfg.IntegrationAddressPerMinute = tokenRate, addressRate
 	if s.Integration != nil {
 		// Without an admin block `listen` serves the administrator too, and
 		// the bot's list would cut the administrator off.

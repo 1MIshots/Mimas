@@ -35,8 +35,12 @@ HTTPS-вход администратора на loopback, классы марш
 `panel/ADMIN-LISTENER-REPORT.md`) слит (#61). Шаг 10в-1 (прямой HTTPS по
 списку адресов, отказ до TLS, `panel/DIRECT-ADMIN-REPORT.md`) слит (#65).
 Шаг 10в-2 (адрес клиента за Nginx, список адресов бота,
-`panel/CLIENT-ADDRESS-REPORT.md`) — ветка `feat/a2-client-address`; дальше
-10в-3, 10г, 10д, затем 6 (UI);
+`panel/CLIENT-ADDRESS-REPORT.md`) слит (#71), исправления по ревью Codex —
+#75 и #77. Шаг 10в-3а (частота попыток входа по адресу,
+`panel/LOGIN-RATE-REPORT.md`) слит (#78). Шаг 10в-3б (частота запросов бота
+по токену и адресу, `panel/BOT-RATE-REPORT.md`) — ветка
+`feat/a2-integration-rate`; дальше 10г (восстановление доступа), 10д
+(runbook и браузер), затем 6 (UI);
 владелец просит идти по этапам, небольшими PR.
 Параллельно Codex: отключение питания R12 в `agent/` и проект ADR-0029
 (копии в Telegram) — `docs/HANDOFF.md`.**

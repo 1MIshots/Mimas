@@ -277,7 +277,11 @@ A2 закрыты ([`plan/a2-foundation.md`](plan/a2-foundation.md)).
    [`panel/DIRECT-ADMIN-REPORT.md`](../panel/DIRECT-ADMIN-REPORT.md))
    слит; 10в-2 (адрес клиента за Nginx и список адресов бота,
    [`panel/CLIENT-ADDRESS-REPORT.md`](../panel/CLIENT-ADDRESS-REPORT.md))
-   — Claude. Тестовый поддомен владельца указывает на тестовый VPS.
+   слит; 10в-3а (частота попыток входа,
+   [`panel/LOGIN-RATE-REPORT.md`](../panel/LOGIN-RATE-REPORT.md)) слит;
+   10в-3б (частота запросов бота,
+   [`panel/BOT-RATE-REPORT.md`](../panel/BOT-RATE-REPORT.md)) — Claude,
+   затем 10г (восстановление доступа) и 10д (runbook, браузер). Тестовый поддомен владельца указывает на тестовый VPS.
 2. **Диск агента (R12, без решений владельца):** журналы команд, учёта
    и разрешений слиты. Остаются отключение питания (проверка fsync на
    блочном уровне) — **Codex, параллельно шагу 10** (`docs/HANDOFF.md`),

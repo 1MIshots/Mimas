@@ -31,6 +31,7 @@ import (
 	"github.com/1mishots/mimas/panel/internal/entitlements"
 	"github.com/1mishots/mimas/panel/internal/nodes"
 	"github.com/1mishots/mimas/panel/internal/page"
+	"github.com/1mishots/mimas/panel/internal/server"
 	"github.com/1mishots/mimas/panel/internal/usage"
 )
 
@@ -49,9 +50,15 @@ type handler struct {
 	class   Class
 	proxies []netip.Prefix // trusted proxies in front of this listener
 	allowed []netip.Prefix // the integration list; nil: not restricted
-	confirm confirmer
-	paths   *http.ServeMux      // route paths without methods: tells 405 from 404
-	methods map[string][]string // the methods of each route path
+	// attempts counts the attempt routes per client address; nil: no limit.
+	attempts *server.RateLimit
+	refused  func(limit string) // the thinned log of refused requests
+	// The bot's requests on a non-admin listener, per client address and
+	// per API token; nil: no limit.
+	addressRequests, tokenRequests *server.RateLimit
+	confirm                        confirmer
+	paths                          *http.ServeMux      // route paths without methods: tells 405 from 404
+	methods                        map[string][]string // the methods of each route path
 }
 
 // New returns the /api/v1 handler. Every route is registered from the route
@@ -85,9 +92,32 @@ func newAPI(svc *auth.Service, pool *pgxpool.Pool, nodeStore *nodes.Store, logge
 	if opts.AllowedIPs != nil && opts.Class != ClassIntegration {
 		return nil, errors.New("the integration list is only for the integration listener")
 	}
+	if opts.LoginPerMinute < 0 || opts.IntegrationTokenPerMinute < 0 || opts.IntegrationAddressPerMinute < 0 {
+		return nil, errors.New("a rate must not be negative")
+	}
 	h := &handler{svc: svc, pool: pool, rights: entitlements.New(pool), nodes: nodeStore, cmds: commands.New(pool),
 		access: accessstate.New(pool), ledger: usage.New(pool), logger: logger, web: w, class: opts.Class,
 		proxies: opts.TrustedProxies, allowed: opts.AllowedIPs, confirm: confirm}
+	if opts.LoginPerMinute > 0 {
+		if h.attempts, err = server.NewRateLimit(opts.LoginPerMinute); err != nil {
+			return nil, err
+		}
+	}
+	if opts.IntegrationAddressPerMinute > 0 {
+		if h.addressRequests, err = server.NewRateLimit(opts.IntegrationAddressPerMinute); err != nil {
+			return nil, err
+		}
+	}
+	if opts.IntegrationTokenPerMinute > 0 {
+		if h.tokenRequests, err = server.NewRateLimit(opts.IntegrationTokenPerMinute); err != nil {
+			return nil, err
+		}
+	}
+	listener := opts.Listener
+	if listener == "" {
+		listener = "api"
+	}
+	h.refused = server.RefusalLog(logger, listener, time.Minute)
 	mux := http.NewServeMux()
 	h.paths = http.NewServeMux()
 	h.methods = map[string][]string{}

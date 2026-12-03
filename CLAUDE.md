@@ -90,7 +90,7 @@ Codex локально в WSL на коде `bbe2367` (один полный п�
 - Срок AuthorizationLease (ADR-0013): ветка `feat/agent-lease-clock` от
   `b8dd271`, пакет `agent/lease` — часы загрузки `/proc/uptime` + `boot_id`,
   синхронизация через `adjtimex`, перепривязка после перезагрузки;
-  31/31 мутаций, пространство времени Linux на WSL2 и VPS. Хранение,
+  34/34 мутаций, пространство времени Linux на WSL2 и VPS. Хранение,
   отзыв и файл сроков Xray — задачи сервиса агента
   (`agent/LEASE-REPORT.md`).
 

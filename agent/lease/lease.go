@@ -147,14 +147,19 @@ func (l Lease) Status(now Clock) Status {
 
 // Rebind ties a lease recorded in an earlier boot to the current boot clock,
 // at the deadline the synchronized wall clock gives now. The caller stores
-// the result durably before relying on it. changed is false when the lease
-// already belongs to this boot or is not usable (then it stays expired).
+// the result durably before relying on it.
+//
+// A lease that a usable wall clock shows as ended is rebound as expired, so
+// a later setback of the wall clock cannot revive it in this boot. With an
+// unusable clock nothing is rebound (changed is false): the lease stays
+// expired until a synchronized clock can tell. changed is also false when
+// the lease already belongs to this boot or the record is invalid.
 func (l Lease) Rebind(now Clock) (out Lease, changed bool) {
-	if now.BootID == "" || now.BootID == l.BootID {
+	if now.BootID == "" || now.BootID == l.BootID || !l.valid() {
 		return l, false
 	}
 	s := l.Status(now)
-	if s.State == Expired {
+	if s.State == Expired && (!now.WallSynced || now.Wall.Round(0).Before(l.ReceivedWall)) {
 		return l, false
 	}
 	l.BootID, l.BoundBoot, l.NotAfterBoot = now.BootID, now.Boot, now.Boot+s.Remaining

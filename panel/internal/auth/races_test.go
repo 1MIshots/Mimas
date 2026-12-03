@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -295,12 +296,16 @@ func TestTheDatabaseSerializesConcurrentDisabling(t *testing.T) {
 		t.Fatal(err)
 	}
 	first, _ := heldTx(t, app, step(`UPDATE mimas.admins SET disabled_at = now() WHERE username = 'admin'`))
-	err = pgx.BeginFunc(testCtx(t), app, func(tx pgx.Tx) error {
-		_, err := tx.Exec(testCtx(t), `UPDATE mimas.admins SET disabled_at = now() WHERE id = $1`, second.ID)
+	// Refused at once with serialization_failure, not by waiting: a short
+	// deadline turns a wait into a different error.
+	quick, cancel := context.WithTimeout(testCtx(t), 5*time.Second)
+	defer cancel()
+	err = pgx.BeginFunc(quick, app, func(tx pgx.Tx) error {
+		_, err := tx.Exec(quick, `UPDATE mimas.admins SET disabled_at = now() WHERE id = $1`, second.ID)
 		return err
 	})
-	if err == nil {
-		t.Fatal("a second disabling committed while the first was open")
+	if code := sqlstate(err); code != "40001" {
+		t.Fatalf("a second disabling while the first is open: %v (want serialization_failure at once)", err)
 	}
 	if err := first.Commit(testCtx(t)); err != nil {
 		t.Fatal(err)
@@ -311,5 +316,83 @@ func TestTheDatabaseSerializesConcurrentDisabling(t *testing.T) {
 	var n int
 	if err := app.QueryRow(testCtx(t), `SELECT count(*) FROM mimas.admins WHERE role = 'administrator' AND disabled_at IS NULL`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("%d active administrators %v", n, err)
+	}
+}
+
+func sqlstate(err error) string {
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) {
+		return pg.Code
+	}
+	return ""
+}
+
+// Second review of #43: a transaction whose snapshot is older than a
+// committed change of administrators (REPEATABLE READ, SERIALIZABLE) must
+// not disable or demote the last one on the strength of that old view.
+// The first change has fully committed and released every lock, so only the
+// snapshot is stale.
+func TestAnOlderSnapshotCannotRemoveTheLastAdministrator(t *testing.T) {
+	for _, level := range []pgx.TxIsoLevel{pgx.RepeatableRead, pgx.Serializable} {
+		for name, change := range map[string]string{
+			"disable": `UPDATE mimas.admins SET disabled_at = now() WHERE id = $1`,
+			"demote":  `UPDATE mimas.admins SET role = 'read_only' WHERE id = $1`,
+		} {
+			t.Run(string(level)+" "+name, func(t *testing.T) {
+				app, _ := migratedPools(t)
+				s := newTestService(t, app, DefaultPolicy())
+				setUp(t, s)
+				second, err := s.CreateAdmin(testCtx(t), "second-admin", password, RoleAdministrator)
+				if err != nil {
+					t.Fatal(err)
+				}
+				old, err := app.BeginTx(testCtx(t), pgx.TxOptions{IsoLevel: level})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = old.Rollback(context.Background()) })
+				var n int
+				if err := old.QueryRow(testCtx(t), `SELECT count(*) FROM mimas.admins WHERE role = 'administrator' AND disabled_at IS NULL`).Scan(&n); err != nil || n != 2 {
+					t.Fatalf("snapshot: %d %v", n, err)
+				}
+				if _, err := app.Exec(testCtx(t), `UPDATE mimas.admins SET disabled_at = now() WHERE username = 'admin'`); err != nil {
+					t.Fatal(err)
+				}
+				_, err = old.Exec(testCtx(t), change, second.ID)
+				if err == nil {
+					err = old.Commit(testCtx(t))
+				}
+				if code := sqlstate(err); code != "40001" && code != "23514" {
+					t.Fatalf("a change from an older snapshot: %v", err)
+				}
+				if err := app.QueryRow(testCtx(t), `SELECT count(*) FROM mimas.admins WHERE role = 'administrator' AND disabled_at IS NULL`).Scan(&n); err != nil || n != 1 {
+					t.Fatalf("%d active administrators %v", n, err)
+				}
+			})
+		}
+	}
+}
+
+// The guard row is what makes an older snapshot conflict. The application
+// can neither delete nor add it; if it is gone anyway (an owner's mistake),
+// every change of administrators is refused instead of going unguarded.
+func TestWithoutItsGuardRowNoAdministratorChangePasses(t *testing.T) {
+	app, owner := migratedPools(t)
+	s := newTestService(t, app, DefaultPolicy())
+	setUp(t, s)
+	if _, err := s.CreateAdmin(testCtx(t), "second-admin", password, RoleAdministrator); err != nil {
+		t.Fatal(err)
+	}
+	for _, sql := range []string{`DELETE FROM mimas.admins_guard`, `TRUNCATE mimas.admins_guard`,
+		`INSERT INTO mimas.admins_guard (singleton) VALUES (true) ON CONFLICT DO NOTHING`} {
+		if _, err := app.Exec(testCtx(t), sql); err == nil {
+			t.Errorf("application: %s", sql)
+		}
+	}
+	if _, err := owner.Exec(testCtx(t), `DELETE FROM mimas.admins_guard`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.Exec(testCtx(t), `UPDATE mimas.admins SET role = 'operator' WHERE username = 'second-admin'`); err == nil {
+		t.Fatal("an administrator change passed without the guard row")
 	}
 }

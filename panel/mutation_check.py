@@ -1231,6 +1231,18 @@ CASES = [
     ("A2 races: the database guard serializes administrator changes", AUTH, MIGRATION20,
      "IF NOT pg_try_advisory_xact_lock(hashtextextended('mimas.admins_keep_an_administrator', 0)) THEN", "IF false THEN",
      "TestCodexPR43DatabaseConcurrentDemotions|TestTheDatabaseSerializesConcurrentDisabling"),
+    # Second review of #43: an older snapshot never decides about the last administrator.
+    ("A2 races: an older snapshot conflicts on the guard row", AUTH, MIGRATION20,
+     "    UPDATE mimas.admins_guard SET changed_at = clock_timestamp() WHERE singleton;\n    IF NOT FOUND THEN",
+     "    PERFORM 1 FROM mimas.admins_guard WHERE singleton;\n    IF NOT FOUND THEN",
+     "TestCodexPR43LastAdministratorWithAnOlderSnapshot|TestAnOlderSnapshotCannotRemoveTheLastAdministrator"),
+    ("A2 races: a missing guard row refuses every change", AUTH, MIGRATION20,
+     "    IF NOT FOUND THEN\n        RAISE EXCEPTION 'the guard of administrator changes is missing'",
+     "    IF false THEN\n        RAISE EXCEPTION 'the guard of administrator changes is missing'",
+     "TestWithoutItsGuardRowNoAdministratorChangePasses"),
+    ("A2 races: the application cannot delete the guard row", SCHEMA, MIGRATION20,
+     "REVOKE INSERT, DELETE, TRUNCATE ON mimas.admins_guard FROM mimas_app;", "REVOKE INSERT, TRUNCATE ON mimas.admins_guard FROM mimas_app;",
+     "TestTheApplicationRoleHasDataRightsOnly"),
 ]
 
 

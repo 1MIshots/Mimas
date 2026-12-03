@@ -179,11 +179,14 @@ func LoadPEM(keyPEM, certPEM []byte) (*CA, error) {
 }
 
 // ServerCertificate issues the control endpoint certificate for names (DNS
-// names or IP addresses), valid for 30 days. The chain carries the CA so a
-// node can check its pinned fingerprint.
+// names or IP addresses), valid for at most 30 days and never beyond the
+// CA's lifetime. The chain carries the CA so a node can check its pin.
 func (ca *CA) ServerCertificate(names []string, now time.Time) (tls.Certificate, error) {
 	if len(names) == 0 {
 		return tls.Certificate{}, errors.New("server certificate needs at least one name")
+	}
+	if now.Before(ca.cert.NotBefore) || !now.Before(ca.cert.NotAfter) {
+		return tls.Certificate{}, errors.New("control CA is not currently valid")
 	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -200,6 +203,9 @@ func (ca *CA) ServerCertificate(names []string, now time.Time) (tls.Certificate,
 		NotAfter:     now.Add(30 * 24 * time.Hour),
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	if tpl.NotAfter.After(ca.cert.NotAfter) {
+		tpl.NotAfter = ca.cert.NotAfter
 	}
 	for _, name := range names {
 		if ip := net.ParseIP(name); ip != nil {

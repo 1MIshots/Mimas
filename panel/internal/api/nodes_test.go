@@ -57,7 +57,7 @@ func TestNodeRoutesAnswer503WithoutAControlEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(New(svc, e.pool, nil, logger))
+	srv := httptest.NewServer(mustAPI(t, svc, e.pool, nil, logger, confirmedForTests{}))
 	defer srv.Close()
 	e.url = srv.URL
 	e.expect(e.do("GET", "/api/v1/nodes", session, nil), 503, "no control endpoint")

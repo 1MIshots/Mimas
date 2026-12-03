@@ -23,6 +23,7 @@
   "migrate_database_url_file": "/etc/mimas/migrate-database-url",
   "authorization_lease_ttl": "<значение после измерений восстановления>",
   "audit_retention_days": 365,
+  "web_origins": ["https://admin.example.com:8443"],
   "shutdown_timeout": "10s"
 }
 ```
@@ -45,8 +46,12 @@
   Неудачные входы под несуществующими именами записываются не по одному, а
   одной записью `login.failed.unknown` за 15 минут; имени нет ни в журнале,
   ни в счётчике окон. Счётчик блокировки перебора (ADR-0017) хранит не
-  имя, а его SHA-256 с меткой назначения (без секрета: при утечке БД
-  короткую или частую строку можно подобрать перебором).
+  имя, а его HMAC-SHA-256 под ключом `login-throttle` (ADR-0028).
+- `web_origins` — точные адреса админки в браузере (`https://имя` или
+  `https://имя:порт`, строчными буквами, без пути и без `:443`; ADR-0023).
+  Только с ними работает вход через cookie; запрос с cookie на другой адрес
+  (`Host`) или со страницы другого адреса (`Origin`) отклоняется. Без поля
+  вход через браузер выключен, Bearer-сессии и API-токены работают.
 - `listen` — явный адрес и порт. Наружу панель выходит через Nginx.
 
 ## Резервные копии (A2, шаг 7)
@@ -109,19 +114,54 @@ mimas-panel -config /etc/mimas/panel.json           # serve
    Второй раз создать «первого» администратора нельзя: БД хранит не больше
    одной записи о завершённой установке.
 
+### Роли и учётные записи (ADR-0023)
+
+Роли: **Administrator**, **Operator**, **Read-only**. Первый администратор —
+Administrator. Права проверяет сервер по одной таблице маршрутов
+(`internal/api/routes.go`): Operator управляет нодами и командами, но не
+учётными записями, API-токенами и ручным закрытием `needs_check`;
+Read-only только читает. Последнего действующего Administrator нельзя
+понизить или отключить. Смена роли и отключение сразу закрывают все
+сессии учётной записи.
+
+**Опасные операции** — учётные записи, выпуск и отзыв API-токенов, ручное
+закрытие `needs_check` — требуют подтверждения кодом TOTP. TOTP появится в
+шаге 4 A2; **до него эти операции отвечают 403 `confirmation_required`**
+для любой роли. Поэтому в этой версии новый API-токен (в том числе токен
+интеграции бота) через API не выпускается.
+
 | Запрос | Кто может | Ответ |
 |---|---|---|
 | `POST /api/v1/setup` | владелец токена установки | 201; 401 — токен неверный/истёк; 409 — уже создан |
-| `POST /api/v1/sessions` | имя и пароль | 201 `{"token":"mimas_ses_…","expires_at":…}`; 401; 429 + `Retry-After` |
-| `DELETE /api/v1/sessions/current` | сессия | 204 — выход |
-| `GET /api/v1/whoami` | сессия или API-токен | 200 |
-| `POST /api/v1/api-tokens` | только сессия | 201 `{"id","token":"mimas_api_…",…}`, `expires_in` обязателен (до `8784h`) |
-| `GET /api/v1/api-tokens` | только сессия | 200, без секретов |
-| `DELETE /api/v1/api-tokens/{id}` | только сессия | 204 — отзыв сразу |
-| `GET /api/v1/users` | scope `users:read` | 200 |
+| `POST /api/v1/sessions` | имя и пароль | 201 `{"token":"mimas_ses_…","role","expires_at"}`; с `"web":true` — cookie и `{"csrf_token","role","expires_at"}`; 401; 429 + `Retry-After` |
+| `DELETE /api/v1/sessions/current` | любая роль | 204 — выход |
+| `GET /api/v1/whoami` | любая роль или API-токен | 200, с `role` |
+| `PUT /api/v1/me/password` | любая роль | 204; закрывает другие сессии учётной записи |
+| `GET /api/v1/admins` | Administrator | 200, без паролей |
+| `POST /api/v1/admins` | Administrator, подтверждение | 201; 409 `username_taken` |
+| `PATCH /api/v1/admins/{id}` | Administrator, подтверждение | 204; `{"role"}` или `{"disabled"}`; 409 `last_administrator` |
+| `POST /api/v1/api-tokens` | Administrator, подтверждение | 201 `{"id","token":"mimas_api_…",…}`, `expires_in` обязателен (до `8784h`) |
+| `GET /api/v1/api-tokens` | Administrator | 200, без секретов |
+| `DELETE /api/v1/api-tokens/{id}` | Administrator, подтверждение | 204 — отзыв сразу |
+| `GET /api/v1/users` | любая роль; scope `users:read` | 200 |
+| `GET /api/v1/audit` | любая роль | 200 |
 | `PUT /api/v1/entitlements/{external_id}` | токен интеграции, `entitlements:write` | 200; 409 `stale_version` / `event_id_reused` / `user_mismatch` |
 | `GET /api/v1/entitlements/{external_id}` | токен интеграции, `entitlements:read` | 200; 404 |
 | `GET /api/v1/entitlements?after=&limit=` | токен интеграции, `entitlements:read` | 200, `next_after` |
+
+Ошибка любого запроса — стабильный код из каталога (`internal/api/errors.go`):
+`{"error","message","text":{"ru","en"},"next":{"ru","en"},"correlation_id"}`.
+Тот же `correlation_id` — в заголовке `X-Correlation-ID` и в строке журнала
+запроса.
+
+**Браузер (ADR-0023).** Вход с `"web":true` ставит cookie
+`__Host-mimas_session` (`Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`).
+Каждый изменяющий запрос с этой cookie должен нести `X-Mimas-CSRF` с
+`csrf_token` из ответа входа — это отдельное случайное значение, не токен
+сессии — и прийти со страницы админки (`Origin` из `web_origins`, иначе
+`Sec-Fetch-Site: same-origin`). Заголовок `Authorization` эти проверки не
+обходит: cookie вместе с `Authorization` отклоняется. Сессия, выданная для
+cookie, не принимается как Bearer, и наоборот.
 
 Токены передаются заголовком `Authorization: Bearer <токен>`. Сессия живёт
 12 часов и закрывается после 30 минут бездействия. Scopes: `users:read`,
@@ -187,7 +227,7 @@ PUT /api/v1/entitlements/sub-42
    Ключ записывается в новый файл с правами `600` (существующий не
    перезаписывается), на экран выводится только отпечаток CA — его нода
    закрепляет при установке. Ключ CA обязательно входит в бэкап.
-2. Администратор создаёт ноду и токен регистрации:
+2. Administrator или Operator создаёт ноду и токен регистрации:
    `POST /api/v1/nodes {"name":"eu-1"}`, затем
    `POST /api/v1/nodes/{id}/enrollment-tokens {"expires_in":"1h"}` — токен
    показывается один раз, действует до 24 ч и только для этой ноды.
@@ -214,7 +254,8 @@ PUT /api/v1/entitlements/sub-42
   `floor` (все номера ниже завершены на панели) и `needs_check` (команды на
   сверку). Нода сверяет их из своего журнала: `POST /v1/commands/reconcile
   {"results":[{"command_id","seq","state","basis":"journal"}]}`.
-  Администратор закрывает вручную: `POST /api/v1/nodes/{id}/commands/{command_id}/resolve
+  Administrator закрывает вручную (опасная операция: нужно подтверждение TOTP, до шага 4 —
+  403 `confirmation_required`): `POST /api/v1/nodes/{id}/commands/{command_id}/resolve
   {"seq","state","reason","basis"}` — ничего не повторяет; `needs_check`
   занимает место в очереди до сверки.
 - Основной транспорт — поток `POST /v1/stream` (только HTTP/2, NDJSON в обе
@@ -236,7 +277,7 @@ PUT /api/v1/entitlements/sub-42
   и `?after=` из `next_after` предыдущей страницы. Очередь команд ноды
   ограничена (ADR-0021): при переполнении — `429 queue_full`.
 - Аудит (MIM-SEC-004): `GET /api/v1/audit?limit=&after=&action=&target_id=`
-  — только сессия администратора. Журнал только дописывается; секретов в
+  — сессия любой роли (ADR-0023), не API-токен. Журнал только дописывается; секретов в
   нём нет.
 - Разрешения (ADR-0013): нода просит `POST /v1/leases` для прав своего
   Access State; срок — `authorization_lease_ttl`. Эпоха управления

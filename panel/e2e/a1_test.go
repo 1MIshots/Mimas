@@ -64,8 +64,14 @@ func TestA1FromARightToItsRevocation(t *testing.T) {
 	if list := c.must(200, "GET", "/api/v1/nodes", session, nil)["nodes"].([]any); len(list) != 0 {
 		t.Fatalf("nodes of an empty panel: %v", list)
 	}
-	rights := c.must(201, "POST", "/api/v1/api-tokens", session, map[string]any{"name": "billing", "integration": "billing",
-		"scopes": []string{"entitlements:read", "entitlements:write"}, "expires_in": "720h"})["token"].(string)
+	// Until TOTP (A2 step 4) the program refuses to issue API tokens; the
+	// harness writes the integration's token (ADR-0023).
+	refused := c.must(403, "POST", "/api/v1/api-tokens", session, map[string]any{"name": "billing", "integration": "billing",
+		"scopes": []string{"entitlements:read", "entitlements:write"}, "expires_in": "720h"})
+	if refused["error"] != "confirmation_required" {
+		t.Fatalf("API token without a confirmation: %v", refused)
+	}
+	_, rights := issueToken(t, database.OwnerURL, "admin", "billing", "billing", "entitlements:read", "entitlements:write")
 	c.must(404, "GET", "/api/v1/entitlements/alice/usage", rights, nil)
 
 	// 1. The external panel grants two rights.
@@ -273,7 +279,9 @@ func TestA1FromARightToItsRevocation(t *testing.T) {
 	for _, ev := range events {
 		authors[ev["action"].(string)] = ev["actor"].(map[string]any)["kind"].(string)
 	}
-	for action, kind := range map[string]string{"setup_token.create": "system", "admin.setup": "admin", "session.create": "admin", "api_token.create": "admin",
+	// The integration's token comes from the test harness (until TOTP the
+	// program refuses to issue one), so there is no api_token.create here.
+	for action, kind := range map[string]string{"setup_token.create": "system", "admin.setup": "admin", "session.create": "admin",
 		"entitlement.event": "api_token", "node.create": "admin", "node.enroll": "node", "command.enqueue": "admin",
 		"command.finish": "node", "command.expire": "system", "node.certificate.revoke": "admin"} {
 		if got, ok := authors[action]; !ok || got != kind {

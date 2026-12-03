@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/1mishots/mimas/panel/internal/auth"
 	"github.com/1mishots/mimas/panel/internal/commands"
 	"github.com/1mishots/mimas/panel/internal/nodes"
 	"github.com/1mishots/mimas/panel/internal/page"
@@ -16,14 +15,10 @@ import (
 
 var errControlOff = errors.New("the node control endpoint is not configured (settings: control)")
 
-// administrator admits only an administrator session: nodes and their
-// enrollment are not delegated to API tokens in A1.
-func (h *handler) administrator(next func(http.ResponseWriter, *http.Request)) func(http.ResponseWriter, *http.Request) {
+// control refuses node routes when the control endpoint is not configured;
+// who may call them is decided by the route table.
+func (h *handler) control(next func(http.ResponseWriter, *http.Request)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if principal(r).Kind != auth.KindSession {
-			h.fail(w, "nodes", auth.ErrForbidden)
-			return
-		}
 		if h.nodes == nil {
 			h.fail(w, "nodes", errControlOff)
 			return

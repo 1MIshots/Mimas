@@ -46,6 +46,7 @@ type Config struct {
 	AuthorizationLeaseTTL time.Duration
 	ShutdownTimeout       time.Duration
 	Control               *Control // nil: no node control endpoint
+	Backup                *Backup  // nil: backup has not been configured
 	AuditRetentionDays    int
 	// WebOrigins are the admin UI origins for browser sessions (ADR-0023);
 	// the API validates them when serve starts. Empty: no cookie sessions.
@@ -62,6 +63,18 @@ type Control struct {
 	CACertFile  string   `json:"ca_cert_file"`
 	ServerNames []string `json:"server_names"`
 }
+
+// Backup has only public age recipients; decryption identities stay off-panel.
+// Serve accepts an incomplete recipient list so an operator can still log in
+// and configure backups. The backup command enforces two distinct recipients.
+type Backup struct {
+	Directory     string   `json:"directory"`
+	Recipients    []string `json:"recipients"`
+	RetentionDays int      `json:"retention_days,omitempty"`
+}
+
+func (Backup) String() string   { return "[backup settings redacted]" }
+func (Backup) GoString() string { return "[backup settings redacted]" }
 
 // secret keeps a credential out of every fmt verb.
 type secret string
@@ -99,6 +112,7 @@ type settings struct {
 	AuditRetentionDays    *int     `json:"audit_retention_days"`
 	ShutdownTimeout       string   `json:"shutdown_timeout"`
 	Control               *Control `json:"control"`
+	Backup                *Backup  `json:"backup"`
 	WebOrigins            []string `json:"web_origins"`
 }
 
@@ -202,6 +216,15 @@ func parseSettings(path string) (Config, settings, error) {
 			return Config{}, settings{}, err
 		}
 		cfg.Control = s.Control
+	}
+	if s.Backup != nil {
+		if s.Backup.RetentionDays == 0 {
+			s.Backup.RetentionDays = 7
+		}
+		if s.Backup.RetentionDays < 7 || s.Backup.RetentionDays > 3650 {
+			return Config{}, settings{}, errors.New("settings: backup.retention_days must be between 7 and 3650")
+		}
+		cfg.Backup = s.Backup
 	}
 	return cfg, s, nil
 }

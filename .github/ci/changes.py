@@ -107,6 +107,9 @@ def classify(entries, exists=os.path.exists):
             elif path.startswith("installer/"):
                 jobs.update({"lint", "go"})
                 trees.append("./installer/...")
+            elif path.startswith("agent/"):
+                jobs.update({"lint", "go"})
+                trees.append("./agent/...")
             elif path.startswith("spikes/") and path.count("/") >= 2:
                 spike = path.split("/")[1]
                 jobs.update({"lint", "go"} | SPIKE_JOBS.get(spike, set()))

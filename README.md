@@ -11,5 +11,7 @@ Self-hosted система управления сетевыми нодами, �
 - Совместимость (только проверенное): [`docs/compatibility.md`](docs/compatibility.md)
 - Продолжение разработки: [`docs/runbooks/development-handoff.md`](docs/runbooks/development-handoff.md)
 - Runbooks: [`docs/runbooks/`](docs/runbooks/)
+- Компоненты агента: [`agent/README.md`](agent/README.md) — журнал команд
+  на SQLite, подготовка части R12 до фазы B.
 
 Лицензия пока не выбрана (см. ADR-0004).

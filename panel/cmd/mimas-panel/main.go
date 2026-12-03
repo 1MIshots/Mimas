@@ -278,6 +278,10 @@ func serve(ctx context.Context, cfg config.Config) error {
 		return err
 	}
 	logger := slog.Default()
+	// Checked before any listener opens (ADR-0023: admin UI origins).
+	if err := api.ValidateWebOrigins(cfg.WebOrigins); err != nil {
+		return fmt.Errorf("settings: web_origins: %w", err)
+	}
 	svc, err := auth.NewService(pool, auth.Hasher{}, auth.DefaultPolicy(), ring)
 	if err != nil {
 		return err
@@ -321,7 +325,14 @@ func serve(ctx context.Context, cfg config.Config) error {
 	mux := http.NewServeMux()
 	mux.Handle("/healthz", health)
 	mux.Handle("/readyz", health)
-	mux.Handle("/api/", api.New(svc, pool, nodeStore, logger))
+	apiHandler, err := api.New(svc, pool, nodeStore, logger, api.Options{WebOrigins: cfg.WebOrigins})
+	if err != nil {
+		if controlListener != nil {
+			_ = controlListener.Close()
+		}
+		return fmt.Errorf("settings: web_origins: %w", err)
+	}
+	mux.Handle("/api/", apiHandler)
 	listener, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
 		if controlListener != nil {

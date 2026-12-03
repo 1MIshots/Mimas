@@ -13,8 +13,8 @@
 - **Claude — шаг 10 A2** (ADR-0026), PR 10а–10д по порядку плана. Трогает
   `panel/internal/server`, `panel/internal/config`, `panel/internal/api`,
   `panel/internal/auth`, `panel/cmd/mimas-panel/main.go`,
-  `panel/mutation_check.py`, `panel/e2e`. 10а — ветка
-  `feat/a2-flood-limits`.
+  `panel/mutation_check.py`, `panel/e2e`. 10а слит (#58); 10б — ветка
+  `feat/a2-admin-listener`.
 - **Codex — две задачи без пересечения с шагом 10:**
   1. **R12, отключение питания** (ветка от `main`, например
      `feat/agent-power-loss`): проверка, что журналы `agent/journal`,

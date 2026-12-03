@@ -31,6 +31,10 @@ func newToken(kind Kind) (string, error) {
 }
 
 // kindOf validates the exact shape before any database lookup.
+// TokenKind tells the kind of a well-formed token from its prefix, without
+// the database; a listener refuses the other kind before a lookup (ADR-0026).
+func TokenKind(token string) (Kind, bool) { return kindOf(token) }
+
 func kindOf(token string) (Kind, bool) {
 	for _, kind := range []Kind{KindSetup, KindSession, KindAPI} {
 		body, found := strings.CutPrefix(token, string(kind))

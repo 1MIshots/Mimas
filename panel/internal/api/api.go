@@ -10,6 +10,7 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -44,6 +45,7 @@ type handler struct {
 	ledger  *usage.Store
 	logger  *slog.Logger
 	web     web
+	class   Class
 	confirm confirmer
 	paths   *http.ServeMux      // route paths without methods: tells 405 from 404
 	methods map[string][]string // the methods of each route path
@@ -61,12 +63,25 @@ func newAPI(svc *auth.Service, pool *pgxpool.Pool, nodeStore *nodes.Store, logge
 	if err != nil {
 		return nil, err
 	}
+	switch opts.Class {
+	case ClassAll:
+	case ClassAdmin:
+		if !w.enabled() {
+			return nil, errors.New("the admin listener needs the admin origin")
+		}
+	case ClassIntegration:
+		if w.enabled() {
+			return nil, errors.New("the integration listener has no browser sessions")
+		}
+	default:
+		return nil, fmt.Errorf("unknown route class %d", opts.Class)
+	}
 	h := &handler{svc: svc, pool: pool, rights: entitlements.New(pool), nodes: nodeStore, cmds: commands.New(pool),
-		access: accessstate.New(pool), ledger: usage.New(pool), logger: logger, web: w, confirm: confirm}
+		access: accessstate.New(pool), ledger: usage.New(pool), logger: logger, web: w, class: opts.Class, confirm: confirm}
 	mux := http.NewServeMux()
 	h.paths = http.NewServeMux()
 	h.methods = map[string][]string{}
-	for _, rt := range h.routes() {
+	for _, rt := range h.table(opts.Class) {
 		mux.Handle(rt.pattern, h.guard(rt))
 		method, path, _ := strings.Cut(rt.pattern, " ")
 		if _, seen := h.methods[path]; !seen {
@@ -75,6 +90,9 @@ func newAPI(svc *auth.Service, pool *pgxpool.Pool, nodeStore *nodes.Store, logge
 		h.methods[path] = append(h.methods[path], method)
 	}
 	mux.HandleFunc("/", h.notFound)
+	if opts.Class == ClassAdmin {
+		return h.secure(h.adminHost(mux)), nil
+	}
 	return h.secure(mux), nil
 }
 

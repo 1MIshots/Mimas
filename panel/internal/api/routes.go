@@ -28,9 +28,28 @@ const anyToken = "*"
 
 type route struct {
 	pattern string
+	class   Class
 	access
 	handle http.HandlerFunc
 }
+
+// Class says on which listener a route exists (ADR-0026 п. 2): an admin
+// route on the administrator's own listener, an integration route on
+// `listen` for the bot's panel. Every route has exactly one class; a pattern
+// both have is two routes, each with its own access.
+type Class int
+
+const (
+	// ClassAll serves every route on one listener, as in A1: the panel runs
+	// without an `admin` block. It is not the class of any route.
+	ClassAll Class = iota
+	// ClassAdmin: the UI and the administrative API, administrator sessions
+	// only.
+	ClassAdmin
+	// ClassIntegration: the Entitlement API and the token reads, API tokens
+	// only (ADR-0026 п. 3).
+	ClassIntegration
+)
 
 var (
 	everyRole      = []auth.Role{auth.RoleAdministrator, auth.RoleOperator, auth.RoleReadOnly}
@@ -50,40 +69,75 @@ var (
 // password and TOTP (п.3, the last row of the matrix).
 func (h *handler) routes() []route {
 	return []route{
-		{"POST /api/v1/setup", access{public: true}, h.setup},
-		{"POST /api/v1/sessions", access{public: true}, h.login},
-		{"DELETE /api/v1/sessions/current", access{roles: everyRole, stages: everyStage}, h.logout},
-		{"POST /api/v1/sessions/current/second-factor", access{roles: everyRole, stages: secondFactor}, h.secondFactor},
-		{"POST /api/v1/sessions/current/confirmation", access{roles: everyRole}, h.confirmSession},
-		{"GET /api/v1/whoami", access{roles: everyRole, tokens: anyToken, stages: everyStage}, h.whoami},
-		{"PUT /api/v1/me/password", access{roles: everyRole}, h.changePassword},
-		{"GET /api/v1/me/totp", access{roles: everyRole}, h.totpStatus},
-		{"POST /api/v1/me/totp/enrollment", access{roles: everyRole, stages: enrolling, confirm: true}, h.startEnrollment},
-		{"POST /api/v1/me/totp/enrollment/confirm", access{roles: everyRole, stages: enrolling}, h.confirmEnrollment},
-		{"POST /api/v1/me/totp/disable", access{roles: everyRole}, h.disableTOTP},
-		{"POST /api/v1/me/recovery-codes", access{roles: everyRole, confirm: true}, h.replaceRecoveryCodes},
-		{"GET /api/v1/admins", access{roles: administrators}, h.listAdmins},
-		{"POST /api/v1/admins", access{roles: administrators, confirm: true}, h.createAdmin},
-		{"PATCH /api/v1/admins/{id}", access{roles: administrators, confirm: true}, h.updateAdmin},
-		{"POST /api/v1/api-tokens", access{roles: administrators, confirm: true}, h.createToken},
-		{"GET /api/v1/api-tokens", access{roles: administrators}, h.listTokens},
-		{"DELETE /api/v1/api-tokens/{id}", access{roles: administrators, confirm: true}, h.revokeToken},
-		{"GET /api/v1/users", access{roles: everyRole, tokens: auth.ScopeUsersRead}, h.listUsers},
-		{"GET /api/v1/audit", access{roles: everyRole}, h.listAudit},
-		{"POST /api/v1/audit/export", access{roles: administrators, confirm: true}, h.exportAudit},
-		{"PUT /api/v1/entitlements/{external_id}", access{tokens: auth.ScopeEntitlementsWrite}, h.putEntitlement},
-		{"GET /api/v1/entitlements/{external_id}", access{tokens: auth.ScopeEntitlementsRead}, h.getEntitlement},
-		{"GET /api/v1/entitlements", access{tokens: auth.ScopeEntitlementsRead}, h.listEntitlements},
-		{"GET /api/v1/entitlements/{external_id}/usage", access{tokens: auth.ScopeEntitlementsRead}, h.entitlementUsage},
-		{"POST /api/v1/nodes", access{roles: nodeWriters}, h.control(h.createNode)},
-		{"GET /api/v1/nodes", access{roles: everyRole}, h.control(h.listNodes)},
-		{"POST /api/v1/nodes/{id}/enrollment-tokens", access{roles: nodeWriters}, h.control(h.enrollmentToken)},
-		{"DELETE /api/v1/nodes/{id}/certificate", access{roles: nodeWriters}, h.control(h.revokeNodeCertificate)},
-		{"POST /api/v1/nodes/{id}/commands", access{roles: nodeWriters}, h.control(h.enqueueCommand)},
-		{"GET /api/v1/nodes/{id}/commands", access{roles: everyRole}, h.control(h.listCommands)},
-		{"POST /api/v1/nodes/{id}/commands/{command_id}/resolve", access{roles: administrators, confirm: true}, h.control(h.resolveCommand)},
-		{"GET /api/v1/nodes/{id}/access", access{roles: everyRole}, h.control(h.nodeAccess)},
+		{"POST /api/v1/setup", ClassAdmin, access{public: true}, h.setup},
+		{"POST /api/v1/sessions", ClassAdmin, access{public: true}, h.login},
+		{"DELETE /api/v1/sessions/current", ClassAdmin, access{roles: everyRole, stages: everyStage}, h.logout},
+		{"POST /api/v1/sessions/current/second-factor", ClassAdmin, access{roles: everyRole, stages: secondFactor}, h.secondFactor},
+		{"POST /api/v1/sessions/current/confirmation", ClassAdmin, access{roles: everyRole}, h.confirmSession},
+		{"GET /api/v1/whoami", ClassAdmin, access{roles: everyRole, stages: everyStage}, h.whoami},
+		{"GET /api/v1/whoami", ClassIntegration, access{tokens: anyToken}, h.whoami},
+		{"PUT /api/v1/me/password", ClassAdmin, access{roles: everyRole}, h.changePassword},
+		{"GET /api/v1/me/totp", ClassAdmin, access{roles: everyRole}, h.totpStatus},
+		{"POST /api/v1/me/totp/enrollment", ClassAdmin, access{roles: everyRole, stages: enrolling, confirm: true}, h.startEnrollment},
+		{"POST /api/v1/me/totp/enrollment/confirm", ClassAdmin, access{roles: everyRole, stages: enrolling}, h.confirmEnrollment},
+		{"POST /api/v1/me/totp/disable", ClassAdmin, access{roles: everyRole}, h.disableTOTP},
+		{"POST /api/v1/me/recovery-codes", ClassAdmin, access{roles: everyRole, confirm: true}, h.replaceRecoveryCodes},
+		{"GET /api/v1/admins", ClassAdmin, access{roles: administrators}, h.listAdmins},
+		{"POST /api/v1/admins", ClassAdmin, access{roles: administrators, confirm: true}, h.createAdmin},
+		{"PATCH /api/v1/admins/{id}", ClassAdmin, access{roles: administrators, confirm: true}, h.updateAdmin},
+		{"POST /api/v1/api-tokens", ClassAdmin, access{roles: administrators, confirm: true}, h.createToken},
+		{"GET /api/v1/api-tokens", ClassAdmin, access{roles: administrators}, h.listTokens},
+		{"DELETE /api/v1/api-tokens/{id}", ClassAdmin, access{roles: administrators, confirm: true}, h.revokeToken},
+		{"GET /api/v1/users", ClassAdmin, access{roles: everyRole}, h.listUsers},
+		{"GET /api/v1/users", ClassIntegration, access{tokens: auth.ScopeUsersRead}, h.listUsers},
+		{"GET /api/v1/audit", ClassAdmin, access{roles: everyRole}, h.listAudit},
+		{"POST /api/v1/audit/export", ClassAdmin, access{roles: administrators, confirm: true}, h.exportAudit},
+		{"PUT /api/v1/entitlements/{external_id}", ClassIntegration, access{tokens: auth.ScopeEntitlementsWrite}, h.putEntitlement},
+		{"GET /api/v1/entitlements/{external_id}", ClassIntegration, access{tokens: auth.ScopeEntitlementsRead}, h.getEntitlement},
+		{"GET /api/v1/entitlements", ClassIntegration, access{tokens: auth.ScopeEntitlementsRead}, h.listEntitlements},
+		{"GET /api/v1/entitlements/{external_id}/usage", ClassIntegration, access{tokens: auth.ScopeEntitlementsRead}, h.entitlementUsage},
+		{"POST /api/v1/nodes", ClassAdmin, access{roles: nodeWriters}, h.control(h.createNode)},
+		{"GET /api/v1/nodes", ClassAdmin, access{roles: everyRole}, h.control(h.listNodes)},
+		{"POST /api/v1/nodes/{id}/enrollment-tokens", ClassAdmin, access{roles: nodeWriters}, h.control(h.enrollmentToken)},
+		{"DELETE /api/v1/nodes/{id}/certificate", ClassAdmin, access{roles: nodeWriters}, h.control(h.revokeNodeCertificate)},
+		{"POST /api/v1/nodes/{id}/commands", ClassAdmin, access{roles: nodeWriters}, h.control(h.enqueueCommand)},
+		{"GET /api/v1/nodes/{id}/commands", ClassAdmin, access{roles: everyRole}, h.control(h.listCommands)},
+		{"POST /api/v1/nodes/{id}/commands/{command_id}/resolve", ClassAdmin, access{roles: administrators, confirm: true}, h.control(h.resolveCommand)},
+		{"GET /api/v1/nodes/{id}/access", ClassAdmin, access{roles: everyRole}, h.control(h.nodeAccess)},
 	}
+}
+
+// table returns the routes a listener of the class serves. The single A1
+// listener serves a pattern both classes have as one route that admits
+// either's callers.
+func (h *handler) table(class Class) []route {
+	var routes []route
+	index := map[string]int{}
+	for _, rt := range h.routes() {
+		if class != ClassAll {
+			if rt.class == class {
+				routes = append(routes, rt)
+			}
+			continue
+		}
+		i, seen := index[rt.pattern]
+		if !seen {
+			index[rt.pattern] = len(routes)
+			routes = append(routes, rt)
+			continue
+		}
+		merged := &routes[i]
+		merged.roles = append(slices.Clone(merged.roles), rt.roles...)
+		if merged.stages == nil {
+			merged.stages = rt.stages
+		}
+		if merged.tokens == "" {
+			merged.tokens = rt.tokens
+		}
+		merged.public = merged.public || rt.public
+		merged.confirm = merged.confirm || rt.confirm
+	}
+	return routes
 }
 
 func (a access) allows(p auth.Principal) bool {

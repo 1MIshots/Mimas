@@ -43,6 +43,7 @@ const (
 	// headers, so the default of `listen` stays under 50 MiB.
 	DefaultMaxConnections        = 512
 	DefaultControlMaxConnections = 1024 // one long-lived connection per node
+	DefaultAdminMaxConnections   = 64   // one administrator's browser through a tunnel
 	MinMaxConnections            = 16
 	MaxMaxConnections            = 65536
 )
@@ -63,6 +64,7 @@ type Config struct {
 	ShutdownTimeout       time.Duration
 	Connections           Connections // of `listen`
 	Control               *Control    // nil: no node control endpoint
+	Admin                 *Admin      // nil: the admin routes stay on `listen` (A1)
 	Backup                *Backup     // nil: backup has not been configured
 	AuditRetentionDays    int
 	// WebOrigins are the admin UI origins for browser sessions (ADR-0023);
@@ -92,6 +94,43 @@ func (c Control) Connections() Connections {
 	}
 	if c.MaxConnectionsPerAddress != nil {
 		limits.MaxPerAddress = *c.MaxConnectionsPerAddress
+	}
+	return limits
+}
+
+// Admin configures the administrator's own listener (ADR-0026 п. 1): HTTPS
+// on a loopback address under the admin hostname, reached through an SSH
+// tunnel. The admin routes leave `listen` then; the key file holds a secret,
+// only its path is part of the settings.
+type Admin struct {
+	Hostname     string `json:"hostname"`
+	TunnelListen string `json:"tunnel_listen"`
+	TLSCertFile  string `json:"tls_cert_file"`
+	TLSKeyFile   string `json:"tls_key_file"`
+	// Connection limits of the admin listener; parsing fills the defaults.
+	MaxConnections           *int `json:"max_connections,omitempty"`
+	MaxConnectionsPerAddress *int `json:"max_connections_per_address,omitempty"`
+}
+
+// Origin is the address of the admin UI in the browser:
+// https://<hostname>:<tunnel port>, without the port when it is 443. The SSH
+// tunnel forwards the same port on the administrator's computer.
+func (a Admin) Origin() string {
+	_, port, _ := net.SplitHostPort(a.TunnelListen)
+	if port == "443" {
+		return "https://" + a.Hostname
+	}
+	return "https://" + net.JoinHostPort(a.Hostname, port)
+}
+
+// Connections returns the connection limits of the admin listener.
+func (a Admin) Connections() Connections {
+	limits := Connections{}
+	if a.MaxConnections != nil {
+		limits.Max = *a.MaxConnections
+	}
+	if a.MaxConnectionsPerAddress != nil {
+		limits.MaxPerAddress = *a.MaxConnectionsPerAddress
 	}
 	return limits
 }
@@ -144,6 +183,7 @@ type settings struct {
 	AuditRetentionDays    *int     `json:"audit_retention_days"`
 	ShutdownTimeout       string   `json:"shutdown_timeout"`
 	Control               *Control `json:"control"`
+	Admin                 *Admin   `json:"admin"`
 	Backup                *Backup  `json:"backup"`
 	WebOrigins            []string `json:"web_origins"`
 	MaxConnections        *int     `json:"max_connections"`
@@ -261,6 +301,20 @@ func parseSettings(path string) (Config, settings, error) {
 		s.Control.MaxConnections, s.Control.MaxConnectionsPerAddress = &limits.Max, &limits.MaxPerAddress
 		cfg.Control = s.Control
 	}
+	if s.Admin != nil {
+		if err := validateAdmin(*s.Admin); err != nil {
+			return Config{}, settings{}, err
+		}
+		if len(s.WebOrigins) != 0 {
+			return Config{}, settings{}, errors.New("settings: web_origins must be empty with an admin block: the admin origin follows from admin.hostname (ADR-0026)")
+		}
+		limits, err := connectionLimits(s.Admin.MaxConnections, s.Admin.MaxConnectionsPerAddress, DefaultAdminMaxConnections)
+		if err != nil {
+			return Config{}, settings{}, fmt.Errorf("settings: admin: %w", err)
+		}
+		s.Admin.MaxConnections, s.Admin.MaxConnectionsPerAddress = &limits.Max, &limits.MaxPerAddress
+		cfg.Admin = s.Admin
+	}
 	if s.Backup != nil {
 		if s.Backup.RetentionDays == 0 {
 			s.Backup.RetentionDays = 7
@@ -320,6 +374,44 @@ func validateControl(c Control) error {
 		}
 	}
 	return nil
+}
+
+// validateAdmin: the tunnel address is a loopback IP with an explicit port,
+// so the admin listener is never reachable from outside by a setting; the
+// hostname is a lower-case DNS name (the browser's cookie and the Host check
+// are bound to it).
+func validateAdmin(a Admin) error {
+	if err := validateListen(a.TunnelListen); err != nil {
+		return fmt.Errorf("admin: tunnel_listen: %w", err)
+	}
+	host, _, _ := net.SplitHostPort(a.TunnelListen)
+	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
+		return errors.New("settings: admin: tunnel_listen must be a loopback IP address (127.0.0.1 or [::1]) with a port")
+	}
+	if !validHostname(a.Hostname) {
+		return errors.New("settings: admin: hostname must be a lower-case DNS name such as admin.example.com")
+	}
+	if a.TLSCertFile == "" || a.TLSKeyFile == "" {
+		return errors.New("settings: admin: tls_cert_file and tls_key_file are required")
+	}
+	return nil
+}
+
+func validHostname(name string) bool {
+	if len(name) == 0 || len(name) > 253 || net.ParseIP(name) != nil {
+		return false
+	}
+	for _, label := range strings.Split(name, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, r := range label {
+			if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // readPrivate reads a one-line secret file that only its owner may read.

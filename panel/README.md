@@ -23,8 +23,13 @@
   "migrate_database_url_file": "/etc/mimas/migrate-database-url",
   "authorization_lease_ttl": "<значение после измерений восстановления>",
   "audit_retention_days": 365,
-  "web_origins": ["https://admin.example.com:8443"],
   "max_connections": 512,
+  "admin": {
+    "hostname": "admin.example.com",
+    "tunnel_listen": "127.0.0.1:8443",
+    "tls_cert_file": "/etc/mimas/admin.crt",
+    "tls_key_file": "/etc/mimas/admin.key"
+  },
   "shutdown_timeout": "10s"
 }
 ```
@@ -48,12 +53,28 @@
   одной записью `login.failed.unknown` за 15 минут; имени нет ни в журнале,
   ни в счётчике окон. Счётчик блокировки перебора (ADR-0017) хранит не
   имя, а его HMAC-SHA-256 под ключом `login-throttle` (ADR-0028).
-- `web_origins` — точные адреса админки в браузере (`https://имя` или
-  `https://имя:порт`, строчными буквами, без пути и без `:443`; ADR-0023).
+- `web_origins` — только без блока `admin` (режим A1): точные адреса
+  админки в браузере (`https://имя` или `https://имя:порт`, строчными
+  буквами, без пути и без `:443`; ADR-0023).
   Только с ними работает вход через cookie; запрос с cookie на другой адрес
   (`Host`) или со страницы другого адреса (`Origin`) отклоняется. Без поля
   вход через браузер выключен, Bearer-сессии и API-токены работают.
 - `listen` — явный адрес и порт. Наружу панель выходит через Nginx.
+- `admin` — отдельный вход администратора (ADR-0026, шаг 10б). Если блок
+  есть, вход, UI и API администратора работают только на `tunnel_listen`
+  по HTTPS, а на `listen` остаются API бота (`/api/v1/entitlements…`,
+  `whoami`, `users` по API-токену), `/healthz` и `/readyz`.
+  - `hostname` — имя админки строчными буквами;
+  - `tunnel_listen` — только loopback-IP с портом, вход через SSH-туннель;
+  - `tls_cert_file` и `tls_key_file` — сертификат на это имя и ключ с
+    правами `600`; обновлённый сертификат панель подхватывает сама, без
+    перезапуска;
+  - `max_connections` — по умолчанию 64.
+  Адрес в браузере — `https://<hostname>:<порт tunnel_listen>`. Запрос с
+  другим `Host` получает 403 до проверки пароля. С блоком `admin` поле
+  `web_origins` не задаётся. Без блока всё работает как в A1, на `listen`,
+  с предупреждением в журнале. Отчёт —
+  [`ADMIN-LISTENER-REPORT.md`](ADMIN-LISTENER-REPORT.md).
 - `max_connections` — сколько соединений `listen` держит одновременно, по
   умолчанию 512, от 16 до 65536; лишние закрываются сразу (ADR-0026 п. 12,
   защита памяти от потока запросов). `max_connections_per_address` —

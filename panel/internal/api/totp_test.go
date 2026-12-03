@@ -43,7 +43,7 @@ func TestRestrictedSessionsReachOnlyTheirRoutes(t *testing.T) {
 	fresh := e.expect(e.do("POST", "/api/v1/sessions", "", map[string]string{"username": "fresh", "password": password}), 201, "login").body
 	sessions := map[auth.Stage]string{auth.StageSecondFactor: waiting["token"].(string), auth.StageEnrollment: fresh["token"].(string)}
 	h := &handler{}
-	for _, rt := range h.routes() {
+	for _, rt := range h.table(ClassAll) {
 		if rt.public || rt.pattern == "DELETE /api/v1/sessions/current" {
 			continue
 		}

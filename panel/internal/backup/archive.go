@@ -264,6 +264,10 @@ func Write(ctx context.Context, dst io.Writer, recipients []string, manifest Man
 // Verify authenticates the complete age stream before parsing any tar header.
 // The only temporary file contains ciphertext, is opened once and stays private.
 func Verify(ctx context.Context, src io.Reader, identities []age.Identity, expectedSHA256, tempDir string) (Manifest, error) {
+	return verifyArchive(ctx, src, identities, expectedSHA256, tempDir, nil)
+}
+
+func verifyArchive(ctx context.Context, src io.Reader, identities []age.Identity, expectedSHA256, tempDir string, use func(Manifest, io.Reader) error) (Manifest, error) {
 	want, err := hex.DecodeString(expectedSHA256)
 	if err != nil || len(want) != sha256.Size || len(identities) == 0 || len(identities) > 1024 || src == nil {
 		return Manifest{}, ErrArchive
@@ -309,6 +313,19 @@ func Verify(ctx context.Context, src io.Reader, identities []age.Identity, expec
 	manifest, err := archiveReadTar(ctx, plain)
 	if err != nil {
 		return Manifest{}, archiveFailure(ctx)
+	}
+	if use != nil {
+		// Use the very same private ciphertext after the complete validation.
+		if _, err := spool.Seek(0, io.SeekStart); err != nil {
+			return Manifest{}, ErrArchive
+		}
+		plain, err := age.Decrypt(spool, identities...)
+		if err != nil {
+			return Manifest{}, ErrArchive
+		}
+		if err := use(manifest, plain); err != nil {
+			return Manifest{}, err
+		}
 	}
 	return manifest, nil
 }

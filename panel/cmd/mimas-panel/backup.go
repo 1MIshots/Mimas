@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -8,7 +9,6 @@ import (
 	"os"
 	"runtime"
 	"runtime/debug"
-	"strings"
 
 	"filippo.io/age"
 	"github.com/1mishots/mimas/panel/internal/backup"
@@ -59,9 +59,9 @@ func createBackup(ctx context.Context, cfg config.Config, out string) error {
 	return err
 }
 
-func verifyBackup(ctx context.Context, path, identityPath, digest string) error {
+func checkBackupFile(ctx context.Context, command, path, identityPath, digest string) error {
 	if path == "" || identityPath == "" || digest == "" {
-		return errors.New("verify-backup needs -in, -identity-file and a trusted -sha256; run it off-panel")
+		return fmt.Errorf("%s needs -in, -identity-file and a trusted -sha256; run it off-panel", command)
 	}
 	f, err := os.Open(identityPath)
 	if err != nil {
@@ -78,7 +78,7 @@ func verifyBackup(ctx context.Context, path, identityPath, digest string) error 
 	if err != nil || len(data) > 65536 {
 		return errors.New("cannot read private age identity file")
 	}
-	identities, err := age.ParseIdentities(strings.NewReader(string(data)))
+	identities, err := age.ParseIdentities(bytes.NewReader(data))
 	if err != nil {
 		return errors.New("invalid age identity file")
 	}
@@ -87,6 +87,19 @@ func verifyBackup(ctx context.Context, path, identityPath, digest string) error 
 		return errors.New("cannot open encrypted backup")
 	}
 	defer archive.Close()
+	if command == "rehearse-backup" {
+		m, err := backup.Rehearse(ctx, archive, identities, digest, "")
+		if err != nil {
+			return err
+		}
+		ca := "absent from backup"
+		if len(m.Parts) == 4 {
+			ca = "verified"
+		}
+		fmt.Printf("backup rehearsal passed: schema %d, control epoch %d, %d node records, KEK verified, CA %s; temporary cluster removed\n",
+			m.SchemaVersion, m.ControlEpoch, len(m.Nodes), ca)
+		return nil
+	}
 	m, err := backup.Verify(ctx, archive, identities, digest, "")
 	if err != nil {
 		return err

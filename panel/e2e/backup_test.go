@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -77,16 +78,38 @@ func TestEncryptedBackupCommandsWithTheRealBinary(t *testing.T) {
 	if !strings.Contains(output, "SHA-256: "+digest) {
 		t.Fatal("CLI did not report the ciphertext digest")
 	}
-	for i, identity := range []*age.X25519Identity{first, second} {
-		identityFile := filepath.Join(t.TempDir(), "identity")
-		if err := os.WriteFile(identityFile, []byte(identity.String()+"\n"), 0600); err != nil {
+	t.Run("verify_recipients", func(t *testing.T) {
+		for i, identity := range []*age.X25519Identity{first, second} {
+			identityFile := filepath.Join(t.TempDir(), "identity")
+			if err := os.WriteFile(identityFile, []byte(identity.String()+"\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			verified := keyCommand(t, binary, "verify-backup", "-in", path, "-identity-file", identityFile, "-sha256", digest, "-config", filepath.Join(t.TempDir(), "no-config"))
+			if !strings.Contains(verified, "backup verified:") {
+				t.Fatalf("recipient %d verification missing", i)
+			}
+		}
+	})
+	t.Run("rehearsal", func(t *testing.T) {
+		if runtime.GOOS != "linux" || os.Geteuid() == 0 {
+			t.Skip("rehearsal needs an unprivileged Linux user")
+		}
+		if _, err := exec.LookPath("initdb"); err != nil {
+			if os.Getenv("MIMAS_TEST_REHEARSAL_REQUIRED") == "1" {
+				t.Fatal(err)
+			}
+			t.Skip("PostgreSQL 18 server tools are needed for rehearsal")
+		}
+		identity := filepath.Join(t.TempDir(), "identity")
+		if err := os.WriteFile(identity, []byte(first.String()+"\n"), 0600); err != nil {
 			t.Fatal(err)
 		}
-		verified := keyCommand(t, binary, "verify-backup", "-in", path, "-identity-file", identityFile, "-sha256", digest, "-config", filepath.Join(t.TempDir(), "no-config"))
-		if !strings.Contains(verified, "backup verified:") {
-			t.Fatalf("recipient %d verification missing", i)
+		out := keyCommand(t, binary, "rehearse-backup", "-in", path,
+			"-identity-file", identity, "-sha256", digest, "-config", filepath.Join(t.TempDir(), "no-config"))
+		if !strings.Contains(out, "backup rehearsal passed:") || !strings.Contains(out, "temporary cluster removed") {
+			t.Fatalf("rehearsal success missing: %s", out)
 		}
-	}
+	})
 	if _, err := exec.Command(binary, "backup", "-config", cfg, "-out", path).CombinedOutput(); err == nil {
 		t.Fatal("CLI overwrote an existing archive")
 	}

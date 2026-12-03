@@ -139,6 +139,16 @@ func Load(keyPath, certPath string) (*CA, error) {
 	if err != nil {
 		return nil, fmt.Errorf("CA key: %w", err)
 	}
+	defer clear(keyPEM)
+	certPEM, err := os.ReadFile(certPath)
+	if err != nil {
+		return nil, fmt.Errorf("CA certificate: %w", err)
+	}
+	return LoadPEM(keyPEM, certPEM)
+}
+
+// LoadPEM verifies that a CA private key matches its certificate in memory.
+func LoadPEM(keyPEM, certPEM []byte) (*CA, error) {
 	block, _ := pem.Decode(keyPEM)
 	if block == nil || block.Type != "PRIVATE KEY" {
 		return nil, errors.New("CA key: not a PEM PKCS#8 private key")
@@ -150,10 +160,6 @@ func Load(keyPath, certPath string) (*CA, error) {
 	key, ok := parsed.(*ecdsa.PrivateKey)
 	if !ok {
 		return nil, errors.New("CA key: must be ECDSA")
-	}
-	certPEM, err := os.ReadFile(certPath)
-	if err != nil {
-		return nil, fmt.Errorf("CA certificate: %w", err)
 	}
 	block, _ = pem.Decode(certPEM)
 	if block == nil || block.Type != "CERTIFICATE" {

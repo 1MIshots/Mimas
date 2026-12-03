@@ -11,6 +11,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+const snapshotSchemaVersion = `SELECT coalesce(max(version_id),0) FROM public.goose_db_version WHERE is_applied`
+
 var ErrSnapshot = errors.New("cannot obtain a consistent backup snapshot; check schema owner, versions and key registry")
 
 // WithSnapshot exports one repeatable-read, read-only snapshot for pg_dump
@@ -39,13 +41,25 @@ func WithSnapshot(ctx context.Context, pool *pgxpool.Pool, key panelcrypto.Key, 
 	if err != nil {
 		return ErrSnapshot
 	}
-	if err := tx.QueryRow(ctx, `SELECT coalesce(max(version_id),0) FROM public.goose_db_version WHERE is_applied`).Scan(&current); err != nil || current != expected {
+	if err := tx.QueryRow(ctx, snapshotSchemaVersion).Scan(&current); err != nil || current != expected {
 		return ErrSnapshot
 	}
 	m.SchemaVersion = current
 	if err := panelcrypto.ValidateBackupKey(ctx, tx, key); err != nil {
 		return ErrSnapshot
 	}
+	if err := loadSnapshotMarks(ctx, tx, &m); err != nil {
+		return ErrSnapshot
+	}
+	m.CreatedAt = m.CreatedAt.UTC()
+	var id string
+	if err := tx.QueryRow(ctx, `SELECT pg_export_snapshot()`).Scan(&id); err != nil || id == "" {
+		return ErrSnapshot
+	}
+	return dump(id, m)
+}
+
+func loadSnapshotMarks(ctx context.Context, tx pgx.Tx, m *Manifest) error {
 	if err := tx.QueryRow(ctx, `SELECT epoch FROM mimas.control_epoch WHERE singleton`).Scan(&m.ControlEpoch); err != nil {
 		return ErrSnapshot
 	}
@@ -88,10 +102,5 @@ func WithSnapshot(ctx context.Context, pool *pgxpool.Pool, key panelcrypto.Key, 
 	if err != nil || len(m.AccessStates) > 1024 {
 		return ErrSnapshot
 	}
-	m.CreatedAt = m.CreatedAt.UTC()
-	var id string
-	if err := tx.QueryRow(ctx, `SELECT pg_export_snapshot()`).Scan(&id); err != nil || id == "" {
-		return ErrSnapshot
-	}
-	return dump(id, m)
+	return nil
 }

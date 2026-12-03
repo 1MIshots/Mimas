@@ -158,9 +158,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: PostgreSQL 18 dump and restore client (backup integration tests)
+      - name: PostgreSQL 18 client and server binaries (backup and rehearsal)
         run: |
-          if [ ! -x /usr/lib/postgresql/18/bin/pg_dump ]; then
+          if [ ! -x /usr/lib/postgresql/18/bin/initdb ] || [ ! -x /usr/lib/postgresql/18/bin/pg_dump ]; then
             sudo install -d /usr/share/postgresql-common/pgdg
             sudo curl --fail --silent --show-error --location \
               -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
@@ -168,11 +168,18 @@ jobs:
             echo 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main' \
               | sudo tee /etc/apt/sources.list.d/mimas-ci-pgdg.list >/dev/null
             sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends postgresql-client-18
+            sudo apt-get install -y --no-install-recommends postgresql-common
+            # The panel job already has a PostgreSQL service on TCP port 5432.
+            # The rehearsal starts its own Unix-socket-only cluster.
+            echo 'create_main_cluster = false' | sudo tee -a /etc/postgresql-common/createcluster.conf >/dev/null
+            sudo apt-get install -y --no-install-recommends postgresql-18 postgresql-client-18
           fi
           echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
           /usr/lib/postgresql/18/bin/pg_dump --version
           /usr/lib/postgresql/18/bin/pg_restore --version
+          /usr/lib/postgresql/18/bin/initdb --version
+          /usr/lib/postgresql/18/bin/postgres --version
+          echo MIMAS_TEST_REHEARSAL_REQUIRED=1 >> "$GITHUB_ENV"
       - name: Panel tests against PostgreSQL 18 (database required, never skipped)
         env:
           MIMAS_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable

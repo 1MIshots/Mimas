@@ -23,3 +23,10 @@ func ValidateBackupKey(ctx context.Context, tx pgx.Tx, key Key) error {
 	}
 	return err
 }
+
+// ValidateBackupKeyBytes checks the KEK from an already verified backup
+// against the restored registry without writing a key file.
+func ValidateBackupKeyBytes(ctx context.Context, tx pgx.Tx, raw [32]byte) error {
+	defer clear(raw[:])
+	return ValidateBackupKey(ctx, tx, Key{value: raw})
+}

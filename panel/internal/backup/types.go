@@ -1,5 +1,5 @@
-// Package backup creates encrypted, verifiable operator backups (ADR-0002/0003).
-// It does not restore databases or authorize a control-epoch change.
+// Package backup creates and verifies encrypted operator backups and rehearses
+// their restoration in a disposable database (ADR-0002/0003).
 package backup
 
 import (

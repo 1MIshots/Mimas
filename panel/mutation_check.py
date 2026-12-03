@@ -1553,6 +1553,9 @@ def main():
             for item in ("go.mod", "go.sum"):
                 shutil.copyfile(ROOT / item, target / item)
             shutil.copytree(ROOT / "panel", target / "panel", ignore=shutil.ignore_patterns("*.py", "__pycache__"))
+            # Panel tests import the real agent outbox (panel/internal/usage
+            # disk tests, #47); without agent/ every USAGE baseline fails.
+            shutil.copytree(ROOT / "agent", target / "agent", ignore=shutil.ignore_patterns("*.py", "__pycache__"))
             baseline = run(target, package, pattern)
             if baseline.returncode:
                 raise SystemExit("baseline failed for " + name + "\n" + baseline.stdout + baseline.stderr)

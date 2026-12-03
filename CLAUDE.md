@@ -19,11 +19,24 @@ ADR шага 0, шаг 2 (роли БД, срок хранения аудита)
 ревью Codex. Дерево `bbe2367` совпадает с проверенным `3dc66f3`. GitHub CI на
 `main` не подтверждён (лимит Actions). Полный набор 473/473 мутаций пойман
 Codex локально в WSL на коде `bbe2367` (один полный прогон). ADR-0023
-принят; шаги 3 и 5 A2 (роли, учётные записи, веб-сессии, CSRF, каталог
-ошибок) слиты в `main` (#43, `d5d2696`, 2026-12-03); шаг 4 (TOTP) — PR #48,
-ветка `feat/a2-totp`, ждёт ревью Codex.**
+принят, шаги 3 и 5 A2 слиты в `main` (#43, миграция 20). Журналы
+команд и учёта (#46 и #47) и обновление серверного сертификата (#45)
+также в `main` (`4be88ba`); шаг 4 (TOTP) — PR #48, ветка `feat/a2-totp`
+(миграция 21), ждёт ревью Codex.**
 Подробно и с таблицей веток — `docs/PROJECT_STATE.md`; как продолжить
 работу — `docs/HANDOFF.md`.
+
+**Шаг 7 A2 ([#44](https://github.com/1MIshots/Mimas/pull/44)):**
+`backup`, `verify-backup` и `rehearse-backup` проверяют резервную копию
+и её восстановление в одноразовом PostgreSQL 18. Основание — ADR-0002/0003.
+Запуск в `docs/runbooks/backups.md`, проверка в `panel/BACKUP-REPORT.md`.
+Рабочее восстановление и смена эпохи входят в шаги 8–9, ADR-0024
+остаётся проектом.
+
+**Сертификат канала ([#45](https://github.com/1MIshots/Mimas/pull/45)):** серверный
+лист обновляется без перезапуска (ADR-0019). Инструкция —
+`docs/runbooks/control-certificates.md`. Ротация удостоверений нод и CA
+остаётся отдельной частью R17.
 
 - A0 завершена 2026-11-29 (`docs/a0-summary.md`, `docs/a0-exit-review.md`,
   решения владельца — `docs/a0-owner-decisions.md`).
@@ -121,6 +134,8 @@ python3 -m unittest discover -s .github/ci -p 'test_*.py'   # скрипты CI 
 mimas-panel migrate -config …   # миграции вручную; serve отказывает при несовпадении версии схемы
 mimas-panel setup-token -config … -out <новый файл>  # токен установки первого администратора (не печатается)
 mimas-panel init-keys -out <новый файл>  # KEK; rotate-kek / rotate-dek -purpose … — docs/runbooks/encryption-keys.md
+mimas-panel backup -config …   # владелец схемы, два публичных age-получателя; docs/runbooks/backups.md
+mimas-panel verify-backup -in … -identity-file … -sha256 …  # вне панели, без БД; не restore
 go test -run '^$' -fuzz FuzzOverrides -fuzztime 30s ./spikes/a0-05-compiler/
 python3 -m unittest discover -v -s spikes/a0-01-engine -p 'test_*.py'
 bash -n <script.sh>             # синтаксис shell; в CI ещё shellcheck -S error

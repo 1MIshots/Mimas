@@ -12,10 +12,11 @@ import (
 )
 
 // issueToken writes an API token straight into the database as the schema
-// owner. Test harness only: until TOTP (A2 step 4) the program refuses to
-// create API tokens — a dangerous operation without a TOTP confirmation
-// (ADR-0023, the owner's order of introduction) — and the tests check that
-// refusal on the real binary. The token has the program's exact shape.
+// owner. Test harness only, to keep scenarios about other things short:
+// issuing a token through the API is a dangerous operation that needs the
+// session's TOTP confirmation (ADR-0023 п.16), and
+// TestAdministratorScenarioWithTheRealBinary does it that way. The token
+// has the program's exact shape.
 func issueToken(t *testing.T, ownerURL, admin, name, integration string, scopes ...string) (id, token string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -41,19 +42,4 @@ func issueToken(t *testing.T, ownerURL, admin, name, integration string, scopes 
 		t.Fatal(err)
 	}
 	return id, token
-}
-
-// revokeToken revokes an API token in the database as the owner (harness).
-func revokeToken(t *testing.T, ownerURL, id string) {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	pool, err := db.Open(ctx, ownerURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pool.Close()
-	if _, err := pool.Exec(ctx, `UPDATE mimas.api_tokens SET revoked_at = now() WHERE id = $1`, id); err != nil {
-		t.Fatal(err)
-	}
 }

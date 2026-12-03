@@ -78,7 +78,7 @@ func TestNodeEnrollmentWithTheRealBinary(t *testing.T) {
 	c := client{t: t, base: "http://" + listen}
 	const password = "a long administrator passphrase"
 	c.must(201, "POST", "/api/v1/setup", "", map[string]string{"setup_token": strings.TrimSpace(string(setupToken)), "username": "admin", "password": password})
-	session := c.must(201, "POST", "/api/v1/sessions", "", map[string]string{"username": "admin", "password": password})["token"].(string)
+	session := c.login("admin", password, &phone{})
 	nodeID := c.must(201, "POST", "/api/v1/nodes", session, map[string]string{"name": "eu-1"})["id"].(string)
 	issued := c.must(201, "POST", "/api/v1/nodes/"+nodeID+"/enrollment-tokens", session, map[string]string{"expires_in": "1h"})
 	enrollToken := issued["token"].(string)

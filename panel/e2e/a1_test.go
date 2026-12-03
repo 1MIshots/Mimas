@@ -58,14 +58,14 @@ func TestA1FromARightToItsRevocation(t *testing.T) {
 	c := client{t: t, base: "http://" + listen}
 	const password = "the administrator passphrase of step ten"
 	c.must(201, "POST", "/api/v1/setup", "", map[string]string{"setup_token": strings.TrimSpace(string(setupToken)), "username": "admin", "password": password})
-	session := c.must(201, "POST", "/api/v1/sessions", "", map[string]string{"username": "admin", "password": password})["token"].(string)
+	session := c.login("admin", password, &phone{})
 
 	// An empty panel shows no invented nodes, commands or usage (MIM-UX-001).
 	if list := c.must(200, "GET", "/api/v1/nodes", session, nil)["nodes"].([]any); len(list) != 0 {
 		t.Fatalf("nodes of an empty panel: %v", list)
 	}
-	// Until TOTP (A2 step 4) the program refuses to issue API tokens; the
-	// harness writes the integration's token (ADR-0023).
+	// Without this session's TOTP confirmation the program refuses to issue
+	// API tokens (ADR-0023 п.16); the harness writes the integration's token.
 	refused := c.must(403, "POST", "/api/v1/api-tokens", session, map[string]any{"name": "billing", "integration": "billing",
 		"scopes": []string{"entitlements:read", "entitlements:write"}, "expires_in": "720h"})
 	if refused["error"] != "confirmation_required" {
@@ -279,9 +279,9 @@ func TestA1FromARightToItsRevocation(t *testing.T) {
 	for _, ev := range events {
 		authors[ev["action"].(string)] = ev["actor"].(map[string]any)["kind"].(string)
 	}
-	// The integration's token comes from the test harness (until TOTP the
-	// program refuses to issue one), so there is no api_token.create here.
-	for action, kind := range map[string]string{"setup_token.create": "system", "admin.setup": "admin", "session.create": "admin",
+	// The integration's token comes from the test harness (issueToken), so
+	// there is no api_token.create here.
+	for action, kind := range map[string]string{"setup_token.create": "system", "admin.setup": "admin", "session.create": "admin", "totp.enable": "admin",
 		"entitlement.event": "api_token", "node.create": "admin", "node.enroll": "node", "command.enqueue": "admin",
 		"command.finish": "node", "command.expire": "system", "node.certificate.revoke": "admin"} {
 		if got, ok := authors[action]; !ok || got != kind {

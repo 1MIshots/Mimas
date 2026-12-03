@@ -10,20 +10,47 @@ import (
 // Authorization header never exempts it), Origin and Host checks.
 
 type browser struct {
-	cookie, csrf string
+	cookie, csrf, stage string
 }
 
+// webLogin logs username in through the browser with its password and
+// TOTP (enabling it when the account has none) and returns the full
+// cookie session.
 func (e *env) webLogin(username string) browser {
+	e.t.Helper()
+	b := e.webPassword(username)
+	var r response
+	switch b.stage {
+	case "second_factor":
+		r = e.expect(e.request("POST", "/api/v1/sessions/current/second-factor", map[string]string{"code": e.code(username)}, b.headers(nil)),
+			201, "web second factor")
+	case "enrollment":
+		r = e.enroll(username, "", b.headers(nil))
+	default:
+		e.t.Fatalf("web login stage %q", b.stage)
+	}
+	return e.cookieOf(r)
+}
+
+// webPassword is the password step of a browser login: a restricted session.
+func (e *env) webPassword(username string) browser {
 	e.t.Helper()
 	r := e.expect(e.request("POST", "/api/v1/sessions", map[string]any{"username": username, "password": password, "web": true},
 		map[string]string{"Host": testHost, "Origin": testOrigin}), 201, "web login")
+	return e.cookieOf(r)
+}
+
+// cookieOf reads the one session cookie and the CSRF token of a reply.
+func (e *env) cookieOf(r response) browser {
+	e.t.Helper()
 	cookies := r.header.Values("Set-Cookie")
 	if len(cookies) != 1 {
 		e.t.Fatalf("Set-Cookie: %q", cookies)
 	}
 	value, _, _ := strings.Cut(strings.TrimPrefix(cookies[0], sessionCookieName+"="), ";")
 	csrf, _ := r.body["csrf_token"].(string)
-	return browser{cookie: value, csrf: csrf}
+	stage, _ := r.body["stage"].(string)
+	return browser{cookie: value, csrf: csrf, stage: stage}
 }
 
 // headers of a request the admin page makes; change() edits them.

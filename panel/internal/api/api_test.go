@@ -51,6 +51,8 @@ type env struct {
 	logs   *syncBuffer
 	logger *slog.Logger
 	nodes  *nodes.Store
+	clock  *testClock
+	keys   sync.Map // username -> its TOTP key, as the enrollment showed it
 }
 
 func testCtx(t *testing.T) context.Context {
@@ -60,8 +62,9 @@ func testCtx(t *testing.T) context.Context {
 }
 
 // newEnv serves the API with the test stand-in for a TOTP confirmation:
-// dangerous operations pass. newEnvWith(t, noConfirmation{}) serves it as the
-// program does until A2 step 4: they are refused.
+// dangerous operations pass without one. newEnvWith(t, nil) serves it as the
+// program does: the auth service decides, so each needs the session's own
+// confirmation.
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	return newEnvWith(t, confirmedForTests{})
@@ -78,7 +81,10 @@ func newEnvWith(t *testing.T, confirm confirmer) *env {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	svc, err := auth.NewService(pool, auth.Hasher{Iterations: 1000}, auth.DefaultPolicy(), testKeys(t, pool))
+	clock := &testClock{}
+	policy := auth.DefaultPolicy()
+	policy.TOTPClock = clock.now
+	svc, err := auth.NewService(pool, auth.Hasher{Iterations: 1000}, policy, testKeys(t, pool))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +97,7 @@ func newEnvWith(t *testing.T, confirm confirmer) *env {
 	store := nodes.New(pool, ca)
 	srv := httptest.NewServer(AccessLog(logger, mustAPI(t, svc, pool, store, logger, confirm)))
 	t.Cleanup(srv.Close)
-	return &env{t: t, url: srv.URL, svc: svc, pool: pool, logs: logs, logger: logger, nodes: store}
+	return &env{t: t, url: srv.URL, svc: svc, pool: pool, logs: logs, logger: logger, nodes: store, clock: clock}
 }
 
 type response struct {
@@ -165,10 +171,10 @@ func (e *env) setUp() {
 	e.expect(e.do("POST", "/api/v1/setup", "", map[string]string{"setup_token": token, "username": "admin", "password": password}), 201, "setup")
 }
 
+// login gives a full Bearer session of the first administrator.
 func (e *env) login() string {
 	e.t.Helper()
-	r := e.expect(e.do("POST", "/api/v1/sessions", "", map[string]string{"username": "admin", "password": password}), 201, "login")
-	return r.body["token"].(string)
+	return e.sessionFor("admin")
 }
 
 func (e *env) apiToken(session string, scopes ...string) (id, token string) {
@@ -195,10 +201,17 @@ func TestAdministratorScenarioThroughTheAPI(t *testing.T) {
 	e.expect(e.do("POST", "/api/v1/setup", "", map[string]string{"setup_token": setupToken, "username": "other", "password": password}), 409, "second setup")
 
 	r = e.expect(e.do("POST", "/api/v1/sessions", "", map[string]string{"username": "admin", "password": password}), 201, "login")
-	session := r.body["token"].(string)
-	if r.header.Get("Cache-Control") != "no-store" {
-		t.Fatal("token response may be cached")
+	if r.header.Get("Cache-Control") != "no-store" || r.body["stage"] != "enrollment" {
+		t.Fatalf("login reply (cacheable, or not an enrollment session): %s", r.raw)
 	}
+	// TOTP is mandatory (ADR-0023 В3-а): the first login enables it.
+	r = e.enroll("admin", r.body["token"].(string), nil)
+	session := r.body["token"].(string)
+	var recovery []string
+	for _, c := range r.body["recovery_codes"].([]any) {
+		recovery = append(recovery, c.(string))
+	}
+	key, _ := e.keys.Load("admin")
 	r = e.expect(e.do("GET", "/api/v1/whoami", session, nil), 200, "whoami")
 	if r.body["kind"] != "session" || r.body["username"] != "admin" {
 		t.Fatalf("whoami: %s", r.raw)
@@ -225,7 +238,7 @@ func TestAdministratorScenarioThroughTheAPI(t *testing.T) {
 	if !strings.Contains(logs, `"path":"/api/v1/users"`) {
 		t.Fatalf("access log missing: %s", logs)
 	}
-	for _, secret := range []string{password, setupToken, session, apiToken, setupToken[12:], session[10:], apiToken[10:]} {
+	for _, secret := range append([]string{password, setupToken, session, apiToken, setupToken[12:], session[10:], apiToken[10:], key.(string)}, recovery...) {
 		if strings.Contains(logs, secret) {
 			t.Fatalf("log holds a secret:\n%s", logs)
 		}

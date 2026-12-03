@@ -268,7 +268,8 @@ func TestServeSplitsTheAdminAndIntegrationListeners(t *testing.T) {
 
 	p.stop(t)
 	log := p.output.String()
-	for _, want := range []string{"admin listener", "admin certificate reloaded", "listener=admin"} {
+	for _, want := range []string{"admin listener", "admin certificate reloaded", "listener=admin",
+		"integration addresses are not restricted"} {
 		if !strings.Contains(log, want) {
 			t.Fatalf("the log has no %q:\n%s", want, log)
 		}

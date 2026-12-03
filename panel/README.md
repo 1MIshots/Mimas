@@ -30,6 +30,10 @@
     "tls_cert_file": "/etc/mimas/admin.crt",
     "tls_key_file": "/etc/mimas/admin.key"
   },
+  "trusted_proxies": ["127.0.0.1"],
+  "integration": {
+    "allowed_ips": ["203.0.113.7"]
+  },
   "shutdown_timeout": "10s"
 }
 ```
@@ -60,6 +64,20 @@
   (`Host`) или со страницы другого адреса (`Origin`) отклоняется. Без поля
   вход через браузер выключен, Bearer-сессии и API-токены работают.
 - `listen` — явный адрес и порт. Наружу панель выходит через Nginx.
+- `trusted_proxies` — адреса или префиксы CIDR прокси перед `listen`
+  (обычно Nginx на той же машине: `127.0.0.1`), до 64 записей. Только от
+  них читается `X-Forwarded-For`, справа налево: клиент — первый справа
+  адрес не из списка. От остальных заголовок не читается. Запрос от
+  прокси без заголовка или с испорченным заголовком — 400
+  `forwarded_for_invalid`. В Nginx: `proxy_set_header X-Forwarded-For
+  $proxy_add_x_forwarded_for;` (или `$remote_addr`). По умолчанию пусто
+  (шаг 10в-2).
+- `integration.allowed_ips` — адреса панели бота, до 64 записей (адреса
+  или префиксы CIDR). Запрос к `listen` с другого адреса получает 403
+  `address_not_allowed` до проверки токена. Пустой список — адрес не
+  ограничен (токен нужен всегда), в журнале предупреждение. Блок
+  `integration` задаётся только вместе с блоком `admin`. Отчёт —
+  [`CLIENT-ADDRESS-REPORT.md`](CLIENT-ADDRESS-REPORT.md).
 - `admin` — отдельный вход администратора (ADR-0026, шаг 10б). Если блок
   есть, вход, UI и API администратора работают только на `tunnel_listen`
   по HTTPS, а на `listen` остаются API бота (`/api/v1/entitlements…`,

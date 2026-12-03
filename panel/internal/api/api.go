@@ -15,6 +15,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"regexp"
 	"strconv"
 	"strings"
@@ -46,6 +47,8 @@ type handler struct {
 	logger  *slog.Logger
 	web     web
 	class   Class
+	proxies []netip.Prefix // trusted proxies in front of this listener
+	allowed []netip.Prefix // the integration list; nil: not restricted
 	confirm confirmer
 	paths   *http.ServeMux      // route paths without methods: tells 405 from 404
 	methods map[string][]string // the methods of each route path
@@ -69,6 +72,9 @@ func newAPI(svc *auth.Service, pool *pgxpool.Pool, nodeStore *nodes.Store, logge
 		if !w.enabled() {
 			return nil, errors.New("the admin listener needs the admin origin")
 		}
+		if opts.TrustedProxies != nil || opts.AllowedIPs != nil {
+			return nil, errors.New("no proxy and no integration list on an admin listener")
+		}
 	case ClassIntegration:
 		if w.enabled() {
 			return nil, errors.New("the integration listener has no browser sessions")
@@ -76,8 +82,12 @@ func newAPI(svc *auth.Service, pool *pgxpool.Pool, nodeStore *nodes.Store, logge
 	default:
 		return nil, fmt.Errorf("unknown route class %d", opts.Class)
 	}
+	if opts.AllowedIPs != nil && opts.Class != ClassIntegration {
+		return nil, errors.New("the integration list is only for the integration listener")
+	}
 	h := &handler{svc: svc, pool: pool, rights: entitlements.New(pool), nodes: nodeStore, cmds: commands.New(pool),
-		access: accessstate.New(pool), ledger: usage.New(pool), logger: logger, web: w, class: opts.Class, confirm: confirm}
+		access: accessstate.New(pool), ledger: usage.New(pool), logger: logger, web: w, class: opts.Class,
+		proxies: opts.TrustedProxies, allowed: opts.AllowedIPs, confirm: confirm}
 	mux := http.NewServeMux()
 	h.paths = http.NewServeMux()
 	h.methods = map[string][]string{}
@@ -93,7 +103,7 @@ func newAPI(svc *auth.Service, pool *pgxpool.Pool, nodeStore *nodes.Store, logge
 	if opts.Class == ClassAdmin {
 		return h.secure(h.adminHost(mux)), nil
 	}
-	return h.secure(mux), nil
+	return h.secure(h.clientAddress(mux)), nil
 }
 
 type principalKey struct{}

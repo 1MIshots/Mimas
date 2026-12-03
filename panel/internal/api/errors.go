@@ -126,6 +126,12 @@ var (
 	codeHostNotAllowed = define("host_not_allowed", http.StatusForbidden,
 		"Запрос пришёл не на адрес админки.", "The request did not come to the admin address.",
 		"Откройте админку по её адресу.", "Open the admin by its address.")
+	codeAddressNotAllowed = define("address_not_allowed", http.StatusForbidden,
+		"Адрес клиента не входит в список разрешённых.", "The client address is not on the allowed list.",
+		"Проверьте integration.allowed_ips в настройках панели.", "Check integration.allowed_ips in the panel settings.")
+	codeForwardedFor = define("forwarded_for_invalid", http.StatusBadRequest,
+		"Запрос от доверенного прокси без верного X-Forwarded-For.", "A request from a trusted proxy without a valid X-Forwarded-For.",
+		"Настройте прокси так, чтобы он передавал адрес клиента в X-Forwarded-For.", "Make the proxy pass the client address in X-Forwarded-For.")
 	codeAmbiguous = define("ambiguous_credentials", http.StatusBadRequest,
 		"В запросе сразу cookie сессии и заголовок Authorization.", "The request carries both a session cookie and an Authorization header.",
 		"Используйте один способ входа.", "Use one way of authentication.")
@@ -151,6 +157,8 @@ var (
 	// Errors of the request checks of this package.
 	errNeedsConfirmation = errors.New("the operation needs a fresh TOTP confirmation")
 	errWrongHost         = errors.New("the request did not come to an admin address")
+	errAddressNotAllowed = errors.New("the client address is not on integration.allowed_ips")
+	errForwardedFor      = errors.New("a request from a trusted proxy needs a valid X-Forwarded-For")
 	errBothCredentials   = errors.New("a session cookie and an Authorization header in one request")
 	errNoWebSessions     = errors.New("browser sessions are not configured")
 	errMethod            = errors.New("this endpoint does not accept the method")
@@ -241,6 +249,10 @@ func classify(w http.ResponseWriter, err error) (*apiError, string) {
 		return codeCSRF, err.Error()
 	case errors.Is(err, errWrongHost):
 		return codeHostNotAllowed, err.Error()
+	case errors.Is(err, errAddressNotAllowed):
+		return codeAddressNotAllowed, err.Error()
+	case errors.Is(err, errForwardedFor):
+		return codeForwardedFor, err.Error()
 	case errors.Is(err, errBothCredentials):
 		return codeAmbiguous, err.Error()
 	case errors.Is(err, errNoWebSessions):

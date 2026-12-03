@@ -14,8 +14,9 @@
   `panel/internal/server`, `panel/internal/config`, `panel/internal/api`,
   `panel/internal/auth`, `panel/cmd/mimas-panel/main.go`,
   `panel/mutation_check.py`, `panel/e2e`. 10а слит (#58), 10б слит (#61);
-  10в-1 слит (#65); 10в-2 (`trusted_proxies`, `integration.allowed_ips`) —
-  ветка `feat/a2-client-address`, затем 10в-3 (частота). Claude также
+  10в-1 слит (#65); 10в-2 (`trusted_proxies`, `integration.allowed_ips`,
+  `panel/CLIENT-ADDRESS-REPORT.md`) — ветка `feat/a2-client-address`,
+  затем 10в-3 (частота). Claude также
   исправляет issue #64 (срок сертификата админки, `server/certificate.go`).
 - **Codex — задачи без пересечения с шагом 10** (1–5 сделаны: PR #59, #60,
   #66, #67 и issue #63, #64 ждут ревью и решений; 6–7 добавлены

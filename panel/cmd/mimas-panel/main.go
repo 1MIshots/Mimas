@@ -357,7 +357,14 @@ func serve(ctx context.Context, cfg config.Config) error {
 	} else {
 		logger.Warn("no admin block in the settings: the admin API is served on listen as in A1 (ADR-0026 step 10)")
 	}
-	apiHandler, err := api.New(svc, pool, nodeStore, logger, api.Options{WebOrigins: origins, Class: listenClass})
+	if cfg.Admin != nil && cfg.IntegrationAllowed() == nil {
+		// ADR-0026 п. 6: allowed, but the owner should see it.
+		logger.Warn("integration addresses are not restricted: integration.allowed_ips is empty (a token is still required)")
+	}
+	// ADR-0026 п. 6–7: the client address comes through trusted_proxies, and
+	// the integration list is checked before any token.
+	apiHandler, err := api.New(svc, pool, nodeStore, logger, api.Options{WebOrigins: origins, Class: listenClass,
+		TrustedProxies: cfg.TrustedProxies(), AllowedIPs: cfg.IntegrationAllowed()})
 	if err != nil {
 		closeAll(controlListener)
 		return fmt.Errorf("settings: web_origins: %w", err)

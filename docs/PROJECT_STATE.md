@@ -284,9 +284,13 @@ A2 закрыты ([`plan/a2-foundation.md`](plan/a2-foundation.md)).
    10г-1 (восстановление доступа с сервера, миграция 22,
    [`panel/RECOVERY-REPORT.md`](../panel/RECOVERY-REPORT.md)) слит;
    10г-2 (каталог «Требует внимания», событие восстановления, миграция 23,
-   [`panel/ATTENTION-REPORT.md`](../panel/ATTENTION-REPORT.md)) — Claude,
-   затем 10д (runbook, браузер; черновик
-   [`runbooks/admin-access.md`](runbooks/admin-access.md) от Codex слит). Тестовый поддомен владельца указывает на тестовый VPS.
+   [`panel/ATTENTION-REPORT.md`](../panel/ATTENTION-REPORT.md)) слит;
+   10д-1 (установка на тестовом VPS, сертификат Let's Encrypt тестового
+   поддомена, туннель, Firefox 161 без предупреждений, восстановление по
+   [`runbooks/admin-access.md`](runbooks/admin-access.md),
+   [`panel/ADMIN-ACCESS-CHECK-REPORT.md`](../panel/ADMIN-ACCESS-CHECK-REPORT.md))
+   — Claude. Сценарии 1–2 (вход в браузере, cookie) — 10д-2 после шага 6.
+   Тестовый поддомен владельца указывает на тестовый VPS.
 2. **Диск агента (R12, без решений владельца):** журналы команд, учёта
    и разрешений слиты. Остаются отключение питания (проверка fsync на
    блочном уровне) — **Codex, параллельно шагу 10** (`docs/HANDOFF.md`),

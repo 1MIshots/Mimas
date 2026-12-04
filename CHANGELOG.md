@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- A2 шаг 10г-2 (ADR-0026 п. 9, ТЗ §10.1): каталог «Требует внимания»
+  (миграция 23, `mimas.alerts`): одна запись на код и ресурс, повтор
+  считается и снова открывает её. Восстановление доступа поднимает
+  `admin.recovered` (`critical`). `GET /api/v1/alerts` — любая роль;
+  `POST /api/v1/alerts/{id}/acknowledge {"occurrences"}` — Administrator,
+  только последнего увиденного повторения (иначе 409 `alert_changed`).
+  [Отчёт](panel/ATTENTION-REPORT.md).
+
 - A2 шаг 10г-1 (ADR-0026 п. 8–9, R16): восстановление доступа
   администратора с сервера. `mimas-panel recovery-token -account <имя>
   -out <новый файл>` пишет одноразовый токен (1 час, до 24 часов);

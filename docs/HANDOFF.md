@@ -20,9 +20,10 @@
   10в-3б (частота входа и запросов бота) слиты (#78, #79). 10г-1
   (восстановление доступа: `recovery-token`, `POST /api/v1/recovery`,
   миграция 22, `panel/RECOVERY-REPORT.md`) слит (#85). Сейчас Claude —
-  10г-2 (ветка `feat/a2-recovery-attention`): каталог «Требует внимания»
+  10г-2 (ветка `feat/a2-recovery-attention`, отчёт
+  `panel/ATTENTION-REPORT.md`): каталог «Требует внимания»
   (`panel/internal/alerts`, миграция 23, `GET /api/v1/alerts`, отметка
-  «видел»), событие восстановления в нём. Трогает `panel/internal/alerts`,
+  «видел»), событие восстановления в нём. Затем 10д. Трогает `panel/internal/alerts`,
   `panel/internal/auth/recovery.go`, `panel/internal/api/routes.go` и новый
   файл обработчиков, `panel/migrations`, `panel/e2e/recovery_test.go`.
 - **Codex — задачи без пересечения с шагом 10** (1–9 сделаны: #70 и #76

@@ -111,6 +111,15 @@ func TestServeRecoversAdministratorAccessFromTheHost(t *testing.T) {
 	if len(events) != 1 || events[0].(map[string]any)["actor"].(map[string]any)["kind"] != "host" {
 		t.Fatalf("audit of the recovery: %v", events)
 	}
+	// 10г-2: the recovery needs attention until the Administrator marks it.
+	open := c.must(200, "GET", "/api/v1/alerts", session, nil)["alerts"].([]any)
+	if len(open) != 1 || open[0].(map[string]any)["code"] != "admin.recovered" || open[0].(map[string]any)["occurrences"] != 1.0 {
+		t.Fatalf("needs attention after the recovery: %v", open)
+	}
+	c.must(204, "POST", "/api/v1/alerts/"+open[0].(map[string]any)["id"].(string)+"/acknowledge", session, map[string]int{"occurrences": 1})
+	if open := c.must(200, "GET", "/api/v1/alerts", session, nil)["alerts"].([]any); len(open) != 0 {
+		t.Fatalf("still needs attention after it was seen: %v", open)
+	}
 	p.stop(t)
 	logs := p.output.String()
 	if !strings.Contains(logs, "administrator access recovered from the host") {

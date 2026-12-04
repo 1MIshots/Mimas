@@ -283,7 +283,8 @@ A2 закрыты ([`plan/a2-foundation.md`](plan/a2-foundation.md)).
    [`panel/BOT-RATE-REPORT.md`](../panel/BOT-RATE-REPORT.md)) слит;
    10г-1 (восстановление доступа с сервера, миграция 22,
    [`panel/RECOVERY-REPORT.md`](../panel/RECOVERY-REPORT.md)) слит;
-   10г-2 (каталог «Требует внимания», событие восстановления) — Claude,
+   10г-2 (каталог «Требует внимания», событие восстановления, миграция 23,
+   [`panel/ATTENTION-REPORT.md`](../panel/ATTENTION-REPORT.md)) — Claude,
    затем 10д (runbook, браузер; черновик
    [`runbooks/admin-access.md`](runbooks/admin-access.md) от Codex слит). Тестовый поддомен владельца указывает на тестовый VPS.
 2. **Диск агента (R12, без решений владельца):** журналы команд, учёта

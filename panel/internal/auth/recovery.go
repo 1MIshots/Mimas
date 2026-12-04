@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/1mishots/mimas/panel/internal/alerts"
 	"github.com/1mishots/mimas/panel/internal/audit"
 )
 
@@ -54,7 +55,8 @@ func (s *Service) CreateRecoveryToken(ctx context.Context, username string, ttl 
 // Recover spends a recovery token and sets the account's new password
 // (ADR-0026 п. 9, В21-а): its TOTP seeds and recovery codes are deleted, so
 // the next login enrolls TOTP again; every session of the account ends; the
-// lockout of the name is cleared; the audit names the host as the actor.
+// lockout of the name is cleared; the audit names the host as the actor; the
+// recovery needs attention until an Administrator marks it as seen.
 // It returns the account's username. Of any number of parallel uses of one
 // token exactly one succeeds: the token is spent by a conditional UPDATE in
 // the transaction of the change.
@@ -114,6 +116,12 @@ func (s *Service) Recover(ctx context.Context, recoveryToken, password string) (
 			if _, err := tx.Exec(ctx, sql, adminID); err != nil {
 				return err
 			}
+		}
+		// The Dashboard shows it in "needs attention" until an Administrator
+		// marks it as seen (ADR-0026 п. 9).
+		if err := alerts.Raise(ctx, tx, alerts.Alert{Code: alerts.CodeAdminRecovered, ResourceKind: "admin", ResourceID: adminID,
+			Details: map[string]string{"username": username}}); err != nil {
+			return err
 		}
 		return audit.Record(ctx, tx, audit.Event{Action: "admin.recover", TargetKind: "admin", TargetID: adminID,
 			Details: map[string]any{"username": username}, Actor: &audit.Actor{Kind: audit.ActorHost}})

@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Открытие подписки…</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            padding: 24px;
+            background: linear-gradient(135deg, #0f0f0f 0%, #1a1a1a 50%, #0f0f0f 100%);
+            background-size: 200% 200%;
+            animation: gradientShift 8s ease infinite;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            overflow: hidden;
+        }
+        
+        @keyframes gradientShift {
+            0%, 100% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+        }
+        
+        body::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: radial-gradient(circle at 30% 50%, rgba(0, 122, 255, 0.08) 0%, transparent 50%),
+                        radial-gradient(circle at 70% 50%, rgba(138, 43, 226, 0.08) 0%, transparent 50%);
+            animation: pulse 4s ease-in-out infinite;
+            pointer-events: none;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 0.5; }
+            50% { opacity: 1; }
+        }
+        
+        .box {
+            max-width: 420px;
+            width: 100%;
+            background: rgba(30, 30, 30, 0.95);
+            backdrop-filter: blur(20px);
+            border-radius: 24px;
+            padding: 48px 32px;
+            text-align: center;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6),
+                        0 0 0 1px rgba(255, 255, 255, 0.05);
+            position: relative;
+            z-index: 1;
+        }
+        
+        h2 {
+            color: #ffffff;
+            margin-bottom: 32px;
+            font-size: 22px;
+            font-weight: 600;
+            letter-spacing: -0.3px;
+        }
+        
+        #msg {
+            color: #a0a0a0;
+            font-size: 15px;
+            margin-top: 24px;
+            min-height: 24px;
+            font-weight: 400;
+            transition: color 0.3s ease;
+        }
+        
+        .loader-container {
+            margin: 32px auto;
+            width: 64px;
+            height: 64px;
+            position: relative;
+        }
+        
+        .loader {
+            width: 64px;
+            height: 64px;
+            border-radius: 50%;
+            position: relative;
+        }
+        
+        .loader::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            border: 3px solid transparent;
+            border-top-color: #007AFF;
+            border-right-color: #007AFF;
+            animation: spin 1.2s cubic-bezier(0.5, 0, 0.5, 1) infinite;
+        }
+        
+        .loader::after {
+            content: '';
+            position: absolute;
+            top: 6px;
+            left: 6px;
+            width: calc(100% - 12px);
+            height: calc(100% - 12px);
+            border-radius: 50%;
+            border: 3px solid transparent;
+            border-top-color: #8A2BE2;
+            border-right-color: #8A2BE2;
+            animation: spin 0.8s cubic-bezier(0.5, 0, 0.5, 1) infinite reverse;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        .loader-dots {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            display: flex;
+            gap: 6px;
+        }
+        
+        .loader-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #007AFF, #8A2BE2);
+            animation: dotPulse 1.4s ease-in-out infinite;
+        }
+        
+        .loader-dot:nth-child(1) {
+            animation-delay: 0s;
+        }
+        
+        .loader-dot:nth-child(2) {
+            animation-delay: 0.2s;
+        }
+        
+        .loader-dot:nth-child(3) {
+            animation-delay: 0.4s;
+        }
+        
+        @keyframes dotPulse {
+            0%, 100% {
+                opacity: 0.3;
+                transform: scale(0.8);
+            }
+            50% {
+                opacity: 1;
+                transform: scale(1.2);
+            }
+        }
+        
+        .error {
+            color: #FF3B30;
+            font-weight: 500;
+        }
+        
+        .success {
+            color: #34C759;
+            font-weight: 500;
+        }
+        
+        @media (max-width: 480px) {
+            .box {
+                padding: 40px 24px;
+                border-radius: 20px;
+            }
+            
+            h2 {
+                font-size: 20px;
+                margin-bottom: 28px;
+            }
+            
+            .loader-container {
+                margin: 28px auto;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="box">
+        <h2>Открытие подписки</h2>
+        <div class="loader-container">
+            <div class="loader">
+                <div class="loader-dots">
+                    <div class="loader-dot"></div>
+                    <div class="loader-dot"></div>
+                    <div class="loader-dot"></div>
+                </div>
+            </div>
+        </div>
+        <p id="msg">Пожалуйста, подождите</p>
+    </div>
+    
+    <script>
+        (function() {
+            try {
+                var tg = window.Telegram && window.Telegram.WebApp;
+                
+                if (!tg || !tg.initDataUnsafe || !tg.initDataUnsafe.user) {
+                    var msgEl = document.getElementById('msg');
+                    msgEl.innerText = 'Откройте через Telegram Mini App (кнопка "Открыть" в боте).';
+                    msgEl.className = 'error';
+                    document.querySelector('.loader-container').style.display = 'none';
+                    return;
+                }
+                
+                var uid = tg.initDataUnsafe.user.id;
+                if (!uid) {
+                    var msgEl = document.getElementById('msg');
+                    msgEl.innerText = 'Не удалось определить пользователя.';
+                    msgEl.className = 'error';
+                    document.querySelector('.loader-container').style.display = 'none';
+                    return;
+                }
+                
+                // Получаем initData для валидации на сервере
+                var initData = tg.initData || '';
+                
+                // Проверяем блокировку пользователя
+                fetch('/api/check-blocked/' + uid)
+                    .then(function(response) {
+                        return response.json();
+                    })
+                    .then(function(data) {
+                        if (data.is_blocked) {
+                            // Пользователь заблокирован - редиректим на страницу блокировки
+                            window.location.replace('/blocked');
+                        } else {
+                            // Пользователь не заблокирован - продолжаем обычный редирект
+                            document.getElementById('msg').innerText = 'Перенаправление...';
+                            document.getElementById('msg').className = 'success';
+                            
+                            // Отправляем запрос с initData в query параметре для валидации на сервере
+                            // Используем query параметр вместо заголовка, чтобы редиректы работали корректно
+                            if (initData) {
+                                window.location.replace('/sub/bytg/' + uid + '?initData=' + encodeURIComponent(initData));
+                            } else {
+                                // Если initData нет, пробуем обычный редирект (для обратной совместимости)
+                                setTimeout(function() {
+                                    window.location.replace('/sub/bytg/' + uid);
+                                }, 300);
+                            }
+                        }
+                    })
+                    .catch(function(error) {
+                        // В случае ошибки проверки продолжаем обычный редирект
+                        console.error('Ошибка проверки блокировки:', error);
+                        document.getElementById('msg').innerText = 'Перенаправление...';
+                        document.getElementById('msg').className = 'success';
+                        
+                        // Пробуем отправить запрос с initData через query параметр
+                        if (initData) {
+                            window.location.replace('/sub/bytg/' + uid + '?initData=' + encodeURIComponent(initData));
+                        } else {
+                            setTimeout(function() {
+                                window.location.replace('/sub/bytg/' + uid);
+                            }, 300);
+                        }
+                    });
+                
+            } catch(e) {
+                var msgEl = document.getElementById('msg');
+                msgEl.innerText = 'Ошибка: ' + e.message;
+                msgEl.className = 'error';
+                document.querySelector('.loader-container').style.display = 'none';
+            }
+        })();
+    </script>
+</body>
+</html>
+

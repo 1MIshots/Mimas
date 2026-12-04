@@ -1,0 +1,472 @@
+{% extends "base.html" %}
+{% from '_partials/page_title_icon.html' import page_title_icon %}
+{% block title %}API — {{ super() }}{% endblock %}
+
+{% block content %}
+<div class="tw-anim space-y-4">
+  <div class="flex flex-wrap items-end justify-between gap-3 pt-2 min-w-0">
+    <div class="min-w-0">
+      <h1 class="text-[22px] font-semibold tracking-tight tw-text-base2 flex items-center gap-2">
+        {{ page_title_icon('braces') }}
+        <span>API</span>
+      </h1>
+      <p class="text-[13px] tw-text-muted2 mt-1">Защищённые эндпоинты xuiweb. Создание API токенов, примеры.</p>
+    </div>
+    {% if endpoints %}
+    <a href="{{ url_for('admin.xuiweb_api_description_download') }}" class="tw-btn tw-btn-secondary tw-btn-sm" download>
+      <i data-lucide="download" class="w-3.5 h-3.5"></i>
+      Скачать описание
+    </a>
+    {% endif %}
+  </div>
+
+  {% if can_manage_tokens %}
+  <section class="tw-surface rounded-[var(--radius-card)] p-4">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div class="min-w-0">
+        <h2 class="text-[14px] font-semibold tw-text-base2">Мои токены</h2>
+        <p class="text-[12px] tw-text-muted2 mt-1">APP_SECRET из .env по-прежнему принимается и внутри, и снаружи. Права у него полные. Свои токены ниже: секрет показывается один раз, 60 секунд.</p>
+      </div>
+      <button type="button" class="tw-btn tw-btn-primary tw-btn-sm" id="apiTokenOpen">
+        <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+        Создать токен
+      </button>
+    </div>
+    <div class="mt-3 overflow-x-auto tw-scroll {% if not tokens %}hidden{% endif %}" id="apiTokensWrap">
+      <table class="tw-tbl">
+        <thead>
+          <tr>
+            <th>Имя</th>
+            <th>Права</th>
+            <th>Срок</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="apiTokensBody">
+          {% for tok in tokens %}
+          <tr data-token-id="{{ tok.id }}">
+            <td>
+              <div class="font-medium">{{ tok.name }}</div>
+              <div class="text-[11px] tw-text-muted2 mt-0.5">{{ tok.prefix }}…</div>
+            </td>
+            <td><span class="tw-chip api-scope api-scope--{{ tok.scope }}">{{ tok.scope_label }}</span></td>
+            <td>
+              <div>{{ tok.expires_label }}</div>
+              <div class="text-[11px] mt-0.5 api-status api-status--{{ tok.status }}">{{ tok.status_label }}</div>
+            </td>
+            <td class="text-right">
+              {% if tok.status == 'active' %}
+              <button type="button" class="tw-btn tw-btn-ghost tw-btn-sm" data-revoke="{{ tok.id }}" data-revoke-name="{{ tok.name }}">Отозвать</button>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="text-[13px] tw-text-muted2 mt-3 {% if tokens %}hidden{% endif %}" id="apiTokensEmpty">Токенов пока нет.</p>
+  </section>
+  {% endif %}
+
+  {% macro api_card(ep) %}
+    <details class="api-card tw-surface rounded-[var(--radius-card)]">
+      <summary class="api-card__summary">
+        <span class="api-method api-method--{{ ep.method }}">{{ ep.method }}</span>
+        <span class="min-w-0 flex-1">
+          <code class="block text-[13px] font-medium tw-text-base2 break-all">{{ ep.path }}</code>
+          {% if ep.summary %}
+          <span class="api-card__hint">{{ ep.summary }}</span>
+          {% endif %}
+        </span>
+        <i data-lucide="chevron-down" class="api-chevron w-4 h-4 shrink-0"></i>
+      </summary>
+      <div class="api-card__body">
+        {% if ep.about %}
+        <div>
+          <p class="text-[11px] font-semibold uppercase tracking-widest tw-text-muted2 mb-1">Описание</p>
+          <div class="api-doc tw-text-base2">{{ ep.about }}</div>
+        </div>
+        {% endif %}
+        <div>
+          <p class="text-[11px] font-semibold uppercase tracking-widest tw-text-muted2 mb-1">Пример вызова</p>
+          <p class="text-[12px] font-medium tw-text-base2 mb-1">Python</p>
+          <div class="api-doc rounded-xl bg-[var(--admin-bg-soft)] px-3 py-2.5 tw-text-base2">{{ ep.python }}</div>
+          <p class="text-[12px] font-medium tw-text-base2 mt-3 mb-1">curl · Ubuntu</p>
+          <div class="api-doc rounded-xl bg-[var(--admin-bg-soft)] px-3 py-2.5 tw-text-base2">{{ ep.curl }}</div>
+        </div>
+        {% if ep.responses %}
+        <div>
+          <p class="text-[11px] font-semibold uppercase tracking-widest tw-text-muted2 mb-1">Пример ответа</p>
+          <div class="api-doc rounded-xl bg-[var(--admin-bg-soft)] px-3 py-2.5 tw-text-base2">{{ ep.responses }}</div>
+        </div>
+        {% endif %}
+        {% if ep.errors %}
+        <div>
+          <p class="text-[11px] font-semibold uppercase tracking-widest tw-text-muted2 mb-1">Ошибки</p>
+          <div class="api-doc tw-text-muted2">{{ ep.errors }}</div>
+        </div>
+        {% endif %}
+      </div>
+    </details>
+  {% endmacro %}
+
+  {% if error %}
+  <div class="tw-surface rounded-[var(--radius-card)] p-4 text-[13px]">
+    <p class="font-medium tw-text-base2">Схема xuiweb недоступна</p>
+    <p class="tw-text-muted2 mt-1">{{ error }}</p>
+  </div>
+  {% elif not endpoints %}
+  <div class="tw-surface rounded-[var(--radius-card)] p-4 text-[13px] tw-text-muted2">
+    В схеме xuiweb нет эндпоинтов.
+  </div>
+  {% endif %}
+
+  <div class="sp-tabs-wrap">
+    <div class="sp-tabs" id="apiTabs" role="tablist">
+      {% for g in groups %}
+      <div class="sp-tab {% if loop.first %}active{% endif %}" role="tab" tabindex="0" data-tab="{{ g.id }}" aria-selected="{{ 'true' if loop.first else 'false' }}">
+        <i data-lucide="{{ g.icon }}" class="w-4 h-4"></i>
+        {{ g.title }}
+        <span class="ml-1 text-[10.5px] opacity-70">{{ g.endpoints|length }}</span>
+      </div>
+      {% endfor %}
+      <div class="sp-tab {% if not groups %}active{% endif %}" role="tab" tabindex="0" data-tab="checker" aria-selected="{{ 'false' if groups else 'true' }}">
+        <i data-lucide="activity" class="w-4 h-4"></i>
+        Чекер
+        <span class="ml-1 text-[10.5px] opacity-70">{{ checker_endpoints|length }}</span>
+      </div>
+    </div>
+  </div>
+  {% for g in groups %}
+  <div class="sp-pane space-y-3 {% if loop.first %}active{% endif %}" data-pane="{{ g.id }}" role="tabpanel">
+    {% if not g.endpoints %}
+    <p class="text-[13px] tw-text-muted2">В этой группе эндпоинтов нет.</p>
+    {% else %}
+    {% for ep in g.endpoints %}{{ api_card(ep) }}{% endfor %}
+    {% endif %}
+  </div>
+  {% endfor %}
+  <div class="sp-pane space-y-3 {% if not groups %}active{% endif %}" data-pane="checker" role="tabpanel">
+    <section class="tw-surface rounded-[var(--radius-card)] p-4 space-y-3 text-[13px]">
+      <div>
+        <h2 class="text-[14px] font-semibold tw-text-base2">Чекер аутбаундов</h2>
+        <p class="tw-text-muted2 mt-1">Отдельный сервис на своём сервере: принимает аутбаунды Xray и проверяет их доступность оттуда. Админка вызывает его из редактора профилей, но API можно использовать и из своих скриптов — например, для мониторинга WARP-ключей. Чекеры подключаются в <a href="{{ url_for('admin.settings_general') }}" class="underline underline-offset-2">Системных настройках</a>.</p>
+      </div>
+      <div>
+        <p class="text-[11px] font-semibold uppercase tracking-widest tw-text-muted2 mb-1">Установка</p>
+        <div class="api-doc rounded-xl bg-[var(--admin-bg-soft)] px-3 py-2.5 tw-text-base2">{{ checker_intro.install }}</div>
+        <p class="text-[12px] tw-text-muted2 mt-1">Debian/Ubuntu, под root. В конце скрипт выведет адрес и API-ключ. Повторный <code>bash install.sh</code> — меню: обновление, новый ключ, замена сертификата.</p>
+      </div>
+      <div class="grid gap-3 sm:grid-cols-2">
+        <div>
+          <p class="text-[11px] font-semibold uppercase tracking-widest tw-text-muted2 mb-1">Адрес</p>
+          <div class="api-doc rounded-xl bg-[var(--admin-bg-soft)] px-3 py-2.5 tw-text-base2">{{ checker_intro.base }}</div>
+          <p class="text-[12px] tw-text-muted2 mt-1">Только HTTPS, порт выбирается при установке (по умолчанию 8443).</p>
+        </div>
+        <div>
+          <p class="text-[11px] font-semibold uppercase tracking-widest tw-text-muted2 mb-1">Авторизация</p>
+          <div class="api-doc rounded-xl bg-[var(--admin-bg-soft)] px-3 py-2.5 tw-text-base2">{{ checker_intro.auth }}</div>
+          <p class="text-[12px] tw-text-muted2 mt-1">Ключ — <code>CHECKER_API_KEY</code> в <code>/opt/xray-checker/checker.env</code>. Это не токен xuiweb, у каждого чекера свой.</p>
+        </div>
+      </div>
+    </section>
+    {% for ep in checker_endpoints %}{{ api_card(ep) }}{% endfor %}
+  </div>
+  <script>
+  (function () {
+    var root = document.getElementById('apiTabs');
+    if (!root) return;
+    var tabs = root.querySelectorAll('.sp-tab');
+    var panes = document.querySelectorAll('.sp-pane[data-pane]');
+    var key = 'tools-api-tab';
+    function show(id) {
+      tabs.forEach(function (tab) {
+        var on = tab.getAttribute('data-tab') === id;
+        tab.classList.toggle('active', on);
+        tab.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      panes.forEach(function (pane) {
+        pane.classList.toggle('active', pane.getAttribute('data-pane') === id);
+      });
+      try { sessionStorage.setItem(key, id); } catch (e) {}
+    }
+    tabs.forEach(function (tab) {
+      tab.addEventListener('click', function () {
+        show(tab.getAttribute('data-tab'));
+      });
+      tab.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          show(tab.getAttribute('data-tab'));
+        }
+      });
+    });
+    var saved = '';
+    try { saved = sessionStorage.getItem(key) || ''; } catch (e) {}
+    var known = false;
+    tabs.forEach(function (tab) {
+      if (tab.getAttribute('data-tab') === saved) known = true;
+    });
+    if (known) show(saved);
+  })();
+  </script>
+</div>
+
+{% if can_manage_tokens %}
+<div id="apiTokenModal" class="tw-modal" role="dialog" aria-modal="true" aria-labelledby="apiTokenModalTitle"
+     style="position: fixed; inset: 0; z-index: 99999; padding: 16px;">
+  <div class="tw-modal-backdrop" data-api-token-close
+       style="position: absolute; inset: 0; background: rgba(10, 10, 10, .6); backdrop-filter: blur(6px);"></div>
+  <div class="tw-modal-panel relative flex flex-col"
+       style="background: var(--admin-bg-elevated); border: 1px solid rgb(var(--admin-border));
+              border-radius: 14px; width: min(480px, 100%); max-height: 86vh; overflow: hidden;
+              box-shadow: 0 24px 64px rgba(0,0,0,.32);">
+    <div class="flex items-center justify-between gap-3 px-4 py-3 border-b" style="border-color: rgb(var(--admin-border));">
+      <h3 class="font-semibold text-[15px]" id="apiTokenModalTitle">Создать токен</h3>
+      <button type="button" class="tw-btn tw-btn-ghost tw-btn-icon-sm" data-api-token-close title="Закрыть">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+    <div class="p-4 overflow-y-auto tw-scroll">
+      <form id="apiTokenForm" class="space-y-3">
+        <div>
+          <label class="tw-label" for="apiTokenName">Имя</label>
+          <input id="apiTokenName" class="tw-input" type="text" maxlength="80" required autocomplete="off" placeholder="Мониторинг">
+        </div>
+        <fieldset>
+          <legend class="tw-label">Права</legend>
+          <label class="flex items-center gap-2 text-[13px] tw-text-base2 mb-1.5">
+            <input type="radio" name="apiTokenScope" value="read" checked>
+            Только чтение
+          </label>
+          <label class="flex items-center gap-2 text-[13px] tw-text-base2">
+            <input type="radio" name="apiTokenScope" value="full">
+            Полные
+          </label>
+        </fieldset>
+        <div>
+          <label class="tw-label" for="apiTokenDays">Срок действия, дней</label>
+          <input id="apiTokenDays" class="tw-input" type="number" min="1" max="365" value="30" required>
+        </div>
+        <p class="text-[12px] tw-text-muted2" id="apiTokenFormError" hidden></p>
+        <div class="flex justify-end gap-2 pt-1">
+          <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" data-api-token-close>Отмена</button>
+          <button type="submit" class="tw-btn tw-btn-primary tw-btn-sm" id="apiTokenSubmit">Создать</button>
+        </div>
+      </form>
+      <div id="apiTokenReveal" hidden>
+        <p class="text-[13px] tw-text-base2">Скопируйте секрет сейчас. Через <span id="apiTokenLeft">60</span> сек он исчезнет и больше не покажется.</p>
+        <input id="apiTokenSecret" class="tw-input mt-3 font-mono" type="text" readonly autocomplete="off" spellcheck="false">
+        <div class="flex justify-end gap-2 mt-3">
+          <button type="button" class="tw-btn tw-btn-primary tw-btn-sm" id="apiTokenCopy">Скопировать</button>
+        </div>
+        <p class="text-[12px] tw-text-muted2 mt-3 hidden" id="apiTokenGone">Секрет скрыт. Повторно его скопировать нельзя.</p>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  var modal = document.getElementById('apiTokenModal');
+  var form = document.getElementById('apiTokenForm');
+  var reveal = document.getElementById('apiTokenReveal');
+  var secretInput = document.getElementById('apiTokenSecret');
+  var leftEl = document.getElementById('apiTokenLeft');
+  var goneEl = document.getElementById('apiTokenGone');
+  var formError = document.getElementById('apiTokenFormError');
+  var copyBtn = document.getElementById('apiTokenCopy');
+  var titleEl = document.getElementById('apiTokenModalTitle');
+  var body = document.getElementById('apiTokensBody');
+  var wrap = document.getElementById('apiTokensWrap');
+  var empty = document.getElementById('apiTokensEmpty');
+  var secret = '';
+  var timer = null;
+  var createUrl = {{ url_for('admin.xuiweb_api_token_create')|tojson }};
+  var revokeBase = {{ url_for('admin.xuiweb_api_token_revoke', token_id=0)|tojson }}.replace(/\/0\/revoke$/, '');
+
+  function wipeSecret() {
+    secret = '';
+    if (secretInput) secretInput.value = '';
+    if (copyBtn) copyBtn.disabled = true;
+    if (goneEl) goneEl.classList.remove('hidden');
+    if (timer) {
+      clearInterval(timer);
+      timer = null;
+    }
+  }
+
+  function closeModal() {
+    wipeSecret();
+    modal.classList.remove('is-open');
+    modal.setAttribute('aria-hidden', 'true');
+  }
+
+  function openForm() {
+    wipeSecret();
+    form.hidden = false;
+    reveal.hidden = true;
+    if (goneEl) goneEl.classList.add('hidden');
+    if (copyBtn) copyBtn.disabled = false;
+    formError.hidden = true;
+    formError.textContent = '';
+    form.reset();
+    document.getElementById('apiTokenDays').value = '30';
+    titleEl.textContent = 'Создать токен';
+    modal.classList.add('is-open');
+    modal.setAttribute('aria-hidden', 'false');
+    document.getElementById('apiTokenName').focus();
+  }
+
+  function showError(text) {
+    formError.textContent = text;
+    formError.hidden = false;
+  }
+
+  function statusClass(status) {
+    return 'text-[11px] mt-0.5 api-status api-status--' + status;
+  }
+
+  function addRow(item) {
+    var tr = document.createElement('tr');
+    tr.setAttribute('data-token-id', String(item.id));
+    var nameTd = document.createElement('td');
+    var nameEl = document.createElement('div');
+    nameEl.className = 'font-medium';
+    nameEl.textContent = item.name || '';
+    var prefixEl = document.createElement('div');
+    prefixEl.className = 'text-[11px] tw-text-muted2 mt-0.5';
+    prefixEl.textContent = (item.prefix || '') + '…';
+    nameTd.appendChild(nameEl);
+    nameTd.appendChild(prefixEl);
+    var scopeTd = document.createElement('td');
+    var chip = document.createElement('span');
+    chip.className = 'tw-chip api-scope api-scope--' + (item.scope || '');
+    chip.textContent = item.scope_label || '';
+    scopeTd.appendChild(chip);
+    var expTd = document.createElement('td');
+    var expEl = document.createElement('div');
+    expEl.textContent = item.expires_label || '';
+    var stEl = document.createElement('div');
+    stEl.className = statusClass(item.status || 'active');
+    stEl.textContent = item.status_label || '';
+    expTd.appendChild(expEl);
+    expTd.appendChild(stEl);
+    var actTd = document.createElement('td');
+    actTd.className = 'text-right';
+    if (item.status === 'active') {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'tw-btn tw-btn-ghost tw-btn-sm';
+      btn.setAttribute('data-revoke', String(item.id));
+      btn.setAttribute('data-revoke-name', item.name || '');
+      btn.textContent = 'Отозвать';
+      actTd.appendChild(btn);
+    }
+    tr.appendChild(nameTd);
+    tr.appendChild(scopeTd);
+    tr.appendChild(expTd);
+    tr.appendChild(actTd);
+    body.insertBefore(tr, body.firstChild);
+    wrap.classList.remove('hidden');
+    empty.classList.add('hidden');
+  }
+
+  function markRevoked(row, item) {
+    var status = row.querySelector('.api-status');
+    if (status) {
+      status.className = statusClass(item.status || 'revoked');
+      status.textContent = item.status_label || 'Отозван';
+    }
+    var btn = row.querySelector('[data-revoke]');
+    if (btn) btn.remove();
+  }
+
+  document.getElementById('apiTokenOpen').addEventListener('click', openForm);
+  modal.querySelectorAll('[data-api-token-close]').forEach(function (el) {
+    el.addEventListener('click', closeModal);
+  });
+
+  form.addEventListener('submit', function (event) {
+    event.preventDefault();
+    var name = document.getElementById('apiTokenName').value.trim();
+    var days = document.getElementById('apiTokenDays').value;
+    var scopeEl = form.querySelector('input[name="apiTokenScope"]:checked');
+    var submit = document.getElementById('apiTokenSubmit');
+    submit.disabled = true;
+    fetch(createUrl, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest'},
+      body: JSON.stringify({name: name, scope: scopeEl ? scopeEl.value : 'read', days: Number(days)})
+    }).then(function (resp) {
+      return resp.json().then(function (data) { return {ok: resp.ok, data: data}; });
+    }).then(function (result) {
+      submit.disabled = false;
+      if (!result.ok || !result.data || !result.data.token) {
+        showError((result.data && result.data.error) || 'Не удалось создать токен');
+        return;
+      }
+      secret = result.data.token;
+      addRow(result.data.item || {});
+      form.hidden = true;
+      reveal.hidden = false;
+      titleEl.textContent = 'Скопируйте токен';
+      secretInput.value = secret;
+      var left = Number(result.data.reveal_seconds) || 60;
+      leftEl.textContent = String(left);
+      if (timer) clearInterval(timer);
+      timer = setInterval(function () {
+        left -= 1;
+        if (left <= 0) {
+          wipeSecret();
+          leftEl.textContent = '0';
+          return;
+        }
+        leftEl.textContent = String(left);
+      }, 1000);
+    }).catch(function () {
+      submit.disabled = false;
+      showError('Не удалось создать токен');
+    });
+  });
+
+  copyBtn.addEventListener('click', function () {
+    if (!secret) return;
+    var value = secret;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(value).catch(function () {
+        secretInput.focus();
+        secretInput.select();
+      });
+      return;
+    }
+    secretInput.focus();
+    secretInput.select();
+  });
+
+  body.addEventListener('click', function (event) {
+    var btn = event.target.closest('[data-revoke]');
+    if (!btn) return;
+    var id = btn.getAttribute('data-revoke');
+    var name = btn.getAttribute('data-revoke-name') || '';
+    if (!window.confirm('Отозвать токен «' + name + '»? Он сразу перестанет работать.')) return;
+    btn.disabled = true;
+    fetch(revokeBase + '/' + id + '/revoke', {
+      method: 'POST',
+      headers: {'X-Requested-With': 'XMLHttpRequest'}
+    }).then(function (resp) {
+      return resp.json().then(function (data) { return {ok: resp.ok, data: data}; });
+    }).then(function (result) {
+      if (!result.ok) {
+        btn.disabled = false;
+        return;
+      }
+      var row = btn.closest('tr');
+      if (row) markRevoked(row, result.data.item || {status: 'revoked', status_label: 'Отозван'});
+    }).catch(function () {
+      btn.disabled = false;
+    });
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}

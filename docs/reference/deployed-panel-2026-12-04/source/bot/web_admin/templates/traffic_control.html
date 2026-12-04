@@ -1,0 +1,306 @@
+{% extends "base.html" %}
+{% from '_partials/page_title_icon.html' import page_title_icon %}
+{% block title %}Traffic Control — {{ super() }}{% endblock %}
+
+{% set ns = settings or {} %}
+{% set nst = status or {} %}
+{% set anomaly_rows = journal|selectattr('kind', 'equalto', 'anomaly')|list %}
+{% set disable_rows = journal|selectattr('kind', 'equalto', 'disable')|list %}
+
+{% block content %}
+<div class="tw-anim space-y-4 pt-2" id="tcRoot">
+
+  <div class="min-w-0">
+    <h1 class="text-[22px] font-semibold tracking-tight tw-text-base2 flex items-center gap-2">
+      {{ page_title_icon('gauge') }}
+      <span>Traffic Control</span>
+    </h1>
+    <p class="text-[13px] tw-text-muted2 mt-1 max-w-3xl">
+      Смотрит суточный трафик в базе бота (<span class="tw-kbd text-[11px]">users.total_bytes</span>).
+      Порог = гигабайты на 1 устройство × лимит устройств клиента.
+      Клиент без лимита устройств не проверяется. Время в журнале — UTC.
+      Запись живёт 24 часа с момента появления, потом клиент снова попадает в проверку.
+      Сообщения уходят в бот уведомлений, топик «Traffic Control». Если топика нет — «Восстановить топики» в общих настройках.
+    </p>
+  </div>
+
+  <div class="sp-card">
+    <div class="sp-card-body space-y-4">
+      <div class="sp-system-settings">
+        <div class="sp-toggle-row">
+          <label class="tw-switch" title="Включить Traffic Control">
+            <input type="checkbox" id="tcToggle" {% if ns.enabled %}checked{% endif %}>
+            <span class="track"></span>
+            <span class="thumb"></span>
+          </label>
+          <div class="sp-toggle-text">
+            <label for="tcToggle" class="sp-toggle-title">Включить задачу</label>
+            <div class="sp-toggle-hint" id="tcStatusText">
+              {% if ns.enabled %}Задача включена{% else %}Задача выключена{% endif %}
+              {% if nst.last_run_at %} · последняя проверка {{ nst.last_run_label }}{% endif %}
+              {% if nst.last_run_ok %} · аномалий {{ nst.last_anomaly or 0 }}, отключено {{ nst.last_disabled or 0 }}{% endif %}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <form id="tcForm" class="space-y-4">
+        <div class="tc-grid">
+          <label class="tc-field">
+            <span>Интервал проверки</span>
+            <div class="tc-input">
+              <input type="number" id="tcInterval" class="tw-input" min="5" max="20" step="1"
+                     value="{{ ns.interval_min|default(12) }}">
+              <span class="tc-unit">мин</span>
+            </div>
+            <span class="tc-hint">От 5 до 20, по умолчанию 12</span>
+          </label>
+          <label class="tc-field tc-field-wide">
+            <span>TG ID — не проверять</span>
+            <input type="text" id="tcIgnoreTg" class="tw-input font-mono"
+                   value="{{ ns.ignore_tg_ids or '' }}"
+                   placeholder="123456789, 987654321">
+            <span class="tc-hint">Через запятую. Эти клиенты пропускаются и в предупреждении, и в отключении.</span>
+          </label>
+        </div>
+
+        <div class="sp-system-settings">
+          <div class="sp-toggle-row">
+            <label class="tw-switch" title="Предупреждение об аномалии">
+              <input type="checkbox" id="tcAnomalyToggle" {% if ns.anomaly_enabled %}checked{% endif %}>
+              <span class="track"></span>
+              <span class="thumb"></span>
+            </label>
+            <div class="sp-toggle-text">
+              <label for="tcAnomalyToggle" class="sp-toggle-title">Предупреждение об аномалии</label>
+              <div class="sp-toggle-hint">Только сообщение в бот. Клиент остаётся включённым.</div>
+            </div>
+          </div>
+        </div>
+        <label class="tc-field max-w-sm">
+          <span>Порог аномалии на 1 устройство</span>
+          <div class="tc-input">
+            <input type="number" id="tcAnomalyGb" class="tw-input" min="1" max="100000" step="1"
+                   value="{{ ns.anomaly_gb|default(100) }}">
+            <span class="tc-unit">GB / сутки</span>
+          </div>
+          <span class="tc-hint">Лимит 3 устройства и 100 GB → предупреждение с 300 GB за сутки.</span>
+        </label>
+
+        <div class="sp-system-settings">
+          <div class="sp-toggle-row">
+            <label class="tw-switch" title="Отключение по порогу">
+              <input type="checkbox" id="tcDisableToggle" {% if ns.disable_enabled %}checked{% endif %}>
+              <span class="track"></span>
+              <span class="thumb"></span>
+            </label>
+            <div class="sp-toggle-text">
+              <label for="tcDisableToggle" class="sp-toggle-title">Превышен порог — отключение</label>
+              <div class="sp-toggle-hint">Сообщение в бот и DISABLED в Remnawave. В боте клиент не блокируется.</div>
+            </div>
+          </div>
+        </div>
+        <label class="tc-field max-w-sm">
+          <span>Порог отключения на 1 устройство</span>
+          <div class="tc-input">
+            <input type="number" id="tcDisableGb" class="tw-input" min="1" max="100000" step="1"
+                   value="{{ ns.disable_gb|default(200) }}">
+            <span class="tc-unit">GB / сутки</span>
+          </div>
+          <span class="tc-hint">Лимит 3 устройства и 200 GB → отключение с 600 GB за сутки.</span>
+        </label>
+
+        <div>
+          <button type="submit" class="tw-btn tw-btn-primary tw-btn-sm">
+            <i data-lucide="check" class="w-3.5 h-3.5"></i>
+            <span>Сохранить</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="sp-card">
+    <div class="sp-card-head">
+      <div class="min-w-0 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <div class="text-[13px] font-semibold tw-text-base2">Журнал</div>
+          <div class="text-[11px] tw-text-muted2 mt-1">Записи старше 24 часов от даты появления удаляются сами. Время — UTC.</div>
+        </div>
+        <div class="tc-kind-tabs" role="tablist">
+          <button type="button" class="tc-kind-tab is-active" data-kind="anomaly">Возможная аномалия · {{ anomaly_rows|length }}</button>
+          <button type="button" class="tc-kind-tab" data-kind="disable">Превышен порог · {{ disable_rows|length }}</button>
+        </div>
+      </div>
+    </div>
+    <div class="sp-card-body">
+      {% if journal %}
+      <div class="tc-journal">
+        <div class="tc-journal-head">
+          <span>Когда (UTC)</span>
+          <span>ID</span>
+          <span>Имя</span>
+          <span>За сутки</span>
+          <span>Общий</span>
+        </div>
+        <div id="tcJournalBody">
+          {% for row in journal %}
+          <div class="tc-journal-row" data-kind="{{ row.kind }}">
+            <span>{{ row.detected_label }}</span>
+            <a href="{{ url_for('admin.user_details', telegram_id=row.telegram_id) }}" class="font-medium" style="color: var(--color-brand-500);">{{ row.telegram_id }}</a>
+            <span class="tw-text-base2">{{ row.display_name or '—' }}</span>
+            <span>{{ row.daily_label }}</span>
+            <span>{{ row.lifetime_label }}</span>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      <div class="text-[13px] tw-text-subtle2 text-center py-6 hidden" id="tcJournalEmpty">В этом виде отчёта пока пусто.</div>
+      <nav class="tc-journal-pager hidden" id="tcJournalPager" aria-label="Страницы журнала"></nav>
+      {% else %}
+      <div class="text-[13px] tw-text-subtle2 text-center py-6">Пока пусто — запись появится после первого срабатывания.</div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const PER_PAGE = 15;
+  const API = {{ url_for('admin.traffic_control_settings')|tojson }};
+  let kind = 'anomaly';
+  let page = 1;
+
+  function toast(msg, level) {
+    if (window.adminToast) window.adminToast(msg, level || 'info', { duration: 2800 });
+  }
+
+  function visibleRows() {
+    return Array.from(document.querySelectorAll('#tcJournalBody .tc-journal-row'))
+      .filter((row) => row.dataset.kind === kind);
+  }
+
+  function render() {
+    const all = Array.from(document.querySelectorAll('#tcJournalBody .tc-journal-row'));
+    const rows = visibleRows();
+    const empty = document.getElementById('tcJournalEmpty');
+    const pager = document.getElementById('tcJournalPager');
+    const pages = Math.max(1, Math.ceil(rows.length / PER_PAGE));
+    page = Math.min(Math.max(1, page), pages);
+    all.forEach((row) => row.classList.add('is-hidden'));
+    rows.forEach((row, i) => {
+      const show = i >= (page - 1) * PER_PAGE && i < page * PER_PAGE;
+      row.classList.toggle('is-hidden', !show);
+    });
+    if (empty) empty.classList.toggle('hidden', rows.length > 0);
+    if (!pager) return;
+    if (pages <= 1) {
+      pager.classList.add('hidden');
+      pager.innerHTML = '';
+      return;
+    }
+    pager.classList.remove('hidden');
+    let html = `<a href="#" class="pg-link${page === 1 ? ' is-disabled' : ''}" data-jpage="${page - 1}" aria-label="Предыдущая"><i data-lucide="chevron-left" class="w-3.5 h-3.5"></i></a>`;
+    for (let p = 1; p <= pages; p++) {
+      html += `<a href="#" class="pg-link${p === page ? ' is-active' : ''}" data-jpage="${p}">${p}</a>`;
+    }
+    html += `<a href="#" class="pg-link${page === pages ? ' is-disabled' : ''}" data-jpage="${page + 1}" aria-label="Следующая"><i data-lucide="chevron-right" class="w-3.5 h-3.5"></i></a>`;
+    pager.innerHTML = html;
+    if (window.lucide) try { lucide.createIcons({ root: pager }); } catch (_) {}
+  }
+
+  document.querySelectorAll('.tc-kind-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      kind = btn.dataset.kind || 'anomaly';
+      page = 1;
+      document.querySelectorAll('.tc-kind-tab').forEach((el) => {
+        el.classList.toggle('is-active', el === btn);
+      });
+      render();
+    });
+  });
+
+  const pager = document.getElementById('tcJournalPager');
+  if (pager) {
+    pager.addEventListener('click', (e) => {
+      const a = e.target.closest('a[data-jpage]');
+      if (!a || a.classList.contains('is-disabled')) return;
+      e.preventDefault();
+      page = parseInt(a.dataset.jpage, 10) || 1;
+      render();
+    });
+  }
+  render();
+
+  async function postSettings(payload) {
+    const r = await fetch(API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify(payload),
+    });
+    const data = await r.json();
+    if (!data.ok) throw new Error(data.error || 'fail');
+    return data;
+  }
+
+  function bindToggle(id, key, onText, offText) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('change', async (e) => {
+      const enabled = !!e.target.checked;
+      const payload = {};
+      payload[key] = enabled;
+      try {
+        await postSettings(payload);
+        toast(enabled ? onText : offText, 'success');
+        if (id === 'tcToggle') {
+          const st = document.getElementById('tcStatusText');
+          if (st) st.textContent = enabled ? 'Задача включена' : 'Задача выключена';
+        }
+      } catch (err) {
+        e.target.checked = !enabled;
+        toast('Ошибка: ' + err.message, 'error');
+      }
+    });
+  }
+
+  bindToggle('tcToggle', 'enabled', 'Задача включена', 'Задача выключена');
+  bindToggle('tcAnomalyToggle', 'anomaly_enabled', 'Предупреждение включено', 'Предупреждение выключено');
+  bindToggle('tcDisableToggle', 'disable_enabled', 'Отключение по порогу включено', 'Отключение по порогу выключено');
+
+  const form = document.getElementById('tcForm');
+  if (form) {
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = form.querySelector('button[type="submit"]');
+      if (btn) btn.disabled = true;
+      try {
+        const data = await postSettings({
+          interval_min: parseInt(document.getElementById('tcInterval')?.value, 10),
+          anomaly_gb: parseInt(document.getElementById('tcAnomalyGb')?.value, 10),
+          disable_gb: parseInt(document.getElementById('tcDisableGb')?.value, 10),
+          ignore_tg_ids: document.getElementById('tcIgnoreTg')?.value || '',
+        });
+        const map = [
+          ['tcInterval', data.interval_min],
+          ['tcAnomalyGb', data.anomaly_gb],
+          ['tcDisableGb', data.disable_gb],
+        ];
+        const ignoreEl = document.getElementById('tcIgnoreTg');
+        if (ignoreEl && data.ignore_tg_ids != null) ignoreEl.value = data.ignore_tg_ids;
+        map.forEach(([id, val]) => {
+          const input = document.getElementById(id);
+          if (input && val != null) input.value = String(val);
+        });
+        toast('Настройки сохранены', 'success');
+      } catch (err) {
+        toast('Ошибка: ' + err.message, 'error');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+  }
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,459 @@
+{% extends "base.html" %}
+{% from '_partials/page_title_icon.html' import page_title_icon %}
+
+{% block title %}Лимит устройств — Отчёты{% endblock %}
+
+{% block content %}
+<div class="tw-anim space-y-4 pt-2" id="dlvRoot">
+
+  <div class="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-3">
+    <div class="min-w-0">
+      <h1 class="text-[22px] font-semibold tracking-tight tw-text-base2 flex items-center gap-2 flex-wrap">
+        {{ page_title_icon('scan-search') }}
+        <span>Проверка лимита устройств</span>
+      </h1>
+      <p class="text-[13px] tw-text-muted2 mt-1">
+        Сверка HWID из логов с лимитом <span class="tw-kbd">limit_ip</span>.
+        Заблокированные пользователи не учитываются.
+        {% if rwa_admin_connected %}Мультиаккаунты по HWID проверяет Remnawave Admin.{% else %}Дубликаты HWID — в <a href="{{ url_for('admin.reports_hwid_control') }}" class="text-[var(--color-brand-500)] hover:underline">HWID Control</a>.{% endif %}
+      </p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 shrink-0">
+      <div class="relative w-full sm:w-[200px]">
+        <input type="search" id="dlvHwidSearch" class="tw-input tw-input-sm w-full" placeholder="Поиск HWID…" autocomplete="off" title="Фильтр результатов по HWID">
+      </div>
+      <button type="button" id="dlvCheckBtn" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5">
+        <i data-lucide="play-circle" class="w-4 h-4 dlv-run-icon"></i>
+        <span class="inline-block w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin dlv-run-spinner hidden" aria-hidden="true"></span>
+        <span class="dlv-run-label">Запустить проверку</span>
+        <span class="dlv-run-loading hidden">Проверка…</span>
+        <span class="dlv-sr-only" id="dlvCheckSr">Запустить проверку лимита устройств</span>
+      </button>
+      <a href="{{ url_for('admin.reports_index') }}" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5">
+        <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+        Отчёты
+      </a>
+    </div>
+  </div>
+
+  <div id="dlvToolbar" class="flex flex-wrap items-center gap-2 hidden">
+    <label class="text-[12px] tw-text-muted2 shrink-0">Сортировка</label>
+    <select id="dlvSort" class="tw-select !w-auto min-w-[180px]">
+      <option value="excess" selected>По превышению лимита</option>
+      <option value="devices">По числу устройств</option>
+      <option value="name">По имени (А‑Я)</option>
+    </select>
+    <label class="text-[12px] tw-text-muted2 shrink-0 ml-2">На странице</label>
+    <select id="dlvPageSize" class="tw-select !w-auto min-w-[72px]">
+      <option value="15" selected>15</option>
+      <option value="25">25</option>
+      <option value="50">50</option>
+    </select>
+  </div>
+
+  <div id="dlvStats" class="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3 hidden">
+    <div class="tw-card p-3 sm:p-4">
+      <div class="text-[10px] uppercase tracking-wider font-semibold tw-text-subtle2">Нарушителей</div>
+      <div class="text-[clamp(1.15rem,3vw,1.55rem)] font-bold tabular-nums text-rose-600 dark:text-rose-400 mt-1" id="dlvStatViol">0</div>
+    </div>
+    <div class="tw-card p-3 sm:p-4">
+      <div class="text-[10px] uppercase tracking-wider font-semibold tw-text-subtle2">Устройств сверх лимита</div>
+      <div class="text-[clamp(1.15rem,3vw,1.55rem)] font-bold tabular-nums text-amber-600 dark:text-amber-400 mt-1" id="dlvStatExcess">0</div>
+    </div>
+    <div class="tw-card p-3 sm:p-4">
+      <div class="text-[10px] uppercase tracking-wider font-semibold tw-text-subtle2">Среднее превышение</div>
+      <div class="text-[clamp(1.15rem,3vw,1.55rem)] font-bold tabular-nums text-sky-600 dark:text-sky-400 mt-1" id="dlvStatAvg">0</div>
+    </div>
+  </div>
+
+  <div id="dlvLoading" class="tw-card border-[var(--color-brand-500)]/25 bg-[var(--color-brand-500)]/[0.06] p-4 hidden" role="status">
+    <div class="flex items-start gap-3">
+      <span class="inline-block w-9 h-9 shrink-0 border-2 border-[rgb(var(--admin-border))] border-t-[var(--color-brand-500)] rounded-full animate-spin" aria-hidden="true"></span>
+      <div>
+        <div class="text-[13px] font-semibold tw-text-base2">Выполняется проверка…</div>
+        <p class="text-[12px] tw-text-muted2 mt-1">Запрос к devices.db и основной БД. Список HWID подгружается только для нарушителей. Заблокированные пропускаются.</p>
+      </div>
+    </div>
+  </div>
+
+  <div id="dlvError" class="tw-card border-rose-500/35 bg-rose-500/[0.06] p-4 hidden">
+    <div class="flex gap-3">
+      <i data-lucide="alert-triangle" class="w-5 h-5 text-rose-500 shrink-0"></i>
+      <p class="text-[13px] text-rose-800 dark:text-rose-200 leading-snug min-w-0" id="dlvErrorText"></p>
+    </div>
+  </div>
+
+  <div id="dlvInfo" class="tw-card border-sky-500/30 bg-sky-500/[0.06] p-4 hidden">
+    <div class="flex gap-3">
+      <i data-lucide="info" class="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0"></i>
+      <p class="text-[13px] tw-text-base2 leading-snug min-w-0" id="dlvInfoText"></p>
+    </div>
+  </div>
+
+  <div id="dlvResults" class="tw-card overflow-hidden hidden">
+    <div class="px-4 py-3 border-b border-[rgb(var(--admin-border))] flex items-center gap-2">
+      <i data-lucide="list" class="w-4 h-4 tw-text-muted2 shrink-0"></i>
+      <h2 class="text-[13px] font-semibold tw-text-base2">Нарушители лимита</h2>
+    </div>
+    <div class="p-4">
+      <div id="dlvList" class="space-y-3"></div>
+      <div id="dlvPagination" class="hidden"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var apiBase = {{ (('/' + admin_secret_path) if admin_secret_path else '') | tojson }};
+
+  var allViolations = [];
+  var lastViolationsRaw = [];
+  var currentPage = 1;
+
+  var EMPTY_INFO = 'Нарушителей не найдено: по текущим данным все незаблокированные пользователи укладываются в лимит.';
+  var EMPTY_HWID_FILTER = 'По запросу HWID ничего не найдено. Измените поиск или запустите проверку заново.';
+
+  function dlvIcons() {
+    if (window.lucide && typeof lucide.createIcons === 'function') {
+      try { lucide.createIcons(); } catch (_) {}
+    }
+  }
+
+  function esc(s) {
+    return String(s ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function escAttr(s) {
+    return esc(s).replace(/'/g, '&#39;');
+  }
+
+  function show(el, on) {
+    el.classList.toggle('hidden', !on);
+  }
+
+  function setRunning(running) {
+    var btn = document.getElementById('dlvCheckBtn');
+    btn.disabled = running;
+    btn.querySelector('.dlv-run-icon').classList.toggle('hidden', running);
+    btn.querySelector('.dlv-run-spinner').classList.toggle('hidden', !running);
+    btn.querySelector('.dlv-run-label').classList.toggle('hidden', running);
+    btn.querySelector('.dlv-run-loading').classList.toggle('hidden', !running);
+    document.getElementById('dlvCheckSr').textContent = running
+      ? 'Идёт проверка, подождите'
+      : 'Запустить проверку лимита устройств';
+    dlvIcons();
+  }
+
+  function hideMessages() {
+    show(document.getElementById('dlvError'), false);
+    show(document.getElementById('dlvInfo'), false);
+  }
+
+  function getPageSize() {
+    var v = parseInt(document.getElementById('dlvPageSize').value, 10);
+    return [15, 25, 50].includes(v) ? v : 15;
+  }
+
+  function sortViolations(arr) {
+    var mode = document.getElementById('dlvSort').value;
+    var copy = arr.slice();
+    if (mode === 'devices') {
+      copy.sort(function (a, b) { return (b.device_count || 0) - (a.device_count || 0); });
+    } else if (mode === 'name') {
+      copy.sort(function (a, b) {
+        return String(a.username || '').localeCompare(String(b.username || ''), 'ru', { sensitivity: 'base' });
+      });
+    } else {
+      copy.sort(function (a, b) { return (b.excess_count || 0) - (a.excess_count || 0); });
+    }
+    return copy;
+  }
+
+  function formatDate(dateStr) {
+    if (!dateStr) return '—';
+    try {
+      var d = new Date(dateStr);
+      if (Number.isNaN(d.getTime())) return esc(String(dateStr));
+      return d.toLocaleString('ru-RU', {
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit'
+      });
+    } catch (_) {
+      return esc(String(dateStr));
+    }
+  }
+
+  function hwidSearchQuery() {
+    var el = document.getElementById('dlvHwidSearch');
+    return (el && el.value || '').trim().toLowerCase();
+  }
+
+  function filteredHwids(list) {
+    if (!list || !list.length) return [];
+    return list.filter(function (h) {
+      if (!h || typeof h !== 'string') return false;
+      var t = h.trim();
+      return t && t !== '-' && t !== '—';
+    }).map(function (h) { return h.trim(); });
+  }
+
+  function getFilteredViolationsRaw() {
+    var q = hwidSearchQuery();
+    if (!q) return lastViolationsRaw;
+    return lastViolationsRaw.filter(function (v) {
+      return filteredHwids(v.hwid_list || []).some(function (h) {
+        return h.toLowerCase().indexOf(q) !== -1;
+      });
+    });
+  }
+
+  function updateViolationStatsFromFiltered() {
+    var filtered = getFilteredViolationsRaw();
+    var totalV = filtered.length;
+    var totalExcess = filtered.reduce(function (s, v) { return s + (v.excess_count || 0); }, 0);
+    var avg = totalV > 0 ? (totalExcess / totalV).toFixed(1) : '0';
+    document.getElementById('dlvStatViol').textContent = totalV;
+    document.getElementById('dlvStatExcess').textContent = totalExcess;
+    document.getElementById('dlvStatAvg').textContent = avg;
+  }
+
+  function renderPagination(pag, page, totalItems, size, start, end) {
+    var totalPages = Math.max(1, Math.ceil(totalItems / size));
+    if (totalPages > 1) {
+      pag.innerHTML =
+        '<div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mt-4 pt-4 border-t border-[rgb(var(--admin-border))]">' +
+        '<div class="text-[12px] tw-text-muted2">' +
+        'Показано ' + (start + 1) + '–' + Math.min(end, totalItems) + ' из ' + totalItems +
+        '</div>' +
+        '<div class="flex items-center gap-2">' +
+        '<button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" data-dlv-page="' + (page - 1) + '"' + (page === 1 ? ' disabled' : '') + '>' +
+        '<i data-lucide="chevron-left" class="w-4 h-4"></i></button>' +
+        '<span class="text-[12px] tw-text-muted2 tabular-nums px-2 min-w-[7rem] text-center">Стр. ' + page + ' / ' + totalPages + '</span>' +
+        '<button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" data-dlv-page="' + (page + 1) + '"' + (page === totalPages ? ' disabled' : '') + '>' +
+        '<i data-lucide="chevron-right" class="w-4 h-4"></i></button>' +
+        '</div></div>';
+      show(pag, true);
+    } else {
+      pag.innerHTML = '';
+      show(pag, false);
+    }
+  }
+
+  function renderViolationsPage(page) {
+    var container = document.getElementById('dlvList');
+    var pag = document.getElementById('dlvPagination');
+
+    if (!allViolations.length) {
+      container.innerHTML = '';
+      show(pag, false);
+      return;
+    }
+
+    var size = getPageSize();
+    var totalPages = Math.max(1, Math.ceil(allViolations.length / size));
+    if (page > totalPages) page = totalPages;
+    if (page < 1) page = 1;
+    currentPage = page;
+
+    var start = (page - 1) * size;
+    var end = start + size;
+    var slice = allViolations.slice(start, end);
+
+    container.innerHTML = slice.map(function (v, localIdx) {
+      var globalIdx = start + localIdx;
+      var tg = v.telegram_id != null && v.telegram_id !== '' ? String(v.telegram_id) : '';
+      var openUserBtn = tg
+        ? '<button type="button" class="tw-btn tw-btn-secondary tw-btn-sm gap-1 ml-1 align-middle" data-dlv-tg="' + escAttr(tg) + '" title="Открыть карточку пользователя"><i data-lucide="user-round" class="w-3.5 h-3.5"></i>' + esc(tg) + '</button>'
+        : '';
+      var subEnd = v.REDACTED_CONFIG_VALUE_end_date
+        ? '<div class="text-[11px] tw-text-muted2 mt-2">Подписка до: <span class="tw-text-base2">' + formatDate(v.REDACTED_CONFIG_VALUE_end_date) + '</span></div>'
+        : '';
+      var hwids = filteredHwids(v.hwid_list || []);
+      var hwidSpans = hwids.map(function (h) {
+        return '<span class="tw-kbd text-[11px] break-all">' + esc(h) + '</span>';
+      }).join('');
+
+      return (
+        '<div class="tw-card border-[rgb(var(--admin-border))] p-4 space-y-3">' +
+        '<div class="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-2">' +
+        '<div class="min-w-0">' +
+        '<div class="flex flex-wrap items-center gap-2">' +
+        '<span class="tw-chip bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/25">#' + (globalIdx + 1) + '</span>' +
+        '<span class="text-[15px] font-semibold tw-text-base2">' + esc(v.username || 'N/A') + '</span>' +
+        openUserBtn +
+        '</div>' +
+        '<div class="text-[12px] tw-text-muted2 mt-2 space-y-0.5">' +
+        '<div><span class="tw-text-subtle2 font-medium">Email:</span> <span class="tw-kbd text-[11px]">' + esc(v.email || '—') + '</span></div>' +
+        '<div><span class="tw-text-subtle2 font-medium">UUID:</span> <span class="tw-kbd text-[11px] break-all">' + esc(v.uuid || '—') + '</span></div>' +
+        '</div></div>' +
+        '<div class="shrink-0">' +
+        '<span class="tw-chip bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/25 text-[12px]">+' + esc(String(v.excess_count != null ? v.excess_count : '0')) + ' сверх лимита</span>' +
+        '</div></div>' +
+        '<div class="grid grid-cols-2 lg:grid-cols-4 gap-3 text-[13px]">' +
+        '<div><div class="text-[11px] tw-text-subtle2 font-medium">Лимит</div><div class="font-semibold tw-text-base2 tabular-nums">' + esc(String(v.limit_ip != null ? v.limit_ip : '—')) + '</div></div>' +
+        '<div><div class="text-[11px] tw-text-subtle2 font-medium">Устройств</div><div class="font-semibold text-rose-600 dark:text-rose-400 tabular-nums">' + esc(String(v.device_count != null ? v.device_count : '—')) + '</div></div>' +
+        '<div><div class="text-[11px] tw-text-subtle2 font-medium">Первый доступ</div><div class="tw-text-base2">' + formatDate(v.first_access) + '</div></div>' +
+        '<div><div class="text-[11px] tw-text-subtle2 font-medium">Последний</div><div class="tw-text-base2">' + formatDate(v.last_access) + '</div></div>' +
+        '</div>' +
+        '<div>' +
+        '<div class="text-[11px] tw-text-subtle2 font-medium mb-2">HWID (' + hwids.length + ')</div>' +
+        '<div class="flex flex-wrap gap-1.5">' + (hwidSpans || '<span class="text-[12px] tw-text-muted2">—</span>') + '</div>' +
+        '</div>' +
+        subEnd +
+        '</div>'
+      );
+    }).join('');
+
+    if (totalPages > 1) {
+      renderPagination(pag, page, allViolations.length, size, start, end);
+    } else {
+      pag.innerHTML = '';
+      show(pag, false);
+    }
+    dlvIcons();
+  }
+
+  function applyViolationsFromRaw() {
+    allViolations = sortViolations(getFilteredViolationsRaw());
+    updateViolationStatsFromFiltered();
+    currentPage = 1;
+    renderViolationsPage(1);
+
+    var q = hwidSearchQuery();
+    if (q && lastViolationsRaw.length && !allViolations.length) {
+      document.getElementById('dlvInfoText').textContent = EMPTY_HWID_FILTER;
+      show(document.getElementById('dlvInfo'), true);
+      show(document.getElementById('dlvResults'), false);
+      return;
+    }
+    if (allViolations.length) {
+      show(document.getElementById('dlvInfo'), false);
+      show(document.getElementById('dlvResults'), true);
+    }
+  }
+
+  async function runCheck() {
+    hideMessages();
+    show(document.getElementById('dlvLoading'), true);
+    show(document.getElementById('dlvResults'), false);
+    show(document.getElementById('dlvStats'), false);
+    show(document.getElementById('dlvToolbar'), false);
+    document.getElementById('dlvPagination').innerHTML = '';
+    document.getElementById('dlvList').innerHTML = '';
+    allViolations = [];
+    lastViolationsRaw = [];
+    currentPage = 1;
+    setRunning(true);
+
+    try {
+      var response = await fetch(apiBase + '/api/reports/check-device-violations', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'fetch',
+          Accept: 'application/json'
+        },
+        credentials: 'same-origin',
+        body: '{}'
+      });
+
+      var ct = response.headers.get('content-type') || '';
+      var data = null;
+      if (ct.indexOf('application/json') !== -1) {
+        try { data = await response.json(); } catch (_) { data = null; }
+      } else {
+        await response.text();
+      }
+
+      show(document.getElementById('dlvLoading'), false);
+      setRunning(false);
+
+      if (!response.ok) {
+        document.getElementById('dlvErrorText').textContent = (data && data.error)
+          ? data.error
+          : (!data
+            ? 'Сервер вернул не JSON (HTTP ' + response.status + '). Обновите страницу или войдите снова.'
+            : 'Ошибка HTTP ' + response.status);
+        show(document.getElementById('dlvError'), true);
+        dlvIcons();
+        return;
+      }
+
+      if (!data || !data.success) {
+        document.getElementById('dlvErrorText').textContent =
+          (data && data.error) || 'Пустой или не JSON ответ. Возможно, истекла сессия — обновите страницу.';
+        show(document.getElementById('dlvError'), true);
+        dlvIcons();
+        return;
+      }
+
+      if (!data.violations || !data.violations.length) {
+        document.getElementById('dlvInfoText').textContent = EMPTY_INFO;
+        show(document.getElementById('dlvInfo'), true);
+        dlvIcons();
+        return;
+      }
+
+      lastViolationsRaw = data.violations;
+      applyViolationsFromRaw();
+      show(document.getElementById('dlvStats'), true);
+      show(document.getElementById('dlvToolbar'), true);
+      dlvIcons();
+    } catch (err) {
+      console.error('[device-limit-violations]', err);
+      show(document.getElementById('dlvLoading'), false);
+      setRunning(false);
+      document.getElementById('dlvErrorText').textContent = err.message || 'Неизвестная ошибка';
+      show(document.getElementById('dlvError'), true);
+      dlvIcons();
+    }
+  }
+
+  document.getElementById('dlvRoot').addEventListener('click', function (e) {
+    var pgBtn = e.target.closest('[data-dlv-page]');
+    if (pgBtn && !pgBtn.disabled) {
+      var p = parseInt(pgBtn.getAttribute('data-dlv-page'), 10);
+      if (!Number.isNaN(p)) renderViolationsPage(p);
+      return;
+    }
+    var userBtn = e.target.closest('[data-dlv-tg]');
+    if (userBtn && userBtn.dataset.dlvTg) {
+      var tid = parseInt(userBtn.dataset.dlvTg, 10);
+      if (Number.isNaN(tid)) return;
+      if (typeof window.openUserModal === 'function') {
+        window.openUserModal(tid);
+      } else {
+        window.location.href = apiBase + '/users/' + tid;
+      }
+    }
+  });
+
+  document.getElementById('dlvCheckBtn').addEventListener('click', runCheck);
+  document.getElementById('dlvSort').addEventListener('change', function () {
+    if (!lastViolationsRaw.length) return;
+    allViolations = sortViolations(getFilteredViolationsRaw());
+    renderViolationsPage(currentPage);
+  });
+  document.getElementById('dlvPageSize').addEventListener('change', function () {
+    if (!allViolations.length) return;
+    renderViolationsPage(1);
+  });
+
+  var hwidSearchTimer;
+  document.getElementById('dlvHwidSearch').addEventListener('input', function () {
+    clearTimeout(hwidSearchTimer);
+    hwidSearchTimer = setTimeout(function () {
+      if (lastViolationsRaw.length) applyViolationsFromRaw();
+    }, 200);
+  });
+
+  document.addEventListener('DOMContentLoaded', function () { dlvIcons(); });
+})();
+</script>
+{% endblock %}

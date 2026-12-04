@@ -1,0 +1,578 @@
+{% extends "base.html" %}
+{% block title %}Resend - {{ super() }}{% endblock %}
+{% block content %}
+{% set rsd_icon = url_for('admin.admin_static', filename='icons/resend.png') ~ '?v=' ~ pwa_cache_version %}
+<div class="tw-anim rsd-page pt-2">
+
+  <div class="flex items-end justify-between gap-3 flex-wrap">
+    <div class="min-w-0">
+      <h1 class="text-[22px] font-semibold tracking-tight tw-text-base2 flex items-center gap-2">
+        <span class="inline-flex items-center justify-center w-9 h-9 rounded-lg shrink-0 overflow-hidden bg-black">
+          <img src="{{ rsd_icon }}" alt="" class="rsd-icon" width="36" height="36">
+        </span>
+        <span>Resend</span>
+      </h1>
+      <p class="text-[13px] tw-text-muted2 mt-1">Журнал писем кабинета и статистика доставки. Ключ — <code class="rsd-code">RESEND_API_KEY</code> в .env.</p>
+    </div>
+    <button type="button" id="rsdRefreshBtn" class="tw-btn tw-btn-secondary tw-btn-sm" {% if not has_resend_key %}disabled{% endif %}>
+      <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Обновить
+    </button>
+  </div>
+
+  {% if not has_resend_key %}
+  <div class="tw-surface rounded-[var(--radius-card)] p-5 mt-4">
+    <div class="flex items-start gap-3">
+      <div class="w-10 h-10 rounded-lg flex items-center justify-center shrink-0 bg-black/10">
+        <i data-lucide="key-round" class="w-5 h-5 tw-text-muted2"></i>
+      </div>
+      <div>
+        <div class="font-semibold tw-text-base2">Нет ключа Resend</div>
+        <p class="text-[13px] tw-text-muted2 mt-1 mb-0 leading-relaxed">
+          В корневом <code class="rsd-code">.env</code> добавьте
+          <code class="rsd-code">RESEND_API_KEY=re_…</code>
+          (тот же ключ, что для писем кабинета). Затем перезапустите веб-админку.
+        </p>
+      </div>
+    </div>
+  </div>
+  {% else %}
+
+  <div class="rsd-tabs mt-4" role="tablist" aria-label="Разделы Resend">
+    <button type="button" class="rsd-tab active" data-tab="journal" role="tab" aria-selected="true">
+      <i data-lucide="inbox" class="w-3.5 h-3.5"></i> Журнал
+    </button>
+    <button type="button" class="rsd-tab" data-tab="stats" role="tab" aria-selected="false">
+      <i data-lucide="chart-column" class="w-3.5 h-3.5"></i> Статистика
+    </button>
+  </div>
+
+  <div id="rsdJournal" class="rsd-pane active mt-3">
+    <div class="tw-surface rounded-[var(--radius-card)] overflow-hidden">
+      <div class="flex items-center gap-2 flex-wrap px-4 py-3 border-b" style="border-color: rgb(var(--admin-border));">
+        <div class="relative flex-1 min-w-[180px]">
+          <i data-lucide="search" class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 tw-text-subtle2"></i>
+          <input id="rsdSearch" type="search" class="tw-input tw-input-with-icon w-full text-[13px]" placeholder="Поиск по адресу или теме">
+        </div>
+        <select id="rsdEventFilter" class="tw-input w-[170px] text-[13px]">
+          <option value="">Все статусы</option>
+          <option value="delivered">Доставлено</option>
+          <option value="opened">Открыто</option>
+          <option value="sent">Отправлено</option>
+          <option value="bounced">Отклонено</option>
+          <option value="failed">Ошибка</option>
+          <option value="complained">Спам</option>
+        </select>
+        <span id="rsdCount" class="text-[12px] tw-text-muted2 whitespace-nowrap"></span>
+      </div>
+      <div id="rsdBody">
+        <div class="rsd-empty">Загрузка писем…</div>
+      </div>
+      <div id="rsdPager" class="rsd-pager hidden">
+        <span id="rsdPageInfo" class="text-[12px] tw-text-muted2"></span>
+        <div class="flex gap-2">
+          <button type="button" id="rsdPrev" class="tw-btn tw-btn-secondary tw-btn-sm">Назад</button>
+          <button type="button" id="rsdNext" class="tw-btn tw-btn-secondary tw-btn-sm">Дальше</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="rsdStats" class="rsd-pane mt-3 space-y-3">
+    <div class="flex items-center justify-between gap-2 flex-wrap">
+      <p class="text-[13px] tw-text-muted2 mb-0">Сводка доставки и лимиты аккаунта. Дни — по Москве.</p>
+      <div class="rsd-range" id="rsdRange">
+        <button type="button" data-days="7" class="active">7 дней</button>
+        <button type="button" data-days="30">30 дней</button>
+      </div>
+    </div>
+    <div id="rsdQuota" class="rsd-quota"></div>
+    <div id="rsdKpi" class="rsd-kpi"></div>
+    <div class="tw-card overflow-hidden">
+      <div class="px-4 py-3 border-b border-[rgb(var(--admin-border))] flex items-center justify-between gap-2 flex-wrap">
+        <div class="flex items-center gap-2">
+          <i data-lucide="calendar" class="w-4 h-4 tw-text-muted2"></i>
+          <h2 class="text-[13px] font-semibold tw-text-base2">Отправки по дням</h2>
+        </div>
+        <span id="rsdDaysHint" class="text-[12px] tw-text-muted2"></span>
+      </div>
+      <div id="rsdChart">
+        <div class="rsd-empty">Откройте вкладку — загрузим метрики.</div>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+</div>
+
+<div class="tw-modal" id="rsdModal" data-close-on-backdrop>
+  <div class="tw-modal-box" style="max-width: 720px;">
+    <div class="px-5 py-4 border-b flex items-center justify-between gap-3" style="border-color: rgb(var(--admin-border));">
+      <h3 id="rsdModalTitle" class="text-[15px] font-semibold tw-text-base2 truncate">Письмо</h3>
+      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" data-close>
+        <i data-lucide="x" class="w-3.5 h-3.5"></i>
+      </button>
+    </div>
+    <div id="rsdModalBody" class="p-5 space-y-4">
+      <div class="rsd-empty">Загрузка…</div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const HAS_KEY = {{ has_resend_key | tojson }};
+  const URLS = {
+    list: {{ url_for('admin.api_resend_emails') | tojson }},
+    one: {{ url_for('admin.api_resend_email', email_id='__ID__') | tojson }},
+    metrics: {{ url_for('admin.api_resend_metrics') | tojson }}
+  };
+  const PAGE_SIZE = 15;
+  let emails = [];
+  let hasMore = false;
+  let page = 0;
+  let metricsDays = 7;
+  let metricsLoaded = {};
+  let statsOpened = false;
+
+  function toast(msg, type) {
+    if (window.adminToast) window.adminToast(msg, type || 'info');
+  }
+  function icons() {
+    try { if (window.lucide) lucide.createIcons(); } catch (_) {}
+  }
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+  function eventClass(ev) {
+    return String(ev || '').toLowerCase().replace(/[^a-z0-9_]/g, '');
+  }
+  function plural(n, one, few, many) {
+    const abs = Math.abs(n) % 100;
+    const n10 = abs % 10;
+    if (abs > 10 && abs < 20) return many;
+    if (n10 === 1) return one;
+    if (n10 >= 2 && n10 <= 4) return few;
+    return many;
+  }
+  function relTime(iso) {
+    const dt = new Date(iso);
+    if (!iso || Number.isNaN(dt.getTime())) return '';
+    let sec = Math.round((Date.now() - dt.getTime()) / 1000);
+    const future = sec < 0;
+    sec = Math.abs(sec);
+    const ago = future ? 'через ' : '';
+    const tail = future ? '' : ' назад';
+    if (sec < 20 && !future) return 'только что';
+    if (sec < 60) return ago + sec + ' ' + plural(sec, 'секунду', 'секунды', 'секунд') + tail;
+    const min = Math.round(sec / 60);
+    if (min < 60) return ago + min + ' ' + plural(min, 'минуту', 'минуты', 'минут') + tail;
+    const h = Math.round(min / 60);
+    if (h < 24) return ago + h + ' ' + plural(h, 'час', 'часа', 'часов') + tail;
+    const d = Math.round(h / 24);
+    if (d < 30) return ago + d + ' ' + plural(d, 'день', 'дня', 'дней') + tail;
+    const mo = Math.round(d / 30);
+    if (d < 365) return ago + mo + ' ' + plural(mo, 'месяц', 'месяца', 'месяцев') + tail;
+    const y = Math.round(d / 365);
+    return ago + y + ' ' + plural(y, 'год', 'года', 'лет') + tail;
+  }
+  function localExact(iso) {
+    const dt = new Date(iso);
+    if (!iso || Number.isNaN(dt.getTime())) return '';
+    return dt.toLocaleString('ru-RU', {
+      day: '2-digit', month: '2-digit', year: 'numeric',
+      hour: '2-digit', minute: '2-digit'
+    });
+  }
+  function clientName(c) {
+    return (c && (c.name || c.username || (c.real_username ? '@' + c.real_username : '') || c.telegram_id)) || '';
+  }
+  function clientLink(c) {
+    if (!c || !c.telegram_id) return '';
+    return `<a href="javascript:void(0);" class="user-link rsd-user" data-telegram-id="${esc(c.telegram_id)}">${esc(clientName(c))}</a>`;
+  }
+  function toCell(r) {
+    const clients = r.clients || [];
+    if (!clients.length) {
+      return `<span title="${esc(r.to)}">${esc(r.to || '—')}</span>`;
+    }
+    const names = clients.map(clientLink).join(', ');
+    const mail = r.to && clients.every(c => clientName(c).toLowerCase() !== String(r.to).toLowerCase())
+      ? `<div class="rsd-to-mail" title="${esc(r.to)}">${esc(r.to)}</div>` : '';
+    return names + mail;
+  }
+  async function api(url, opts) {
+    const res = await fetch(url, Object.assign({
+      headers: { 'Accept': 'application/json' }
+    }, opts || {}));
+    let data = null;
+    try { data = await res.json(); } catch (_) {}
+    if (!res.ok || (data && data.ok === false)) {
+      throw new Error((data && data.error) || ('HTTP ' + res.status));
+    }
+    return data || {};
+  }
+  function filtered() {
+    const q = (document.getElementById('rsdSearch').value || '').trim().toLowerCase();
+    const ev = (document.getElementById('rsdEventFilter').value || '').toLowerCase();
+    return emails.filter(r => {
+      if (ev && r.last_event !== ev) return false;
+      if (!q) return true;
+      return (r.to || '').toLowerCase().includes(q)
+        || (r.subject || '').toLowerCase().includes(q)
+        || (r.from || '').toLowerCase().includes(q)
+        || (r.clients || []).some(c => clientName(c).toLowerCase().includes(q));
+    });
+  }
+  function renderTable() {
+    const body = document.getElementById('rsdBody');
+    const pager = document.getElementById('rsdPager');
+    const count = document.getElementById('rsdCount');
+    const rows = filtered();
+    const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+    if (page >= pages) page = pages - 1;
+    if (page < 0) page = 0;
+    const slice = rows.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE);
+    if (count) {
+      let txt = rows.length ? (rows.length + ' из ' + emails.length) : '';
+      if (hasMore) txt = (txt ? txt + ' · ' : '') + 'последние 100';
+      count.textContent = txt;
+    }
+    if (!rows.length) {
+      body.innerHTML = '<div class="rsd-empty">' + (emails.length ? 'Ничего не найдено' : 'Писем пока нет') + '</div>';
+      pager.classList.add('hidden');
+      icons();
+      return;
+    }
+    body.innerHTML = `<div class="overflow-x-auto"><table class="tw-tbl rsd-tbl">
+      <thead><tr><th>Когда</th><th>Кому</th><th>Тема</th><th>Статус</th><th></th></tr></thead>
+      <tbody>${slice.map(r => `<tr>
+        <td class="rsd-when" title="${esc(localExact(r.created_at) || r.created_msk || '')}">
+          <div class="rsd-when-main" data-rel="${esc(r.created_at)}">${esc(relTime(r.created_at) || r.created_msk || '—')}</div>
+          <div class="rsd-when-sub">${esc(localExact(r.created_at) || r.created_msk || '')}</div>
+        </td>
+        <td class="rsd-to">${toCell(r)}</td>
+        <td class="rsd-subj" title="${esc(r.subject)}">${esc(r.subject || '—')}</td>
+        <td><span class="rsd-event rsd-event-${eventClass(r.last_event)}">${esc(r.last_event_label || r.last_event || '—')}</span></td>
+        <td class="text-right whitespace-nowrap">
+          <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" data-id="${esc(r.id)}">Подробнее</button>
+        </td>
+      </tr>`).join('')}</tbody></table></div>`;
+    pager.classList.remove('hidden');
+    const from = page * PAGE_SIZE + 1;
+    const to = Math.min(rows.length, from + slice.length - 1);
+    document.getElementById('rsdPageInfo').textContent = from + '–' + to + ' · стр. ' + (page + 1) + '/' + pages;
+    document.getElementById('rsdPrev').disabled = page <= 0;
+    document.getElementById('rsdNext').disabled = page >= pages - 1;
+    icons();
+  }
+  async function loadEmails(refresh) {
+    const body = document.getElementById('rsdBody');
+    if (body) body.innerHTML = '<div class="rsd-empty">Загрузка писем…</div>';
+    const url = URLS.list + (refresh ? '?refresh=1' : '');
+    const data = await api(url);
+    emails = data.emails || [];
+    hasMore = !!data.has_more;
+    page = 0;
+    renderTable();
+  }
+  function kpiCard(label, value, sub, color) {
+    const c = color || 'tw-text-base2';
+    return `<div class="tw-card rsd-kpi-card">
+      <div class="rsd-kpi-val ${c}">${esc(value)}</div>
+      <div class="rsd-kpi-lbl">${esc(label)}</div>
+      ${sub ? `<div class="rsd-kpi-sub">${esc(sub)}</div>` : ''}
+    </div>`;
+  }
+  function fmtNum(n) {
+    if (n == null || n === '') return '—';
+    const x = Number(n);
+    if (Number.isNaN(x)) return String(n);
+    if (x % 1 !== 0) return x.toFixed(1) + '%';
+    return String(x);
+  }
+  function fmtDay(period, today) {
+    const p = String(period || '');
+    const m = p.match(/(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return p;
+    const key = m[1] + '-' + m[2] + '-' + m[3];
+    if (today && key === today) return 'Сегодня';
+    const yest = yesterdayOf(today);
+    if (yest && key === yest) return 'Вчера';
+    const months = ['янв','фев','мар','апр','мая','июн','июл','авг','сен','окт','ноя','дек'];
+    return parseInt(m[3], 10) + ' ' + months[parseInt(m[2], 10) - 1];
+  }
+  function yesterdayOf(today) {
+    if (!today) return '';
+    const p = today.split('-').map(Number);
+    if (p.length !== 3 || p.some(n => !n)) return '';
+    const dt = new Date(p[0], p[1] - 1, p[2]);
+    dt.setDate(dt.getDate() - 1);
+    const mm = String(dt.getMonth() + 1).padStart(2, '0');
+    const dd = String(dt.getDate()).padStart(2, '0');
+    return dt.getFullYear() + '-' + mm + '-' + dd;
+  }
+  function fmtInt(n) {
+    if (n == null || n === '') return '—';
+    return Number(n).toLocaleString('ru-RU');
+  }
+  function quotaTone(b) {
+    if (!b || b.remaining == null || b.limit == null || !b.limit) return '';
+    const left = b.remaining / b.limit;
+    if (b.remaining <= 0) return 'bad';
+    if (left <= 0.15) return 'warn';
+    return '';
+  }
+  function quotaCard(titleRemain, titleUsed, b, emptyText) {
+    if (!b || (b.used == null && b.limit == null)) {
+      return `<div class="tw-card rsd-quota-card"><div class="rsd-kpi-lbl">${esc(titleUsed)}</div><div class="rsd-kpi-sub mt-2">${esc(emptyText)}</div></div>`;
+    }
+    const remainMode = b.limit != null && !b.unlimited;
+    const title = remainMode ? titleRemain : titleUsed;
+    const tone = quotaTone(b);
+    let value, sub;
+    if (!remainMode) {
+      value = (b.used != null ? fmtInt(b.used) : '—');
+      sub = b.unlimited ? 'лимита нет · использовано' : 'использовано';
+    } else {
+      value = b.remaining != null ? fmtInt(b.remaining) : '—';
+      sub = 'осталось из ' + fmtInt(b.limit) + (b.used != null ? ' · потрачено ' + fmtInt(b.used) : '');
+    }
+    if (b.resets_msk) sub += ' · сброс ' + b.resets_msk;
+    const pct = remainMode ? Math.min(100, Math.round(((b.used || 0) / b.limit) * 100)) : 0;
+    const bar = remainMode ? `<div class="rsd-quota-track"><div class="rsd-quota-fill ${tone}" style="width:${pct}%"></div></div>` : '';
+    return `<div class="tw-card rsd-quota-card">
+      <div class="rsd-quota-top">
+        <div>
+          <div class="rsd-kpi-lbl">${esc(title)}</div>
+          <div class="rsd-quota-val ${tone}">${esc(value)}</div>
+        </div>
+      </div>
+      <div class="rsd-kpi-sub">${esc(sub)}</div>
+      ${bar}
+    </div>`;
+  }
+  function renderQuota(usage) {
+    const box = document.getElementById('rsdQuota');
+    if (!box) return;
+    const u = usage || {};
+    const daily = u.daily || {};
+    const monthly = u.monthly || {};
+    const has = (daily.used != null || daily.limit != null || monthly.used != null || monthly.limit != null);
+    if (!has) {
+      box.innerHTML = `<div class="tw-card rsd-quota-card">
+        <div class="rsd-kpi-lbl">Лимиты отправки</div>
+        <div class="rsd-kpi-sub mt-1">Resend не отдал квоту для этого ключа. На бесплатном плане обычно 100 писем в сутки и 3 000 в месяц.</div>
+      </div>`;
+      return;
+    }
+    box.innerHTML = quotaCard('Осталось сегодня', 'Сегодня', daily, 'Нет данных за сутки')
+      + quotaCard('Осталось в этом месяце', 'Этот месяц', monthly, 'Нет данных за месяц');
+  }
+  function renderMetrics(m) {
+    const t = (m && m.totals) || {};
+    renderQuota(m && m.usage);
+    const kpi = document.getElementById('rsdKpi');
+    kpi.innerHTML = [
+      kpiCard('Отправлено', fmtNum(t.sent), null),
+      kpiCard('Доставлено', fmtNum(t.delivered), t.delivery_rate != null ? ('доставка ' + Number(t.delivery_rate).toFixed(1) + '%') : '', 'text-emerald-600 dark:text-emerald-400'),
+      kpiCard('Открыто', fmtNum(t.unique_opened != null ? t.unique_opened : t.opened), t.open_rate != null ? ('open rate ' + Number(t.open_rate).toFixed(1) + '%') : '', 'text-sky-600 dark:text-sky-400'),
+      kpiCard('Ошибки', fmtNum((t.bounced || 0) + (t.failed || 0)), t.bounce_rate != null ? ('bounce ' + Number(t.bounce_rate).toFixed(1) + '%') : '', 'text-rose-600 dark:text-rose-400')
+    ].join('');
+    const chart = document.getElementById('rsdChart');
+    const hint = document.getElementById('rsdDaysHint');
+    const series = (m && m.series) || [];
+    const today = m && m.today;
+    if (!series.length) {
+      if (hint) hint.textContent = '';
+      chart.innerHTML = '<div class="rsd-empty">Нет данных за период</div>';
+      return;
+    }
+    const max = Math.max(1, ...series.map(r => r.sent || 0));
+    const totalSent = series.reduce((a, r) => a + (r.sent || 0), 0);
+    if (hint) hint.textContent = fmtInt(totalSent) + ' за ' + series.length + ' дн.';
+    chart.innerHTML = `<div class="rsd-days"><table class="tw-tbl">
+      <thead><tr>
+        <th>Дата</th>
+        <th>Отправлено</th>
+        <th></th>
+        <th>Доставлено</th>
+        <th>Открыто</th>
+        <th>Ошибки</th>
+      </tr></thead>
+      <tbody>${series.map(r => {
+        const sent = r.sent || 0;
+        const w = Math.round((sent / max) * 100);
+        const isToday = today && String(r.period).slice(0, 10) === today;
+        const zero = sent === 0;
+        const errn = (r.bounced || 0) + (r.failed || 0);
+        return `<tr class="${isToday ? 'rsd-day-today' : ''}${zero ? ' rsd-day-zero' : ''}">
+          <td>
+            <div class="rsd-day-date">${esc(fmtDay(r.period, today))}</div>
+            <div class="rsd-day-sub">${esc(String(r.period).slice(8, 10) + '.' + String(r.period).slice(5, 7) + '.' + String(r.period).slice(0, 4))}</div>
+          </td>
+          <td class="rsd-day-sent">${esc(fmtInt(sent))}</td>
+          <td><span class="rsd-spark" title="${esc(fmtInt(sent))} писем"><i style="width:${zero ? 0 : Math.max(6, w)}%"></i></span></td>
+          <td class="rsd-num">${esc(fmtInt(r.delivered || 0))}</td>
+          <td class="rsd-num">${esc(fmtInt(r.opened || 0))}</td>
+          <td class="rsd-num">${errn ? esc(fmtInt(errn)) : '—'}</td>
+        </tr>`;
+      }).join('')}</tbody>
+    </table></div>`;
+  }
+  async function loadMetrics(days, force) {
+    days = days === 30 ? 30 : 7;
+    if (!force && metricsLoaded[days]) {
+      renderMetrics(metricsLoaded[days]);
+      return;
+    }
+    document.getElementById('rsdKpi').innerHTML = '<div class="rsd-empty col-span-full">Загрузка статистики…</div>';
+    const quota = document.getElementById('rsdQuota');
+    if (quota) quota.innerHTML = '<div class="rsd-empty">Загрузка лимитов…</div>';
+    document.getElementById('rsdChart').innerHTML = '<div class="rsd-empty">Загрузка…</div>';
+    const data = await api(URLS.metrics + '?days=' + days + (force ? '&refresh=1' : ''));
+    metricsLoaded[days] = data.metrics || {};
+    renderMetrics(metricsLoaded[days]);
+  }
+  function prefetchMetrics() {
+    loadMetrics(metricsDays, false).catch(() => {});
+  }
+  function openModal() { document.getElementById('rsdModal').classList.add('is-open'); }
+  function closeModal() { document.getElementById('rsdModal').classList.remove('is-open'); }
+  function showPreview(rec, mode) {
+    const wrap = document.getElementById('rsdPreviewWrap');
+    if (!wrap) return;
+    if (mode === 'html') {
+      wrap.innerHTML = rec.html
+        ? '<iframe class="rsd-preview" sandbox="" referrerpolicy="no-referrer" title="Превью письма"></iframe>'
+        : '<div class="rsd-empty">HTML нет</div>';
+      const iframe = wrap.querySelector('iframe');
+      if (iframe) iframe.srcdoc = rec.html;
+    } else if (mode === 'text') {
+      wrap.innerHTML = rec.text ? `<pre class="rsd-src">${esc(rec.text)}</pre>` : '<div class="rsd-empty">Текстовой версии нет</div>';
+    } else {
+      wrap.innerHTML = rec.html ? `<pre class="rsd-src">${esc(rec.html)}</pre>` : '<div class="rsd-empty">HTML нет</div>';
+    }
+  }
+  async function openEmail(id) {
+    const recStub = emails.find(x => x.id === id) || {};
+    document.getElementById('rsdModalTitle').textContent = recStub.subject || 'Письмо';
+    document.getElementById('rsdModalBody').innerHTML = '<div class="rsd-empty">Загрузка…</div>';
+    openModal();
+    icons();
+    try {
+      const data = await api(URLS.one.replace('__ID__', encodeURIComponent(id)));
+      const rec = data.email || {};
+      document.getElementById('rsdModalTitle').textContent = rec.subject || 'Письмо';
+      document.getElementById('rsdModalBody').innerHTML = `
+        <dl class="rsd-meta">
+          <dt>Когда</dt><dd>${esc(relTime(rec.created_at) || rec.created_msk || '—')} <span class="tw-text-subtle2">· ${esc(localExact(rec.created_at) || rec.created_msk || '')}</span></dd>
+          <dt>Кому</dt><dd>${(rec.clients && rec.clients.length) ? rec.clients.map(clientLink).join(', ') + (rec.to ? `<div class="rsd-to-mail">${esc(rec.to)}</div>` : '') : esc(rec.to || '—')}</dd>
+          <dt>От кого</dt><dd>${esc(rec.from || '—')}</dd>
+          <dt>Тема</dt><dd>${esc(rec.subject || '—')}</dd>
+          <dt>Статус</dt><dd><span class="rsd-event rsd-event-${eventClass(rec.last_event)}">${esc(rec.last_event_label || rec.last_event || '—')}</span></dd>
+          ${rec.cc ? `<dt>Копия</dt><dd>${esc(rec.cc)}</dd>` : ''}
+          ${rec.reply_to ? `<dt>Reply-to</dt><dd>${esc(rec.reply_to)}</dd>` : ''}
+          ${rec.message_id ? `<dt>Message-ID</dt><dd class="rsd-code">${esc(rec.message_id)}</dd>` : ''}
+          ${(rec.tags && rec.tags.length) ? `<dt>Теги</dt><dd>${esc(rec.tags.map(t => (t.name || '') + (t.value ? '=' + t.value : '')).join(', '))}</dd>` : ''}
+        </dl>
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div class="rsd-subtabs">
+            <button type="button" class="rsd-subtab${rec.html ? ' active' : ''}" data-mode="html">Превью</button>
+            <button type="button" class="rsd-subtab${!rec.html && rec.text ? ' active' : ''}" data-mode="text">Текст</button>
+            <button type="button" class="rsd-subtab${!rec.html && !rec.text ? ' active' : ''}" data-mode="src">HTML</button>
+          </div>
+        </div>
+        <div id="rsdPreviewWrap"></div>`;
+      showPreview(rec, rec.html ? 'html' : (rec.text ? 'text' : 'src'));
+      document.getElementById('rsdModalBody').querySelectorAll('.rsd-subtab').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('#rsdModalBody .rsd-subtab').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          showPreview(rec, btn.getAttribute('data-mode'));
+        });
+      });
+    } catch (err) {
+      document.getElementById('rsdModalBody').innerHTML = '<div class="rsd-empty">' + esc(err.message) + '</div>';
+      toast(err.message, 'error');
+    }
+    icons();
+  }
+
+  document.querySelectorAll('.rsd-tab').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const tab = btn.getAttribute('data-tab');
+      document.querySelectorAll('.rsd-tab').forEach(b => {
+        b.classList.toggle('active', b === btn);
+        b.setAttribute('aria-selected', b === btn ? 'true' : 'false');
+      });
+      document.getElementById('rsdJournal').classList.toggle('active', tab === 'journal');
+      document.getElementById('rsdStats').classList.toggle('active', tab === 'stats');
+      if (tab === 'stats' && !statsOpened) {
+        statsOpened = true;
+        try { await loadMetrics(metricsDays, false); }
+        catch (err) { toast(err.message, 'error'); }
+      }
+    });
+  });
+  document.getElementById('rsdSearch')?.addEventListener('input', () => { page = 0; renderTable(); });
+  document.getElementById('rsdEventFilter')?.addEventListener('change', () => { page = 0; renderTable(); });
+  document.getElementById('rsdPrev')?.addEventListener('click', () => { page -= 1; renderTable(); });
+  document.getElementById('rsdNext')?.addEventListener('click', () => { page += 1; renderTable(); });
+  document.getElementById('rsdBody')?.addEventListener('click', (e) => {
+    if (e.target.closest('.user-link')) return;
+    const btn = e.target.closest('[data-id]');
+    if (!btn) return;
+    openEmail(btn.getAttribute('data-id'));
+  });
+  document.getElementById('rsdRefreshBtn')?.addEventListener('click', async () => {
+    try {
+      metricsLoaded = {};
+      const tab = document.querySelector('.rsd-tab.active')?.getAttribute('data-tab');
+      if (tab === 'stats') {
+        await Promise.all([
+          loadMetrics(metricsDays, true),
+          loadEmails(true).catch(() => {})
+        ]);
+      } else {
+        await loadEmails(true);
+        prefetchMetrics();
+      }
+      toast('Обновлено', 'success');
+    } catch (err) { toast(err.message, 'error'); }
+  });
+  document.getElementById('rsdRange')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-days]');
+    if (!btn) return;
+    metricsDays = parseInt(btn.getAttribute('data-days'), 10) === 30 ? 30 : 7;
+    document.querySelectorAll('#rsdRange button').forEach(b => b.classList.toggle('active', b === btn));
+    try { await loadMetrics(metricsDays, false); }
+    catch (err) { toast(err.message, 'error'); }
+  });
+  document.querySelectorAll('#rsdModal [data-close]').forEach(el => el.addEventListener('click', closeModal));
+  document.getElementById('rsdModal')?.addEventListener('click', (e) => {
+    if (e.target.id === 'rsdModal') closeModal();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const userModal = document.getElementById('userDetailsModal');
+    if (userModal && userModal.classList.contains('is-open')) return;
+    if (document.getElementById('rsdModal')?.classList.contains('is-open')) closeModal();
+  });
+
+  if (HAS_KEY) {
+    loadEmails(false).then(prefetchMetrics).catch(err => {
+      const body = document.getElementById('rsdBody');
+      if (body) body.innerHTML = '<div class="rsd-empty">' + esc(err.message) + '</div>';
+      toast(err.message, 'error');
+    });
+    setInterval(() => {
+      document.querySelectorAll('[data-rel]').forEach(el => {
+        const iso = el.getAttribute('data-rel');
+        if (iso) el.textContent = relTime(iso) || el.textContent;
+      });
+    }, 30000);
+  }
+  icons();
+})();
+</script>
+{% endblock %}

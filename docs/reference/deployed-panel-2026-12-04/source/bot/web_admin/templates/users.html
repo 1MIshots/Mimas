@@ -1,0 +1,2352 @@
+{% extends 'base.html' %}
+{% from '_partials/page_title_icon.html' import page_title_icon %}
+{% from '_partials/payment_method.html' import origin_icon %}
+{% block title %}Клиенты — {{ super() }}{% endblock %}
+
+{% block extra_head %}
+{# Стили: styles/pages/users.css -> input.css -> tailwind-built.css #}
+{% endblock %}
+
+{% block content %}
+{% macro render_limit_devices(lim, conn, telegram_id=None) %}
+  {% set used = conn if conn is not none else none %}
+  {% set over = lim > 0 and used is not none and used > lim %}
+  {% set full = lim > 0 and used is not none and used == lim %}
+  {% set used_label = used if used is not none else '—' %}
+  {% set max_label = '∞' if lim == 0 else lim %}
+  <span class="ulimit admin-devices-hint{% if over %} is-over{% elif full %} is-full{% elif lim == 0 %} is-unlimited{% endif %}"
+        {% if telegram_id %}data-user-id="{{ telegram_id }}"{% endif %}
+        data-admin-ip="off">
+    <span class="ulimit-seg">
+      <span class="ulimit-num">{{ used_label }}</span>
+      <span class="ulimit-cap">занято</span>
+    </span>
+    <span class="ulimit-div" aria-hidden="true"></span>
+    <span class="ulimit-seg">
+      <span class="ulimit-num">{{ max_label }}</span>
+      <span class="ulimit-cap">лимит</span>
+    </span>
+  </span>
+{% endmacro %}
+{# Метки для селектов: стандартный банк + всё, что уже вписали в карточках клиентов #}
+{% set TAG_BANK = ['🕵️‍♂️ Подозрительный','🎁 Доп пробный','🙋 Друг','☎️ Роутер','👤 Партнёр','🪪 Ручное добавление','🗑️ Мусор','📈 Таргет','🧩VLESS ссылки'] %}
+{% set TAG_OPTIONS = TAG_BANK + ((existing_tags or []) | reject('in', TAG_BANK) | list) %}
+<div class="tw-anim space-y-4" id="usersRoot">
+
+  {# === Loading overlay (hidden after first paint) === #}
+  <div id="loadingOverlay" class="ld-overlay">
+    <div class="text-center">
+      <div class="inline-block w-10 h-10 rounded-full border-2 mb-3"
+           style="border-color: rgb(var(--admin-brand-rgb) / .25); border-top-color: var(--color-brand-500); animation: spin .9s linear infinite;"></div>
+      <div class="text-[14px] tw-text-base2 font-semibold">Загрузка…</div>
+      <div class="text-[12px] tw-text-muted2 mt-0.5">Подготавливаем список клиентов</div>
+    </div>
+  </div>
+
+  {# === Header === #}
+  <div class="flex items-end justify-between gap-3 flex-wrap pt-1">
+    <div class="min-w-0">
+      <h1 class="text-[22px] font-semibold tracking-tight tw-text-base2 flex items-center gap-2">
+        {{ page_title_icon('users') }}
+        <span>Клиенты</span>
+      </h1>
+      <p class="text-[13px] tw-text-muted2 mt-1">
+        Все пользователи бота и сайта. Кликните по&nbsp;@username, чтобы открыть профиль.
+      </p>
+    </div>
+    <div class="flex items-center gap-2 flex-wrap">
+      <button type="button" class="tw-btn tw-btn-primary tw-btn-sm" id="openCreateUser">
+        <i data-lucide="user-plus" class="w-3.5 h-3.5"></i>
+        <span>Создать</span>
+      </button>
+      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" id="openMergeUsers">
+        <i data-lucide="git-merge" class="w-3.5 h-3.5"></i>
+        <span class="hidden sm:inline">Объединение</span>
+      </button>
+      <a href="{{ url_for('admin.blocked_users_list') }}" class="tw-btn tw-btn-secondary tw-btn-sm">
+        <i data-lucide="user-x" class="w-3.5 h-3.5"></i>
+        <span class="hidden sm:inline">Заблокированные</span>
+      </a>
+    </div>
+  </div>
+
+  {# === Search + filters toggle === #}
+  <form method="get" action="{{ url_for('admin.users_list') }}" class="space-y-3" id="filtersForm">
+    <div class="tw-card p-3">
+      <div class="flex items-center gap-2 flex-wrap">
+        <div class="relative flex-1 min-w-0" id="usersSearchWrap" style="min-width: 220px;">
+          <i data-lucide="search" class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 tw-text-subtle2 pointer-events-none"></i>
+          <input type="text" name="search_query" id="usersSearchInput"
+                 value="{{ request.args.get('search_query', request.args.get('search_id', '')) }}"
+                 placeholder="Telegram ID, RW user id, UUID, @username, email или имя…"
+                 class="tw-input tw-input-with-icon" autocomplete="off">
+          <div id="usersSearchRecent" class="users-search-recent hidden"></div>
+        </div>
+        <button type="submit" class="tw-btn tw-btn-primary tw-btn-sm">
+          <i data-lucide="search" class="w-3.5 h-3.5"></i>
+          <span>Найти</span>
+        </button>
+        <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" id="toggleFilters">
+          <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
+          <span>Фильтры</span>
+          {% set active_filters_count = (1 if expiring_3d else 0) + (1 if expired_only else 0) + (1 if trial_help_sent_only else 0) + (1 if extra_trial_used_only else 0) + (1 if no_traffic else 0) + (1 if empty_uuid_only else 0) + (1 if empty_user_id_only else 0) + (1 if paid_only else 0) + (1 if new_24h_only else 0) + (1 if top_traffic else 0) + (1 if online_only else 0) + (1 if top_daily_consumption else 0) + (1 if client_telegram else 0) + (1 if client_site else 0) + (1 if filter_tag else 0) + (1 if no_lk_email else 0) + (1 if filter_limit_ip is not none else 0) + (1 if registered_on else 0) %}
+          {% if active_filters_count %}
+          <span class="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1.5 rounded-full text-[10px] font-bold"
+                style="background: var(--color-brand-600); color:#fff;">{{ active_filters_count }}</span>
+          {% endif %}
+        </button>
+        {% if request.args.get('search_query') or request.args.get('search_id') or active_filters_count %}
+        <a href="{{ url_for('admin.users_list') }}" class="tw-btn tw-btn-secondary tw-btn-sm" title="Сбросить всё">
+          <i data-lucide="x" class="w-3.5 h-3.5"></i>
+        </a>
+        {% endif %}
+      </div>
+    </div>
+
+    {# Filters panel #}
+    <div class="tw-card p-4 space-y-4 {% if not active_filters_count %}hidden{% endif %}" id="filtersPanel">
+      <div class="flex flex-wrap items-baseline justify-between gap-2">
+        <div class="text-[10px] font-bold tw-text-subtle2 uppercase tracking-wider">Расширенные фильтры</div>
+        <p class="text-[11px] tw-text-muted2 m-0">Не все фильтры совместимы между собой</p>
+      </div>
+
+      <div class="flex flex-wrap gap-2">
+        {%
+          set chip_filters = [
+            ('expiring_3d',           expiring_3d,           'clock',           'Истекает ≤ 3 дн.'),
+            ('expired_only',          expired_only,          'calendar-clock',  'Истекшие'),
+            ('empty_uuid_only',       empty_uuid_only,       'minus-circle',    'Пустой UUID'),
+            ('empty_user_id_only',    empty_user_id_only,    'hash',            'Пустой user_id'),
+            ('paid_only',             paid_only,             'credit-card',     'Успешная оплата'),
+            ('new_24h_only',          new_24h_only,          'calendar-plus',   'Новые за сутки'),
+            ('top_traffic',           top_traffic,           'trending-up',     'Топ по трафику'),
+            ('online_only',           online_only,           'wifi',            'Только онлайн'),
+            ('top_daily_consumption', top_daily_consumption, 'activity',        'Топ за сутки'),
+            ('client_telegram',       client_telegram,       'send',            'Из Telegram'),
+            ('client_site',           client_site,           'globe',           'С сайта'),
+          ]
+        %}
+        {% if has_trial_help_sent %}
+        {% set chip_filters = chip_filters + [('trial_help_sent_only', trial_help_sent_only, 'life-buoy', 'Помощь отправлена')] %}
+        {% endif %}
+        {% if has_free_renewal_used %}
+        {% set chip_filters = chip_filters + [('extra_trial_used_only', extra_trial_used_only, 'gift', 'Доп триал получен')] %}
+        {% endif %}
+        {% if has_traffic_cols %}
+        {% set chip_filters = chip_filters + [('no_traffic', no_traffic, 'circle-off', 'Без трафика')] %}
+        {% endif %}
+        {% if has_email_col %}
+        {% set chip_filters = chip_filters + [('no_lk_email', no_lk_email, 'mail', 'Без Email ЛК')] %}
+        {% endif %}
+        {% for name, val, icon, label in chip_filters %}
+        <label class="fchip">
+          <input type="checkbox" name="{{ name }}" value="1" {% if val %}checked{% endif %}>
+          <i data-lucide="{{ icon }}"></i>
+          <span>{{ label }}</span>
+        </label>
+        {% endfor %}
+      </div>
+
+      <div class="flex flex-wrap items-center gap-3 pt-3 border-t" style="border-color: rgb(var(--admin-border));">
+        <label class="flex items-center gap-2 text-[12px] tw-text-muted2">
+          <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
+          <span>Лимит устройств:</span>
+          <select name="filter_limit_ip" class="tw-select tw-select-sm" style="min-width: 120px;">
+            <option value="">Все</option>
+            {% for lim in existing_limit_ips %}
+            <option value="{{ lim }}" {% if filter_limit_ip is not none and filter_limit_ip == lim %}selected{% endif %}>
+              {% if lim == 0 %}∞{% else %}{{ lim }}{% endif %}
+            </option>
+            {% endfor %}
+          </select>
+        </label>
+
+        <label class="flex items-center gap-2 text-[12px] tw-text-muted2">
+          <i data-lucide="calendar" class="w-3.5 h-3.5"></i>
+          <span>Дата регистрации:</span>
+          <input type="date" name="registered_on" value="{{ registered_on or '' }}"
+                 class="tw-input tw-input-sm users-reg-date" title="Сутки по UTC, без времени">
+        </label>
+
+        <label class="flex items-center gap-2 text-[12px] tw-text-muted2">
+          <i data-lucide="tag" class="w-3.5 h-3.5"></i>
+          <span>Тег:</span>
+          <select name="filter_tag" class="tw-select tw-select-sm" style="min-width: 160px;">
+            <option value="">Все теги</option>
+            <option value="__no_tag__" {% if filter_tag == '__no_tag__' %}selected{% endif %}>no tag</option>
+            {% for tag in existing_tags %}
+            <option value="{{ tag }}" {% if filter_tag == tag %}selected{% endif %}>{{ tag }}</option>
+            {% endfor %}
+          </select>
+        </label>
+
+        <input type="hidden" name="search_query"
+               value="{{ request.args.get('search_query', request.args.get('search_id', '')) }}">
+
+        <div class="flex-1"></div>
+        <button type="submit" class="tw-btn tw-btn-primary tw-btn-sm">
+          <i data-lucide="filter" class="w-3.5 h-3.5"></i>
+          <span>Применить</span>
+        </button>
+        <a href="{{ url_for('admin.users_list') }}" class="tw-btn tw-btn-secondary tw-btn-sm">
+          <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+          <span>Сброс</span>
+        </a>
+      </div>
+    </div>
+  </form>
+
+  {# === Users (table on desktop, cards on mobile) === #}
+  <form id="usersForm" method="post" action="{{ url_for('admin.send_news') }}" class="space-y-4">
+
+    <div class="tw-card overflow-hidden">
+
+      {# Toolbar with select-all + counter #}
+      <div class="px-3 py-2.5 border-b flex items-center justify-between gap-2 flex-wrap"
+           style="border-color: rgb(var(--admin-border)); background: var(--admin-bg-soft);">
+        <label class="flex items-center gap-2 cursor-pointer select-none text-[12px] tw-text-muted2">
+          <input type="checkbox" id="select_all" class="uc-check">
+          <span>Выбрать на странице</span>
+        </label>
+        <div class="flex items-center gap-3 flex-wrap">
+          <span class="text-[12px] tw-text-muted2">
+            <span id="selectedCount" class="font-semibold tw-text-base2">0</span> выбрано
+          </span>
+          {% if not current_user.is_moderator %}
+          <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" id="clearSelectionBtn"
+                  title="Очистить выбор">
+            <i data-lucide="x-circle" class="w-3.5 h-3.5"></i>
+            <span class="hidden sm:inline">Сброс</span>
+          </button>
+          {% endif %}
+        </div>
+      </div>
+
+      {# === DESKTOP TABLE === #}
+      <div class="hidden lg:block overflow-x-auto">
+        <table class="users-table">
+          <thead>
+            <tr>
+              <th style="width: 36px;"></th>
+              <th style="min-width: 120px;">Telegram&nbsp;ID</th>
+              <th style="min-width: 130px;">Ник клиента</th>
+              <th style="min-width: 80px;">С нами</th>
+              <th style="min-width: 95px;">Подписка</th>
+              <th style="min-width: 108px;" title="Занято устройств / лимит (HWID)">Устройства</th>
+              {% set _tsrc = traffic_source|default('xui') %}
+              <th style="min-width: 90px;" title="Источник: таблица users (синхронизация Remnawave)">Трафик</th>
+              <th style="min-width: 90px;" title="Источник: таблица users (синхронизация Remnawave)">За сутки</th>
+              <th style="min-width: 140px;" title="Онлайн, если был в сети менее 10 минут назад">
+                <span class="inline-flex items-center gap-1">
+                  Онлайн
+                  <i data-lucide="info" class="w-3 h-3 opacity-60" aria-hidden="true"></i>
+                </span>
+              </th>
+              <th style="min-width: 150px;">Тег</th>
+              <th style="min-width: 50px; text-align: center;"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for user in users %}
+            {% set days_left = ((user['REDACTED_CONFIG_VALUE_end_date'] - now).days) if (user['REDACTED_CONFIG_VALUE_end_date'] and not (user['REDACTED_CONFIG_VALUE_end_date'] is string)) else None %}
+
+            {# Online из users.online_at #}
+            {% set total_online = user.get('online_count', 0) %}
+            {% set online_label = user.get('online_label', '—') %}
+            {% set online_is_live = user.get('online_is_live') %}
+            {% set any_exceeds  = user.get('online_exceeds_limit') %}
+            {% set any_has_data = user.get('online_has_data') %}
+            {% set all_locations = user.get('online_servers', [])|map(attribute='server_name')|list %}
+
+            {% set lim = user.get('limit_ip', 0) or 0 %}
+            {% set conn = user.get('connected_devices') %}
+            {% set traffic_mb = user.get('total_traffic_mb', 0) or 0 %}
+            {% set daily_mb = user.get('daily_consumption_mb', 0) or 0 %}
+            {% set uname = user['username'] or 'N/A' %}
+
+            <tr class="user-row" data-user-id="{{ user['telegram_id'] }}">
+              <td>
+                <input type="checkbox" name="user_ids" value="{{ user['telegram_id'] }}"
+                       class="uc-check user-checkbox" data-user-id="{{ user['telegram_id'] }}">
+              </td>
+              <td>
+                <div class="flex flex-col gap-0.5">
+                  <code class="text-[12px]">{{ user['telegram_id'] }}</code>
+                  {% if user.get('registration_type') == 'site' or user['telegram_id'] >= 10000000000 %}
+                  <span class="inline-flex items-center gap-1 text-[10px] font-semibold" style="color:#7592ff;">
+                    {{ origin_icon('site') }} Сайт
+                  </span>
+                  {% else %}
+                  <span class="inline-flex items-center gap-1 text-[10px] tw-text-subtle2 font-medium">
+                    {{ origin_icon('telegram') }} Telegram
+                  </span>
+                  {% endif %}
+                </div>
+              </td>
+              <td>
+                <span class="inline-flex items-center gap-1 min-w-0">
+                  <span class="pin-badge{% if not user.get('pinned') %} hidden{% endif %}"
+                        data-user-id="{{ user['telegram_id'] }}" title="Закреплён">
+                    <i data-lucide="pushpin" class="w-3.5 h-3.5"></i>
+                  </span>
+                  <span class="uname-link" data-user-id="{{ user['telegram_id'] }}"
+                        title="Открыть профиль">
+                    {{ uname if uname|length <= 20 else uname[:20] ~ '…' }}
+                    <i data-lucide="external-link" class="w-3 h-3 opacity-60"></i>
+                  </span>
+                </span>
+              </td>
+              <td>
+                {% if user.get('days_with_us') is not none %}
+                  <span>{{ user['days_with_us'] }}&nbsp;д</span>
+                {% else %}
+                  <span class="tw-text-subtle2">—</span>
+                {% endif %}
+              </td>
+              <td>
+                {% if days_left is not none %}
+                  {% if days_left >= 0 %}
+                    <span class="font-medium {% if days_left <= 3 %}text-[#f59e0b]{% endif %}">
+                      {{ days_left }}&nbsp;дн.
+                    </span>
+                  {% else %}
+                    <span class="font-medium" style="color:#ef4444;">Истекла</span>
+                  {% endif %}
+                {% else %}
+                  <span class="tw-text-subtle2">Нет</span>
+                {% endif %}
+              </td>
+              <td>
+                {{ render_limit_devices(lim, conn, user['telegram_id']) }}
+              </td>
+              <td>
+                {% if traffic_mb > 0 %}
+                  {% if traffic_mb >= 1024 * 1024 %}
+                    <span title="{{ traffic_mb|round(2) }} МБ">{{ (traffic_mb / (1024*1024))|round(2) }}&nbsp;ТБ</span>
+                  {% elif traffic_mb >= 1024 %}
+                    <span title="{{ traffic_mb|round(2) }} МБ">{{ (traffic_mb / 1024)|round(2) }}&nbsp;ГБ</span>
+                  {% else %}
+                    <span>{{ traffic_mb|round(2) }}&nbsp;МБ</span>
+                  {% endif %}
+                {% else %}
+                  <span class="tw-text-subtle2">—</span>
+                {% endif %}
+              </td>
+              <td>
+                {% if daily_mb > 0 %}
+                  {% if daily_mb >= 1024 * 1024 %}
+                    <span title="{{ daily_mb|round(2) }} МБ">{{ (daily_mb / (1024*1024))|round(2) }}&nbsp;ТБ</span>
+                  {% elif daily_mb >= 1024 %}
+                    <span title="{{ daily_mb|round(2) }} МБ">{{ (daily_mb / 1024)|round(2) }}&nbsp;ГБ</span>
+                  {% else %}
+                    <span>{{ daily_mb|round(2) }}&nbsp;МБ</span>
+                  {% endif %}
+                {% else %}
+                  <span class="tw-text-subtle2">—</span>
+                {% endif %}
+              </td>
+              <td>
+                {% if (traffic_source|default('xui')) == 'remnawave' %}
+                  {% if not any_has_data %}
+                  <span class="tw-text-subtle2" title="Нет данных о последнем подключении">—</span>
+                  {% elif online_is_live %}
+                  <span class="online-dot is-online" title="Онлайн">
+                    <span class="dot"></span><span>Онлайн</span>
+                  </span>
+                  {% else %}
+                  <span class="text-[11px] leading-tight tw-text-muted2" title="{{ online_label }}">{{ online_label }}</span>
+                  {% endif %}
+                {% elif total_online > 0 %}
+                  {% if any_exceeds %}
+                  <span class="online-dot is-exceed"
+                        title="⚠ Превышен лимит ({{ lim }}). Источники: {{ all_locations|join(', ') if all_locations else '—' }}">
+                    <span class="dot"></span>
+                    <span>{{ total_online }}</span>
+                  </span>
+                  {% else %}
+                  <span class="online-dot is-online"
+                        title="Онлайн: {{ all_locations|join(', ') if all_locations else 'на серверах' }}">
+                    <span class="dot"></span>
+                    <span>{{ total_online }}</span>
+                  </span>
+                  {% endif %}
+                {% else %}
+                  <span class="online-dot is-offline"
+                        title="{% if any_has_data %}Офлайн{% else %}Нет данных{% endif %}">
+                    <span class="dot"></span>
+                    <span>{% if any_has_data %}offline{% else %}—{% endif %}</span>
+                  </span>
+                {% endif %}
+              </td>
+              <td>
+                <select class="tag-select user-tag-select" data-user-id="{{ user['telegram_id'] }}">
+                  <option value="" {% if not user.get('user_tag') %}selected{% endif %}>no tag</option>
+                  {% for opt in TAG_OPTIONS %}
+                  <option value="{{ opt }}" {% if user.get('user_tag') == opt %}selected{% endif %}>{{ opt }}</option>
+                  {% endfor %}
+                </select>
+              </td>
+              <td style="text-align: center;">
+                <button type="button"
+                        class="tw-btn tw-btn-secondary tw-btn-sm"
+                        style="padding: 4px 8px; color:#ef4444;"
+                        title="Удалить клиента"
+                        onclick="deleteUser('{{ user.telegram_id }}', '{{ uname|e }}')">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                </button>
+              </td>
+            </tr>
+            {% else %}
+            <tr>
+              <td colspan="11" class="text-center py-8 tw-text-muted2">Клиенты не найдены.</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      {# === MOBILE CARDS === #}
+      <div class="lg:hidden p-3 space-y-3">
+        {% for user in users %}
+        {% set days_left = ((user['REDACTED_CONFIG_VALUE_end_date'] - now).days) if (user['REDACTED_CONFIG_VALUE_end_date'] and not (user['REDACTED_CONFIG_VALUE_end_date'] is string)) else None %}
+        {% set total_online = user.get('online_count', 0) %}
+        {% set online_label = user.get('online_label', '—') %}
+        {% set online_is_live = user.get('online_is_live') %}
+        {% set any_exceeds  = user.get('online_exceeds_limit') %}
+        {% set any_has_data = user.get('online_has_data') %}
+        {% set all_locations = user.get('online_servers', [])|map(attribute='server_name')|list %}
+        {% set lim = user.get('limit_ip', 0) or 0 %}
+        {% set conn = user.get('connected_devices') %}
+        {% set traffic_mb = user.get('total_traffic_mb', 0) or 0 %}
+        {% set daily_mb = user.get('daily_consumption_mb', 0) or 0 %}
+        {% set uname = user['username'] or 'N/A' %}
+
+        <div class="ucard user-row" data-user-id="{{ user['telegram_id'] }}">
+          {# Header: чекбокс + ID/источник/имя + онлайн + удалить #}
+          <div class="flex items-center justify-between gap-2 mb-2.5">
+            <div class="flex items-center gap-2 min-w-0 flex-1">
+              <input type="checkbox" name="user_ids" value="{{ user['telegram_id'] }}"
+                     class="uc-check user-checkbox shrink-0" data-user-id="{{ user['telegram_id'] }}">
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="pin-badge{% if not user.get('pinned') %} hidden{% endif %}"
+                        data-user-id="{{ user['telegram_id'] }}" title="Закреплён">
+                    <i data-lucide="pushpin" class="w-3.5 h-3.5"></i>
+                  </span>
+                  <code class="text-[12px] font-mono shrink-0" style="color:var(--admin-text-base);">{{ user['telegram_id'] }}</code>
+                  {% if user.get('registration_type') == 'site' or user['telegram_id'] >= 10000000000 %}
+                  <span class="inline-flex items-center gap-0.5 text-[10px] font-semibold shrink-0"
+                        style="color:#7592ff; padding: 1px 6px; border-radius: 6px; background: rgb(var(--admin-brand-rgb) / .12);">
+                    {{ origin_icon('site') }}Сайт
+                  </span>
+                  {% else %}
+                  <span class="inline-flex items-center gap-0.5 text-[10px] font-medium shrink-0"
+                        style="color: var(--admin-text-subtle); padding: 1px 6px; border-radius: 6px; background: var(--admin-bg-soft);">
+                    {{ origin_icon('telegram') }}TG
+                  </span>
+                  {% endif %}
+                </div>
+                <div class="text-[12.5px] mt-0.5 truncate" style="color:var(--admin-text-muted);"
+                     title="{{ uname }}">
+                  {{ uname if uname|length <= 24 else uname[:24] ~ '…' }}
+                </div>
+              </div>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              {% if (traffic_source|default('xui')) == 'remnawave' %}
+                {% if not any_has_data %}
+                <span class="text-[10px] tw-text-subtle2">—</span>
+                {% elif online_is_live %}
+                <span class="online-dot is-online" title="Онлайн">
+                  <span class="dot"></span><span>on</span>
+                </span>
+                {% else %}
+                <span class="text-[10px] leading-tight tw-text-muted2 max-w-[110px] truncate" title="{{ online_label }}">{{ online_label }}</span>
+                {% endif %}
+              {% elif total_online > 0 %}
+                {% if any_exceeds %}
+                <span class="online-dot is-exceed" title="⚠ Превышен лимит ({{ lim }}). Источники: {{ all_locations|join(', ') if all_locations else '—' }}">
+                  <span class="dot"></span><span>{{ total_online }}</span>
+                </span>
+                {% else %}
+                <span class="online-dot is-online" title="Онлайн: {{ all_locations|join(', ') if all_locations else 'на серверах' }}">
+                  <span class="dot"></span><span>{{ total_online }}</span>
+                </span>
+                {% endif %}
+              {% else %}
+              <span class="online-dot is-offline" title="{% if any_has_data %}Офлайн{% else %}Нет данных{% endif %}">
+                <span class="dot"></span><span>off</span>
+              </span>
+              {% endif %}
+              <button type="button" class="tw-btn tw-btn-ghost tw-btn-icon-sm"
+                      style="color:#ef4444;"
+                      onclick="deleteUser('{{ user.telegram_id }}', '{{ uname|e }}')"
+                      title="Удалить">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          </div>
+
+          {# Stats — 3 ячейки + устройства слева направо + «За сутки» во всю ширину #}
+          <div class="ustats">
+            <div class="ustat">
+              <div class="ustat-label"><i data-lucide="calendar-clock"></i>Подписка</div>
+              <div class="ustat-value">
+                {% if days_left is not none %}
+                  {% if days_left >= 0 %}
+                    <span {% if days_left <= 3 %}style="color:#f59e0b;"{% endif %}>{{ days_left }}&nbsp;дн.</span>
+                  {% else %}
+                    <span style="color:#ef4444;">Истекла</span>
+                  {% endif %}
+                {% else %}—{% endif %}
+              </div>
+            </div>
+            <div class="ustat">
+              <div class="ustat-label"><i data-lucide="user-check"></i>С нами</div>
+              <div class="ustat-value">{% if user.get('days_with_us') is not none %}{{ user['days_with_us'] }}&nbsp;д{% else %}—{% endif %}</div>
+            </div>
+            <div class="ustat">
+              <div class="ustat-label"><i data-lucide="database"></i>Трафик</div>
+              <div class="ustat-value">
+                {% if traffic_mb > 0 %}
+                  {%- if traffic_mb >= 1024*1024 -%}{{ (traffic_mb / (1024*1024))|round(2) }} ТБ
+                  {%- elif traffic_mb >= 1024 -%}{{ (traffic_mb / 1024)|round(2) }} ГБ
+                  {%- else -%}{{ traffic_mb|round(2) }} МБ{%- endif -%}
+                {% else %}—{% endif %}
+              </div>
+            </div>
+            <div class="ustat is-devices">
+              <div class="ustat-label"><i data-lucide="smartphone"></i>Устройства</div>
+              <div class="ustat-value">{{ render_limit_devices(lim, conn, user['telegram_id']) }}</div>
+            </div>
+            <div class="ustat is-wide">
+              <div class="ustat-label"><i data-lucide="trending-up"></i>За сутки</div>
+              <div class="ustat-value">
+                {% if daily_mb > 0 %}
+                  {%- if daily_mb >= 1024*1024 -%}{{ (daily_mb / (1024*1024))|round(2) }} ТБ
+                  {%- elif daily_mb >= 1024 -%}{{ (daily_mb / 1024)|round(2) }} ГБ
+                  {%- else -%}{{ daily_mb|round(2) }} МБ{%- endif -%}
+                {% else %}—{% endif %}
+              </div>
+            </div>
+          </div>
+
+          {# Actions: «Профиль» + компактный тег. Стиль кнопки как в /promotion/<id>. #}
+          <div class="uactions">
+            <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm"
+                    onclick="window.openUserModal({{ user.telegram_id }}); return false;"
+                    title="Открыть карточку клиента">
+              <i data-lucide="user" class="w-3.5 h-3.5"></i>
+              <span>Профиль</span>
+            </button>
+            <select class="tag-select user-tag-select" data-user-id="{{ user['telegram_id'] }}"
+                    aria-label="Тег клиента">
+              <option value="" {% if not user.get('user_tag') %}selected{% endif %}>без тега</option>
+              {% for opt in TAG_OPTIONS %}
+              <option value="{{ opt }}" {% if user.get('user_tag') == opt %}selected{% endif %}>{{ opt }}</option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+        {% else %}
+        <div class="text-center py-8 tw-text-muted2">Клиенты не найдены.</div>
+        {% endfor %}
+      </div>
+
+    </div>
+
+    {# === Pagination === #}
+    {% if total_pages > 1 %}
+    {% set filters_qs = [] %}
+    {% if request.args.get('search_query') %}{% set _ = filters_qs.append('search_query=' ~ request.args.get('search_query')|urlencode) %}{% endif %}
+    {% if request.args.get('search_id') %}{% set _ = filters_qs.append('search_id=' ~ request.args.get('search_id')|urlencode) %}{% endif %}
+    {% if expiring_3d %}{% set _ = filters_qs.append('expiring_3d=1') %}{% endif %}
+    {% if expired_only %}{% set _ = filters_qs.append('expired_only=1') %}{% endif %}
+    {% if trial_help_sent_only %}{% set _ = filters_qs.append('trial_help_sent_only=1') %}{% endif %}
+    {% if extra_trial_used_only %}{% set _ = filters_qs.append('extra_trial_used_only=1') %}{% endif %}
+    {% if no_traffic %}{% set _ = filters_qs.append('no_traffic=1') %}{% endif %}
+    {% if empty_uuid_only %}{% set _ = filters_qs.append('empty_uuid_only=1') %}{% endif %}
+    {% if empty_user_id_only %}{% set _ = filters_qs.append('empty_user_id_only=1') %}{% endif %}
+    {% if paid_only %}{% set _ = filters_qs.append('paid_only=1') %}{% endif %}
+    {% if new_24h_only %}{% set _ = filters_qs.append('new_24h_only=1') %}{% endif %}
+    {% if filter_tag %}{% set _ = filters_qs.append('filter_tag=' ~ filter_tag|urlencode) %}{% endif %}
+    {% if top_traffic %}{% set _ = filters_qs.append('top_traffic=1') %}{% endif %}
+    {% if online_only %}{% set _ = filters_qs.append('online_only=1') %}{% endif %}
+    {% if top_daily_consumption %}{% set _ = filters_qs.append('top_daily_consumption=1') %}{% endif %}
+    {% if client_telegram %}{% set _ = filters_qs.append('client_telegram=1') %}{% endif %}
+    {% if client_site %}{% set _ = filters_qs.append('client_site=1') %}{% endif %}
+    {% if no_lk_email %}{% set _ = filters_qs.append('no_lk_email=1') %}{% endif %}
+    {% if filter_limit_ip is not none %}{% set _ = filters_qs.append('filter_limit_ip=' ~ filter_limit_ip) %}{% endif %}
+    {% if registered_on %}{% set _ = filters_qs.append('registered_on=' ~ registered_on|urlencode) %}{% endif %}
+    {% set base_qs = '&'.join(filters_qs) %}
+
+    <nav class="flex justify-center pt-1">
+      <div class="flex items-center gap-1 flex-wrap">
+        <a href="{{ url_for('admin.users_list', page=page-1) }}{% if base_qs %}&{{ base_qs }}{% endif %}"
+           class="pg-link {% if page == 1 %}is-disabled{% endif %}" aria-label="Предыдущая">
+          <i data-lucide="chevron-left" class="w-3.5 h-3.5"></i>
+        </a>
+        {% set ns = namespace(last_printed=0) %}
+        {% for p in range(1, total_pages + 1) %}
+          {% set is_first = (p == 1) %}
+          {% set is_last = (p == total_pages) %}
+          {% set in_window = (p >= page - 1 and p <= page + 1) %}
+          {% if is_first or is_last or in_window %}
+            {% if p > ns.last_printed + 1 %}
+              <span class="pg-link is-disabled">…</span>
+            {% endif %}
+            <a href="{{ url_for('admin.users_list', page=p) }}{% if base_qs %}&{{ base_qs }}{% endif %}"
+               class="pg-link {% if p == page %}is-active{% endif %}">{{ p }}</a>
+            {% set ns.last_printed = p %}
+          {% endif %}
+        {% endfor %}
+        <a href="{{ url_for('admin.users_list', page=page+1) }}{% if base_qs %}&{{ base_qs }}{% endif %}"
+           class="pg-link {% if page == total_pages %}is-disabled{% endif %}" aria-label="Следующая">
+          <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+        </a>
+      </div>
+    </nav>
+    {% endif %}
+
+    {# === News form (only for admins) === #}
+    {% if not current_user.is_moderator %}
+    <div class="tw-card">
+      <div class="px-4 py-3 border-b flex items-center gap-2"
+           style="border-color: rgb(var(--admin-border));">
+        <i data-lucide="megaphone" class="w-4 h-4" style="color:#10b981;"></i>
+        <h3 class="text-[13px] font-semibold tw-text-base2">Рассылка выбранным клиентам</h3>
+      </div>
+
+      <div class="p-4 space-y-4">
+        {# Quick-select buttons #}
+        <div>
+          <div class="text-[10px] font-bold tw-text-subtle2 uppercase tracking-wider mb-1.5">Быстрый выбор всех страниц</div>
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" class="qchip" id="selectAllUsersBtn">
+              <i data-lucide="users" class="w-3 h-3"></i>
+              Все
+            </button>
+            <button type="button" class="qchip" id="selectActiveUsersBtn" style="border-color: rgba(16,185,129,.35); color:#10b981;">
+              <i data-lucide="check-circle" class="w-3 h-3"></i>
+              Активные
+            </button>
+            <button type="button" class="qchip" id="selectExpiredUsersBtn" style="border-color: rgba(245,158,11,.35); color:#f59e0b;">
+              <i data-lucide="hourglass" class="w-3 h-3"></i>
+              Истекшие
+            </button>
+            <button type="button" class="qchip" id="selectExpiredNoTrialUsersBtn" style="border-color: rgba(245,158,11,.35); color:#f59e0b;">
+              <i data-lucide="alert-octagon" class="w-3 h-3"></i>
+              Истекшие без Доп триала
+            </button>
+          </div>
+        </div>
+
+        {# Template select #}
+        {% if news_templates and news_templates|length > 0 %}
+        <div class="min-w-0">
+          <label for="newsTemplateSelect" class="block text-[12px] font-semibold tw-text-base2 mb-1.5">Шаблон</label>
+          <select id="newsTemplateSelect" class="tw-select w-full max-w-full" style="min-width:0;">
+            <option value="">— Выберите шаблон —</option>
+            {% for tpl in news_templates %}
+            <option value="{{ tpl.body|e }}"
+                    data-btn-text="{{ (tpl.custom_btn_text or '')|e }}"
+                    data-btn-url="{{ (tpl.custom_btn_url or '')|e }}"
+                    data-media-kind="{{ (tpl.media_kind if tpl.media_kind is defined else '')|e }}"
+                    data-media-file-id="{{ (tpl.media_file_id if tpl.media_file_id is defined else '')|e }}"
+                    data-media-preview="{% if tpl.media_kind is defined and tpl.media_kind and tpl.media_local_path %}/{{ admin_secret_path }}/news_media/{{ tpl.media_local_path }}{% endif %}">{{ tpl.title }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        {% endif %}
+
+        {# Text area + expand #}
+        <div>
+          <label for="newsTextArea" class="block text-[12px] font-semibold tw-text-base2 mb-1.5">Текст</label>
+          <div class="flex items-start gap-2">
+            <textarea name="news_text" id="newsTextArea" rows="3" required
+                      placeholder="Введите текст новости (поддерживается HTML)…"
+                      class="tw-input flex-1" style="height:auto; padding-top:8px; padding-bottom:8px; resize:vertical;"></textarea>
+            <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" id="openNewsExpand"
+                    title="Расширенный редактор">
+              <i data-lucide="maximize-2" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </div>
+
+        {# Custom button #}
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="customBtnText" class="block text-[12px] font-semibold tw-text-base2 mb-1.5">
+              Кастомная кнопка <span class="text-[10px] font-normal tw-text-subtle2">(текст)</span>
+            </label>
+            <input type="text" id="customBtnText" name="custom_btn_text"
+                   placeholder="Например: Открыть сайт" class="tw-input">
+          </div>
+          <div>
+            <label for="customBtnUrl" class="block text-[12px] font-semibold tw-text-base2 mb-1.5">
+              Ссылка <span class="text-[10px] font-normal tw-text-subtle2">(https://…)</span>
+            </label>
+            <input type="url" id="customBtnUrl" name="custom_btn_url"
+                   placeholder="https://example.com" class="tw-input">
+          </div>
+        </div>
+
+        {# Telegram-style toggle buttons #}
+        <div>
+          <div class="text-[10px] font-bold tw-text-subtle2 uppercase tracking-wider mb-1.5">Готовые кнопки</div>
+          <div class="flex flex-wrap gap-1.5" id="news-buttons-container">
+            <button type="button" class="tg-btn" data-checkbox="add_renew_btn" data-storage-key="send_news_add_renew_btn">
+              <span>{{ btn_renew_sub }}</span>
+              <i data-lucide="check" class="check"></i>
+            </button>
+            <button type="button" class="tg-btn" data-checkbox="add_free_renew_btn" data-storage-key="send_news_add_free_renew_btn">
+              <span>{{ btn_free_renew }}</span>
+              <i data-lucide="check" class="check"></i>
+            </button>
+            <button type="button" class="tg-btn" data-checkbox="add_referral_btn" data-storage-key="send_news_add_referral_btn">
+              <span>{{ btn_referral }}</span>
+              <i data-lucide="check" class="check"></i>
+            </button>
+            <button type="button" class="tg-btn" data-checkbox="add_partner_btn" data-storage-key="send_news_add_partner_btn">
+              <span>{{ btn_partner_program }}</span>
+              <i data-lucide="check" class="check"></i>
+            </button>
+            {% if show_traffic_renewal_button %}
+            <button type="button" class="tg-btn" data-checkbox="add_traffic_renewal_btn" data-storage-key="send_news_add_traffic_renewal_btn">
+              <span>{{ btn_traffic_renewal }}</span>
+              <i data-lucide="check" class="check"></i>
+            </button>
+            {% endif %}
+            {% if show_website_button %}
+            <button type="button" class="tg-btn" data-checkbox="add_website_btn" data-storage-key="send_news_add_website_btn">
+              <span>🌐 Личный кабинет</span>
+              <i data-lucide="check" class="check"></i>
+            </button>
+            {% endif %}
+            <button type="button" class="tg-btn" data-checkbox="add_devices_btn" data-storage-key="send_news_add_devices_btn">
+              <span>📱 Мои устройства</span>
+              <i data-lucide="check" class="check"></i>
+            </button>
+            {% if show_device_upgrade_button %}
+            <button type="button" class="tg-btn" data-checkbox="add_device_upgrade_btn" data-storage-key="send_news_add_device_upgrade_btn">
+              <span>{{ btn_device_upgrade }}</span>
+              <i data-lucide="check" class="check"></i>
+            </button>
+            {% endif %}
+            <button type="button" class="tg-btn" data-checkbox="add_promo_btn" data-storage-key="send_news_add_promo_btn">
+              <span>{{ btn_activate_code }}</span>
+              <i data-lucide="check" class="check"></i>
+            </button>
+          </div>
+          {# hidden form-bound inputs #}
+          <input type="hidden" id="add_renew_btn" name="add_renew_btn" value="0">
+          <input type="hidden" id="add_free_renew_btn" name="add_free_renew_btn" value="0">
+          <input type="hidden" id="add_referral_btn" name="add_referral_btn" value="0">
+          <input type="hidden" id="add_partner_btn" name="add_partner_btn" value="0">
+          <input type="hidden" id="add_traffic_renewal_btn" name="add_traffic_renewal_btn" value="0">
+          <input type="hidden" id="add_website_btn" name="add_website_btn" value="0">
+          <input type="hidden" id="add_devices_btn" name="add_devices_btn" value="0">
+          <input type="hidden" id="add_device_upgrade_btn" name="add_device_upgrade_btn" value="0">
+          <input type="hidden" id="add_promo_btn" name="add_promo_btn" value="0">
+        </div>
+
+        {# Submit #}
+        <div class="flex items-center justify-between gap-3 flex-wrap pt-3 border-t"
+             style="border-color: rgb(var(--admin-border));">
+          <div class="text-[12px] tw-text-muted2">
+            Будет отправлено: <span class="font-bold tw-text-base2" id="newsCount">0</span> чел.
+          </div>
+          <button type="submit" class="tw-btn tw-btn-primary tw-btn-sm">
+            <i data-lucide="send" class="w-3.5 h-3.5"></i>
+            <span>Отправить новость</span>
+          </button>
+        </div>
+      </div>
+    </div>
+    {% endif %}
+
+  </form>
+</div>
+
+{# ========================== MODALS ========================== #}
+
+{# Create user modal #}
+<div class="tw-modal" id="createUserModal" data-close-on-backdrop>
+  <div class="tw-modal-box">
+    <div class="px-5 py-4 border-b flex items-center justify-between gap-3"
+         style="border-color: rgb(var(--admin-border));">
+      <h3 class="text-[15px] font-semibold tw-text-base2 flex items-center gap-2">
+        <i data-lucide="user-plus" class="w-4 h-4"></i> Создать клиента
+      </h3>
+      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" data-close>
+        <i data-lucide="x" class="w-3.5 h-3.5"></i>
+      </button>
+    </div>
+    <form method="post" action="{{ url_for('admin.users_list') }}" id="createUserForm">
+      <input type="hidden" name="action" value="create_user_manual">
+      <div class="p-5 space-y-4">
+
+        <div>
+          <label class="block text-[12px] font-semibold tw-text-base2 mb-1.5">
+            Telegram ID <span style="color:#ef4444;">*</span>
+          </label>
+          <div class="flex items-stretch gap-2">
+            <input type="number" name="telegram_id" id="createTelegramId" required
+                   placeholder="Введите или сгенерируйте"
+                   class="tw-input flex-1">
+            <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" id="genTgIdBtn"
+                    title="Сгенерировать ручной ID">
+              <i data-lucide="shuffle" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+          <div class="text-[11px] tw-text-subtle2 mt-1">
+            Для ручных клиентов жмите <i data-lucide="shuffle" class="w-3 h-3 inline"></i> — получится 11-значный ID,
+            не пересекающийся с реальными Telegram&nbsp;ID.
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-[12px] font-semibold tw-text-base2 mb-1.5">
+            Username <span class="text-[10px] font-normal tw-text-subtle2">(опционально)</span>
+          </label>
+          <input type="text" name="username" maxlength="20"
+                 placeholder="username" class="tw-input">
+        </div>
+
+        {% if has_email_col %}
+        <div>
+          <label class="block text-[12px] font-semibold tw-text-base2 mb-1.5">
+            Email ЛК <span class="text-[10px] font-normal tw-text-subtle2">(опционально)</span>
+          </label>
+          <input type="email" name="email" maxlength="254"
+                 placeholder="redacted@example.invalid" class="tw-input" autocomplete="off">
+          <div class="text-[11px] tw-text-subtle2 mt-1">
+            Для входа на сайт. Должен быть уникальным в базе.
+          </div>
+        </div>
+        {% endif %}
+
+        <div>
+          <label class="block text-[12px] font-semibold tw-text-base2 mb-1.5">
+            Дней подписки <span style="color:#ef4444;">*</span>
+          </label>
+          <input type="number" name="days_to_add" id="createDaysInput" min="1" max="9999" value="30" required
+                 class="tw-input">
+          <div class="text-[11px] tw-text-subtle2 mt-1" id="createExpiryPreview"></div>
+        </div>
+
+        <div>
+          <label class="block text-[12px] font-semibold tw-text-base2 mb-1.5">
+            Лимит устройств
+          </label>
+          <input type="number" name="limit_ip" value="0" min="0" max="20" class="tw-input">
+          <div class="text-[11px] tw-text-subtle2 mt-1">0&nbsp;= без лимита.</div>
+        </div>
+
+        <p class="text-[11px] tw-text-muted2 m-0 flex items-center gap-1.5">
+          <i data-lucide="remnawave" class="w-3.5 h-3.5 shrink-0"></i>
+          Подписка всегда создаётся в Remnawave.
+        </p>
+      </div>
+      <div class="px-5 py-4 border-t flex items-center justify-end gap-2"
+           style="border-color: rgb(var(--admin-border));">
+        <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" data-close>Отмена</button>
+        <button type="submit" class="tw-btn tw-btn-primary tw-btn-sm">
+          <i data-lucide="check" class="w-3.5 h-3.5"></i>
+          <span>Создать</span>
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{# Merge users modal — 3 columns #}
+<div class="tw-modal" id="mergeUsersModal" data-close-on-backdrop>
+  <div class="tw-modal-box merge">
+    <div class="um-merge-head px-5 py-4 border-b flex items-center justify-between gap-3"
+         style="border-color: rgb(var(--admin-border));">
+      <div class="min-w-0">
+        <h3 class="text-[15px] font-semibold tw-text-base2 flex items-center gap-2">
+          <i data-lucide="git-merge" class="w-4 h-4"></i> Объединение аккаунтов
+        </h3>
+        <p class="text-[12px] tw-text-muted2 mt-0.5">
+          Два исходных клиента удаляются, итоговый собирается из выбранных полей.
+          Платежи, приглашения, промокоды и партнёрский баланс наследует итоговый всегда.
+        </p>
+      </div>
+      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" data-close>
+        <i data-lucide="x" class="w-3.5 h-3.5"></i>
+      </button>
+    </div>
+
+    <div class="um-merge-grid p-4">
+      {% for side in [1, 2] %}
+      <div class="um-merge-col" data-merge-side="{{ side }}">
+        <div class="um-merge-col-head">Клиент {{ side }}</div>
+        <div class="flex gap-2">
+          <input type="number" class="tw-input flex-1 um-merge-id" data-side="{{ side }}"
+                 placeholder="ID клиента" inputmode="numeric" autocomplete="off">
+          <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm um-merge-load" data-side="{{ side }}">
+            Загрузить
+          </button>
+        </div>
+        <div class="um-merge-status text-[11px] tw-text-muted2" data-side="{{ side }}"></div>
+        <div class="um-merge-card" data-side="{{ side }}">
+          <div class="um-merge-empty tw-text-muted2 text-[12px]">Введите ID и нажмите «Загрузить»</div>
+        </div>
+      </div>
+      {% endfor %}
+
+      <div class="um-merge-col um-merge-col-result">
+        <div class="um-merge-col-head">Итоговый клиент</div>
+        <div id="mergeResultBody" class="um-merge-result-body">
+          <div class="um-merge-empty tw-text-muted2 text-[12px]">Загрузите обоих клиентов — здесь появится превью</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="um-merge-foot px-5 py-4 border-t flex items-center justify-between gap-3 flex-wrap"
+         style="border-color: rgb(var(--admin-border));">
+      <div class="text-[11px] tw-text-muted2" id="mergeFooterHint">
+        Дата регистрации всегда берётся более ранняя. Истекший срок в сумму дней не входит.
+      </div>
+      <div class="flex items-center gap-2">
+        <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" data-close>Отмена</button>
+        <button type="button" class="tw-btn tw-btn-primary tw-btn-sm" id="mergeSubmitBtn" disabled>
+          <i data-lucide="git-merge" class="w-3.5 h-3.5"></i>
+          <span>Объединить</span>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+{# News expand modal — editor + Telegram preview #}
+<div class="tw-modal" id="newsTextModal" data-close-on-backdrop>
+  <div class="tw-modal-box xl">
+    <div class="px-5 py-3.5 border-b flex items-center justify-between gap-3"
+         style="border-color: rgb(var(--admin-border));">
+      <h3 class="text-[14px] font-semibold tw-text-base2 flex items-center gap-2">
+        <i data-lucide="pen-square" class="w-4 h-4"></i>
+        <span>Текст новости</span>
+      </h3>
+      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" data-close>
+        <i data-lucide="x" class="w-3.5 h-3.5"></i>
+      </button>
+    </div>
+
+    <div class="p-4 grid grid-cols-1 lg:grid-cols-5 gap-4">
+
+      {# ─── EDITOR ─── #}
+      <div class="lg:col-span-3 space-y-3 min-w-0">
+
+        {# Toolbar — HTML formatting #}
+        <div class="flex flex-wrap gap-1.5">
+          {% raw %}
+          <button type="button" class="nt-tag-btn nt-tag" data-tag="b" data-snippet="<b>{0}</b>"
+                  data-placeholder="жирный" title="Ctrl+B">
+            <i data-lucide="bold" class="nt-tag-ico"></i> <span style="font-weight:700;">B</span>
+          </button>
+          <button type="button" class="nt-tag-btn nt-tag" data-tag="i" data-snippet="<i>{0}</i>"
+                  data-placeholder="курсив" title="Ctrl+I">
+            <i data-lucide="italic" class="nt-tag-ico"></i> <span style="font-style:italic;">I</span>
+          </button>
+          <button type="button" class="nt-tag-btn nt-tag" data-tag="u" data-snippet="<u>{0}</u>"
+                  data-placeholder="подчёркнутый" title="Ctrl+U">
+            <i data-lucide="underline" class="nt-tag-ico"></i> <span style="text-decoration:underline;">U</span>
+          </button>
+          <button type="button" class="nt-tag-btn nt-tag" data-tag="s" data-snippet="<s>{0}</s>"
+                  data-placeholder="зачёркнутый">
+            <i data-lucide="strikethrough" class="nt-tag-ico"></i> <span style="text-decoration:line-through;">S</span>
+          </button>
+          <span class="inline-block w-px h-6 self-center mx-1" style="background: rgb(var(--admin-border));"></span>
+          <button type="button" class="nt-tag-btn nt-tag" data-tag="code" data-snippet="<code>{0}</code>"
+                  data-placeholder="код">
+            <i data-lucide="code" class="nt-tag-ico"></i> Код
+          </button>
+          <button type="button" class="nt-tag-btn nt-tag" data-tag="blockquote"
+                  data-snippet="<blockquote>{0}</blockquote>" data-placeholder="цитата">
+            <i data-lucide="quote" class="nt-tag-ico"></i> Цитата
+          </button>
+          <span class="inline-block w-px h-6 self-center mx-1" style="background: rgb(var(--admin-border));"></span>
+          <button type="button" class="nt-tag-btn" id="ntInsertLink" title="Ссылка (Ctrl+K)">
+            <i data-lucide="link" class="nt-tag-ico"></i> Ссылка
+          </button>
+          <button type="button" class="nt-tag-btn nt-tag" data-tag="spoiler"
+                  data-snippet='<span class="tg-spoiler">{0}</span>' data-placeholder="спойлер">
+            <i data-lucide="eye-off" class="nt-tag-ico"></i> Спойлер
+          </button>
+          {% endraw %}
+        </div>
+
+        <div class="nt-vars">
+          <span class="nt-vars-label">Переменные</span>
+          {% raw %}
+          <button type="button" class="nt-var-chip" data-var="user_id" title="Telegram ID клиента">{user_id}</button>
+          <button type="button" class="nt-var-chip" data-var="partner_code" title="Партнёрский код, если уже выдан">{partner_code}</button>
+          <button type="button" class="nt-var-chip" data-var="uuid" title="UUID подписки клиента">{uuid}</button>
+          {% endraw %}
+        </div>
+
+        {# Textarea #}
+        <textarea id="newsTextAreaModal" rows="14"
+                  placeholder="Введите текст новости…"
+                  class="tw-input tw-scroll" style="height:auto; padding:10px; resize:vertical; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.5;"></textarea>
+
+        {# Media uploader #}
+        <input type="hidden" id="newsMediaKind" name="media_kind" value="">
+        <input type="hidden" id="newsMediaFileId" name="media_file_id" value="">
+        <input type="hidden" id="newsMediaPreviewUrl" value="">
+        <label class="nt-drop" id="newsMediaDrop">
+          <input type="file" id="newsMediaFile" accept="image/*,video/*,.gif">
+          <i data-lucide="upload-cloud" class="ico"></i>
+          <div class="ttl">Перетащите фото/гиф/видео или нажмите</div>
+          <div class="hint">JPG/PNG/WEBP/GIF/MP4/MOV · до 10 МБ для фото, до 50 МБ для GIF/видео</div>
+        </label>
+        <div class="nt-progress" id="newsMediaProgress" style="display:none;"><span></span></div>
+        <div class="nt-media-card" id="newsMediaCard" style="display:none;" data-preview-url="">
+          <div class="nt-media-thumb" id="newsMediaThumb"></div>
+          <div class="nt-media-meta">
+            <div class="min-w-0 flex items-center gap-2">
+              <span class="tw-chip" id="newsMediaKindBadge"
+                    style="background: rgb(var(--admin-brand-rgb) / .12); color: var(--color-brand-500);">—</span>
+              <span class="name" id="newsMediaName"></span>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="info" id="newsMediaInfo"></span>
+              <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" id="newsMediaReplace" title="Заменить">
+                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+              </button>
+              <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" id="newsMediaRemove" title="Удалить">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="nt-media-warn" id="newsMediaCaptionWarn" style="display:none;">
+          <i data-lucide="alert-triangle" class="w-3.5 h-3.5 mt-0.5 shrink-0"></i>
+          <span>Текст превышает <b>1024 символа</b> — лимит подписи Telegram. Сообщение уйдёт в <b>двух частях</b>: сначала медиа, затем текст с кнопками.</span>
+        </div>
+
+        <div class="flex items-center justify-between gap-2 text-[11px] tw-text-subtle2">
+          <span class="flex items-center gap-1">
+            <i data-lucide="info" class="w-3 h-3"></i>
+            Выделите текст и нажмите тег — он обернёт выделение
+          </span>
+          <span class="font-mono">
+            <span class="nt-counter" id="ntModalCounter">0</span>&nbsp;/&nbsp;4096
+          </span>
+        </div>
+      </div>
+
+      {# ─── PREVIEW ─── #}
+      <div class="lg:col-span-2 min-w-0">
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <div class="flex items-center gap-1.5 text-[12px] font-semibold tw-text-base2">
+            <i data-lucide="eye" class="w-3.5 h-3.5" style="color: var(--color-brand-500);"></i>
+            <span>Превью в Telegram</span>
+          </div>
+          <span class="text-[10.5px] tw-text-subtle2">обновляется автоматически</span>
+        </div>
+        <div class="tg-bubble-stage">
+          <div class="tg-attach" id="ntModalPreviewAttach" style="display:none;"></div>
+          <div class="tg-bubble" id="ntModalPreviewBubble">
+            <span style="opacity:.6;">Текст появится здесь…</span>
+            <span class="tg-bubble-time" id="ntModalPreviewTime">12:34</span>
+          </div>
+          <div class="tg-inline-keyboard" id="ntModalPreviewKbd"></div>
+        </div>
+        <div class="mt-2 text-[11px] tw-text-subtle2 flex items-start gap-1">
+          <i data-lucide="info" class="w-3 h-3 mt-0.5 flex-shrink-0"></i>
+          <span>Так увидят сообщение клиенты в Telegram. Кастомная кнопка добавится по тексту/ссылке из формы.</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="px-5 py-3.5 border-t flex items-center justify-end gap-2"
+         style="border-color: rgb(var(--admin-border));">
+      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" data-close>Закрыть</button>
+      <button type="button" class="tw-btn tw-btn-primary tw-btn-sm" onclick="saveNewsTextFromModal()">
+        <i data-lucide="check" class="w-3.5 h-3.5"></i>
+        <span>Сохранить</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+{# News sending status modal #}
+<div class="tw-modal" id="newsSendingModal">
+  <div class="tw-modal-box">
+    <div class="p-6 text-center">
+      <div class="inline-block w-12 h-12 rounded-full border-2 mb-4"
+           style="border-color: rgb(var(--admin-brand-rgb) / .25); border-top-color: var(--color-brand-500); animation: spin .9s linear infinite;"></div>
+      <h3 class="text-[15px] font-semibold tw-text-base2 mb-2">Отправка новости…</h3>
+      <p class="text-[13px] tw-text-muted2 mb-3">
+        Это может занять несколько минут.
+      </p>
+      <div class="tw-card p-3 text-left" style="border-left: 3px solid #f59e0b;">
+        <div class="flex items-start gap-2">
+          <i data-lucide="alert-triangle" class="w-3.5 h-3.5 mt-0.5 flex-shrink-0" style="color:#f59e0b;"></i>
+          <div class="text-[12px] tw-text-muted2">
+            Не закрывайте и не обновляйте страницу до завершения отправки — это может привести к дубликатам.
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+{# Delete success modal #}
+<div class="tw-modal" id="deleteSuccessModal" data-close-on-backdrop>
+  <div class="tw-modal-box" style="max-width: 420px;">
+    <div class="p-6 text-center">
+      <div class="inline-flex items-center justify-center w-12 h-12 rounded-full mb-3"
+           style="background: rgba(16,185,129,.15); color:#10b981;">
+        <i data-lucide="check-circle-2" class="w-6 h-6"></i>
+      </div>
+      <h3 class="text-[15px] font-semibold tw-text-base2 mb-1">Готово</h3>
+      <p class="text-[13px] tw-text-muted2" id="deleteSuccessMessage">Клиент удалён.</p>
+    </div>
+    <div class="px-5 py-3 border-t flex justify-center" style="border-color: rgb(var(--admin-border));">
+      <button type="button" class="tw-btn tw-btn-primary tw-btn-sm" data-close>OK</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ========================== USER LIST LOGIC ==========================
+(function () {
+    'use strict';
+
+    var STORAGE_KEY = 'selected_users';
+
+    // ── helpers ──
+    function $(id) { return document.getElementById(id); }
+    function getAllSelectedUsers() {
+        try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); } catch (e) { return []; }
+    }
+    function saveAllSelectedUsers(ids) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(ids));
+        updateCounts();
+    }
+    function addUserToSelection(uid) {
+        var ids = getAllSelectedUsers();
+        if (ids.indexOf(uid) === -1) { ids.push(uid); saveAllSelectedUsers(ids); }
+    }
+    function removeUserFromSelection(uid) {
+        var ids = getAllSelectedUsers();
+        var i = ids.indexOf(uid);
+        if (i > -1) { ids.splice(i, 1); saveAllSelectedUsers(ids); }
+    }
+    function clearAllSelections() {
+        document.querySelectorAll('.user-checkbox').forEach(function (cb) { cb.checked = false; });
+        document.querySelectorAll('.user-row').forEach(function (r) { r.classList.remove('row-selected', 'is-selected'); });
+        var sa = $('select_all'); if (sa) { sa.checked = false; sa.indeterminate = false; }
+        localStorage.removeItem(STORAGE_KEY);
+        updateCounts();
+    }
+
+    // ── restore selection from localStorage ──
+    function restoreSelection() {
+        var ids = getAllSelectedUsers();
+        document.querySelectorAll('.user-checkbox').forEach(function (cb) {
+            var on = ids.indexOf(cb.value) > -1;
+            cb.checked = on;
+            var row = cb.closest('.user-row');
+            if (row) row.classList.toggle(row.classList.contains('ucard') ? 'is-selected' : 'row-selected', on);
+        });
+        updateSelectAllState();
+        updateCounts();
+    }
+
+    function updateSelectAllState() {
+        var sa = $('select_all'); if (!sa) return;
+        var all = document.querySelectorAll('.user-checkbox');
+        var checked = document.querySelectorAll('.user-checkbox:checked');
+        if (checked.length === 0) { sa.checked = false; sa.indeterminate = false; }
+        else if (checked.length === all.length) { sa.checked = true; sa.indeterminate = false; }
+        else { sa.checked = false; sa.indeterminate = true; }
+    }
+
+    function updateCounts() {
+        var n = getAllSelectedUsers().length;
+        var sc = $('selectedCount'); if (sc) sc.textContent = n;
+        var nc = $('newsCount'); if (nc) nc.textContent = n;
+    }
+
+    // ── Select all on current page ──
+    function toggleSelectAllOnPage(on) {
+        var ids = getAllSelectedUsers();
+        document.querySelectorAll('.user-checkbox').forEach(function (cb) {
+            cb.checked = on;
+            var row = cb.closest('.user-row');
+            if (row) row.classList.toggle(row.classList.contains('ucard') ? 'is-selected' : 'row-selected', on);
+            var i = ids.indexOf(cb.value);
+            if (on && i === -1) ids.push(cb.value);
+            if (!on && i > -1) ids.splice(i, 1);
+        });
+        saveAllSelectedUsers(ids);
+    }
+
+    // ── Tag updater ──
+    function bindTagSelects() {
+        document.querySelectorAll('.user-tag-select').forEach(function (sel) {
+            sel.dataset.originalValue = sel.value;
+            sel.addEventListener('change', async function () {
+                var uid = this.dataset.userId;
+                var tag = this.value;
+                var orig = this.dataset.originalValue || '';
+                try {
+                    var url = '{{ url_for("admin.update_user_tag", telegram_id=0) }}'.replace('/0', '/' + uid);
+                    var r = await fetch(url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                        credentials: 'same-origin',
+                        body: JSON.stringify({ tag: tag })
+                    });
+                    var d = await r.json();
+                    if (!r.ok || !d.success) throw new Error(d.error || 'Ошибка обновления');
+                    this.dataset.originalValue = tag;
+                    var prev = this.style.background;
+                    this.style.background = 'rgba(16,185,129,.18)';
+                    setTimeout(() => { this.style.background = prev; }, 500);
+                } catch (e) {
+                    alert('Не удалось обновить тег: ' + e.message);
+                    this.value = orig;
+                }
+            });
+        });
+    }
+
+    // ── Telegram-style toggles ──
+    function bindTgButtons() {
+        document.querySelectorAll('.tg-btn').forEach(function (btn) {
+            var cbId = btn.dataset.checkbox;
+            var storageKey = btn.dataset.storageKey;
+            var cb = $(cbId);
+            if (!cb) return;
+            var saved = localStorage.getItem(storageKey);
+            if (saved === '1') { cb.value = '1'; btn.classList.add('is-on'); }
+            btn.addEventListener('click', function () {
+                var on = !btn.classList.contains('is-on');
+                btn.classList.toggle('is-on', on);
+                cb.value = on ? '1' : '0';
+                localStorage.setItem(storageKey, on ? '1' : '0');
+            });
+        });
+    }
+
+    // ── News template select ──
+    function bindNewsTemplate() {
+        var sel = $('newsTemplateSelect');
+        var ta = $('newsTextArea');
+        var taModal = $('newsTextAreaModal');
+        if (!sel || !ta) return;
+        sel.addEventListener('change', function () {
+            var opt = this.options[this.selectedIndex];
+            var body = this.value || '';
+            var btnText = opt ? (opt.getAttribute('data-btn-text') || '') : '';
+            var btnUrl = opt ? (opt.getAttribute('data-btn-url') || '') : '';
+            var mKind = opt ? (opt.getAttribute('data-media-kind') || '') : '';
+            var mFid  = opt ? (opt.getAttribute('data-media-file-id') || '') : '';
+            var mPrev = opt ? (opt.getAttribute('data-media-preview') || '') : '';
+            if (body) {
+                ta.value = body;
+                if (taModal) taModal.value = body;
+            }
+            if ($('customBtnText')) $('customBtnText').value = btnText;
+            if ($('customBtnUrl')) $('customBtnUrl').value = btnUrl;
+            // Подхватываем медиа из шаблона (если есть API из bindNewsExpand)
+            if (window.__newsMedia && typeof window.__newsMedia.set === 'function') {
+                if (mKind && mFid) {
+                    window.__newsMedia.set(mKind, mFid, mPrev, { original_name: '(из шаблона)' });
+                } else {
+                    window.__newsMedia.set('', '', '', null);
+                }
+            }
+            // Обновим счётчики/превью если модалка открыта
+            try {
+                if (typeof window.__newsExpandSync === 'function') window.__newsExpandSync();
+            } catch (_) {}
+        });
+    }
+
+    // ── Quick-select via API ──
+    function bindQuickSelect() {
+        var pairs = [
+            ['selectAllUsersBtn', '{{ url_for("api.api_all_user_ids") }}'],
+            ['selectExpiredUsersBtn', '{{ url_for("api.api_expired_user_ids") }}'],
+            ['selectExpiredNoTrialUsersBtn', '{{ url_for("api.api_expired_no_trial_user_ids") }}'],
+            ['selectActiveUsersBtn', '{{ url_for("api.api_active_user_ids") }}'],
+        ];
+        pairs.forEach(function (p) {
+            var btn = $(p[0]); if (!btn) return;
+            btn.addEventListener('click', function () {
+                btn.disabled = true;
+                fetch(p[1])
+                    .then(function (r) { return r.json(); })
+                    .then(function (d) {
+                        if (d.user_ids) {
+                            saveAllSelectedUsers(d.user_ids.map(String));
+                            restoreSelection();
+                        }
+                    })
+                    .catch(function () {})
+                    .finally(function () { btn.disabled = false; });
+            });
+        });
+    }
+
+    // ── Modal helpers (use .is-open like base.html) ──
+    window.openModal = function (id) {
+        var m = $(id); if (!m) return;
+        m.classList.add('is-open');
+        document.body.style.overflow = 'hidden';
+    };
+    window.closeModal = function (id) {
+        var m = $(id); if (!m) return;
+        m.classList.remove('is-open');
+        if (!document.querySelector('.tw-modal.is-open')) document.body.style.overflow = '';
+    };
+    function bindModals() {
+        document.querySelectorAll('.tw-modal').forEach(function (m) {
+            m.querySelectorAll('[data-close]').forEach(function (b) {
+                b.addEventListener('click', function () { window.closeModal(m.id); });
+            });
+            if (m.dataset.closeOnBackdrop !== undefined) {
+                m.addEventListener('click', function (e) {
+                    if (e.target === m) window.closeModal(m.id);
+                });
+            }
+        });
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') {
+                document.querySelectorAll('.tw-modal.is-open').forEach(function (m) {
+                    if (m.id !== 'newsSendingModal') window.closeModal(m.id);
+                });
+            }
+        });
+    }
+
+    // ── Filters panel toggle ──
+    function bindFiltersToggle() {
+        var btn = $('toggleFilters');
+        var panel = $('filtersPanel');
+        if (!btn || !panel) return;
+        btn.addEventListener('click', function () {
+            panel.classList.toggle('hidden');
+        });
+    }
+
+    // ── Create-user modal ──
+    function bindCreateUser() {
+        var open = $('openCreateUser');
+        if (open) open.addEventListener('click', function () { window.openModal('createUserModal'); });
+
+        var gen = $('genTgIdBtn');
+        if (gen) gen.addEventListener('click', function () {
+            var min = 80000000000, max = 89999999999;
+            var id = Math.floor(Math.random() * (max - min + 1)) + min;
+            $('createTelegramId').value = id;
+        });
+
+        var d = $('createDaysInput'), p = $('createExpiryPreview');
+        if (d && p) {
+            var upd = function () {
+                var n = parseInt(d.value, 10);
+                if (!isNaN(n) && n > 0) {
+                    var dt = new Date(); dt.setDate(dt.getDate() + n);
+                    p.textContent = 'Истечёт: ' + dt.toLocaleDateString('ru-RU', { day: '2-digit', month: 'long', year: 'numeric' });
+                } else p.textContent = '';
+            };
+            d.addEventListener('input', upd); upd();
+        }
+    }
+
+    // ── Merge accounts modal ──
+    function bindMergeUsers() {
+        var open = $('openMergeUsers');
+        if (open) open.addEventListener('click', function () {
+            window.openModal('mergeUsersModal');
+            if (window.adminRenderLucide) window.adminRenderLucide();
+        });
+        var sourceUrl = "{{ url_for('api.api_merge_source', telegram_id=0) }}".replace(/0\/?$/, '');
+        var previewUrl = "{{ url_for('api.api_merge_preview') }}";
+        var executeUrl = "{{ url_for('api.api_merge_users') }}";
+        var clients = { 1: null, 2: null };
+        var previewTimer = null;
+        var lastPreview = null;
+
+        function esc(s) {
+            return String(s == null ? '' : s)
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+        function fmtDt(iso) {
+            if (!iso) return '—';
+            var d = new Date(iso);
+            if (isNaN(d.getTime())) return esc(iso);
+            return d.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+        }
+        function shortUuid(u) {
+            if (!u) return 'нет';
+            u = String(u);
+            return u.length > 18 ? u.slice(0, 8) + '…' + u.slice(-4) : u;
+        }
+        function row(k, v, extraClass) {
+            return '<div class="um-merge-row"><div class="k">' + k + '</div><div class="v' +
+                (extraClass ? ' ' + extraClass : '') + '">' + v + '</div></div>';
+        }
+        function devicesHintHtml(telegramId, limitIp) {
+            var lim = parseInt(limitIp, 10) || 0;
+            var maxLabel = lim <= 0 ? '∞' : String(lim);
+            var cls = 'ulimit admin-devices-hint' + (lim === 0 ? ' is-unlimited' : '');
+            return '<span class="' + cls + '" data-user-id="' + esc(telegramId) + '" data-admin-ip="off" title="Наведите, чтобы увидеть устройства">' +
+                '<span class="ulimit-seg"><span class="ulimit-num um-merge-dev-used" data-dev-used-for="' + esc(telegramId) + '">—</span><span class="ulimit-cap">занято</span></span>' +
+                '<span class="ulimit-div" aria-hidden="true"></span>' +
+                '<span class="ulimit-seg"><span class="ulimit-num">' + maxLabel + '</span><span class="ulimit-cap">лимит</span></span>' +
+                '</span>';
+        }
+        function prefetchDevices(id) {
+            if (!id || !window.AdminDevicesHover || !window.AdminDevicesHover.prefetch) return;
+            window.AdminDevicesHover.prefetch([String(id)]).then(function () {
+                var pack = window.AdminDevicesHover.get && window.AdminDevicesHover.get(id);
+                if (!Array.isArray(pack)) return;
+                var n = String(pack.length);
+                document.querySelectorAll('[data-dev-used-for="' + String(id) + '"]').forEach(function (el) {
+                    el.textContent = n;
+                });
+            });
+        }
+        function renderSourceCard(c) {
+            if (!c) return '<div class="um-merge-empty tw-text-muted2 text-[12px]">Введите ID и нажмите «Загрузить»</div>';
+            var name = c.real_username || c.username || '—';
+            return [
+                row('TG ID', esc(c.telegram_id)),
+                row('Имя', esc(name)),
+                row('Email', esc(c.email || 'нет')),
+                row('UUID', esc(shortUuid(c.uuid))),
+                row('Username', esc(c.remnawave_username || 'нет')),
+                row('Срок', esc(c.remaining_label) + '<span class="um-merge-sub">' + fmtDt(c.REDACTED_CONFIG_VALUE_end) + '</span>'),
+                row('Трафик', esc(c.traffic_limit_label) + (c.traffic_used_gb != null ? ' · исп. ' + c.traffic_used_gb + ' ГБ' : '')),
+                row('Устройства', devicesHintHtml(c.telegram_id, c.limit_ip), 'is-widget'),
+                row('Regtype', esc(c.registration_type_label)),
+                row('Сквад сейчас', esc(c.squads_label || 'не назначен')),
+                row('Регистрация', fmtDt(c.created_at)),
+                row('Партнёр. баланс', esc(Number(c.partner_balance_rub || 0).toFixed(2)) + ' ₽'),
+                row('Платежи', esc(c.payments_count) + (c.payments_succeeded_sum ? ' · ' + Number(c.payments_succeeded_sum).toFixed(0) + ' ₽' : '')),
+                row('Приглашения', esc(c.invitees_count)),
+                row('Промокоды', esc(c.promo_count || 0))
+            ].join('');
+        }
+        function pickRow(label, name, options, extra) {
+            var html = '<div class="um-merge-pick-row"><div class="um-merge-pick-label">' + label + '</div><div class="um-merge-picks">';
+            options.forEach(function (o) {
+                html += '<label><input type="radio" name="' + name + '" value="' + esc(o.value) + '"' +
+                    (o.checked ? ' checked' : '') + '> <span>' + o.text + '</span></label>';
+            });
+            html += '</div>' + (extra || '') + '</div>';
+            return html;
+        }
+        function collectChoices() {
+            function val(name, fallback) {
+                var el = document.querySelector('#mergeUsersModal input[name="' + name + '"]:checked');
+                if (el) return el.value;
+                var inp = document.querySelector('#mergeUsersModal input[name="' + name + '"]');
+                if (inp && inp.type !== 'radio') return inp.value;
+                return fallback;
+            }
+            var toggle = document.querySelector('#mergeDaysToggle');
+            var mergeDays = toggle ? !!toggle.checked : true;
+            return {
+                keep_telegram_id_from: parseInt(val('keep_telegram_id_from', '1'), 10),
+                keep_uuid_from: parseInt(val('keep_uuid_from', '1'), 10),
+                keep_rw_username_from: parseInt(val('keep_rw_username_from', '1'), 10),
+                keep_email_from: parseInt(val('keep_email_from', '1'), 10),
+                keep_limit_ip_from: parseInt(val('keep_limit_ip_from', '1'), 10),
+                keep_regtype_from: parseInt(val('keep_regtype_from', '1'), 10),
+                days_from: parseInt(val('days_from', '1'), 10),
+                merge_days: mergeDays,
+                traffic_mode: val('traffic_mode', 'from1'),
+                traffic_custom_gb: (function () {
+                    var inp = document.querySelector('#mergeCustomGb');
+                    if (inp) return inp.value;
+                    return val('traffic_custom_gb', '');
+                })()
+            };
+        }
+        var choicesBuilt = false;
+        function syncCustomGbVisibility() {
+            var wrap = $('mergeCustomGbWrap');
+            var modeEl = document.querySelector('#mergeUsersModal input[name="traffic_mode"]:checked');
+            var mode = modeEl ? modeEl.value : 'from1';
+            if (wrap) wrap.style.display = (mode === 'custom') ? '' : 'none';
+            var daysOn = document.querySelector('#mergeDaysToggle');
+            var daysWrap = $('mergeDaysFromWrap');
+            if (daysWrap && daysOn) daysWrap.style.display = daysOn.checked ? 'none' : '';
+        }
+        function renderChoices() {
+            var a = clients[1], b = clients[2];
+            var host = $('mergeChoices');
+            if (!host) return;
+            if (!a || !b) {
+                choicesBuilt = false;
+                return;
+            }
+            var ch = lastPreview && lastPreview.choices ? lastPreview.choices : {};
+            var tgFrom = ch.keep_telegram_id_from || 1;
+            var uuidFrom = ch.keep_uuid_from || 1;
+            var rwNameFrom = ch.keep_rw_username_from || 1;
+            var emailFrom = ch.keep_email_from || 1;
+            var ipFrom = ch.keep_limit_ip_from || 1;
+            var rtFrom = ch.keep_regtype_from || 1;
+            var daysFrom = ch.days_from || 1;
+            var trafficMode = ch.traffic_mode || 'from1';
+            var mergeDays = ch.merge_days !== false;
+            var customGb = (ch.traffic_custom_gb != null && ch.traffic_custom_gb !== '') ? ch.traffic_custom_gb : '';
+            var existing = document.querySelector('#mergeCustomGb');
+            if (existing && document.activeElement === existing) customGb = existing.value;
+
+            var html = '';
+            html += pickRow('TG ID', 'keep_telegram_id_from', [
+                { value: '1', text: String(a.telegram_id), checked: tgFrom === 1 },
+                { value: '2', text: String(b.telegram_id), checked: tgFrom === 2 }
+            ]);
+            html += pickRow('UUID', 'keep_uuid_from', [
+                { value: '1', text: shortUuid(a.uuid), checked: uuidFrom === 1 },
+                { value: '2', text: shortUuid(b.uuid), checked: uuidFrom === 2 }
+            ]);
+            html += pickRow('Username', 'keep_rw_username_from', [
+                { value: '1', text: a.remnawave_username || 'нет', checked: rwNameFrom === 1 },
+                { value: '2', text: b.remnawave_username || 'нет', checked: rwNameFrom === 2 }
+            ]);
+            html += pickRow('Email', 'keep_email_from', [
+                { value: '1', text: a.email || 'нет', checked: emailFrom === 1 },
+                { value: '2', text: b.email || 'нет', checked: emailFrom === 2 }
+            ]);
+            html += pickRow('Лимит устройств', 'keep_limit_ip_from', [
+                { value: '1', text: a.limit_ip_label, checked: ipFrom === 1 },
+                { value: '2', text: b.limit_ip_label, checked: ipFrom === 2 }
+            ]);
+            html += pickRow('Regtype', 'keep_regtype_from', [
+                { value: '1', text: a.registration_type_label, checked: rtFrom === 1 },
+                { value: '2', text: b.registration_type_label, checked: rtFrom === 2 }
+            ]);
+            html += pickRow('Трафик (начислить)', 'traffic_mode', [
+                { value: 'from1', text: a.traffic_limit_label, checked: trafficMode === 'from1' },
+                { value: 'from2', text: b.traffic_limit_label, checked: trafficMode === 'from2' },
+                { value: 'sum', text: 'Сумма', checked: trafficMode === 'sum' },
+                { value: 'custom', text: 'Своё', checked: trafficMode === 'custom' }
+            ], '<div id="mergeCustomGbWrap" class="mt-1"' + (trafficMode === 'custom' ? '' : ' style="display:none"') + '>' +
+                '<input type="number" min="0" step="any" inputmode="decimal" id="mergeCustomGb" class="tw-input um-merge-custom-gb" name="traffic_custom_gb" placeholder="ГБ" value="' + esc(customGb) + '">' +
+                '<div class="text-[11px] tw-text-muted2 mt-0.5">Сколько ГБ начислить итоговому клиенту</div></div>');
+            html += '<div class="um-merge-pick-row"><div class="um-merge-days-toggle">' +
+                '<label class="tw-switch" title="Складывать только живой остаток"><input type="checkbox" id="mergeDaysToggle"' +
+                (mergeDays ? ' checked' : '') + '><span class="track"></span><span class="thumb"></span></label>' +
+                '<span>Складывать оставшиеся дни<br><span class="text-[11px] tw-text-muted2">Истёкший аккаунт даёт 0 дней</span></span></div>';
+            html += '<div class="um-merge-picks mt-1" id="mergeDaysFromWrap"' + (mergeDays ? ' style="display:none"' : '') + '>';
+            html += '<label><input type="radio" name="days_from" value="1"' + (daysFrom === 1 ? ' checked' : '') + '> срок ID ' + a.telegram_id + ' (' + esc(a.remaining_label) + ')</label>';
+            html += '<label><input type="radio" name="days_from" value="2"' + (daysFrom === 2 ? ' checked' : '') + '> срок ID ' + b.telegram_id + ' (' + esc(b.remaining_label) + ')</label>';
+            html += '</div></div>';
+            html += '<div class="um-merge-inherit">' +
+                '<span>Платежи оба</span><span>Приглашения оба</span><span>Промокоды оба</span>' +
+                '<span>Партнёрский баланс сумма</span><span>Дата рег. ранняя</span></div>';
+            host.innerHTML = html;
+            choicesBuilt = true;
+            if (window.adminRenderLucide) window.adminRenderLucide();
+        }
+        function renderPreviewLive(r) {
+            var box = $('mergePreviewLive');
+            if (!box) return;
+            if (!r) {
+                box.innerHTML = '<div class="text-[12px] tw-text-muted2 mt-2">Считаем превью…</div>';
+                $('mergeSubmitBtn').disabled = true;
+                return;
+            }
+            var rs = r.renewal_squad || {};
+            var html = '<div class="um-merge-preview-box mt-2">';
+            html += row('Итоговый TG ID', esc(r.telegram_id));
+            html += row('UUID', esc(shortUuid(r.uuid)));
+            html += row('Username', esc(r.remnawave_username || 'нет'));
+            html += row('Email', esc(r.email || 'нет'));
+            html += row('Срок', esc(r.remaining_label) + '<span class="um-merge-sub">' + fmtDt(r.REDACTED_CONFIG_VALUE_end) + '</span>');
+            html += row('Трафик', esc(r.traffic_limit_label));
+            var uuidSide = (lastPreview && lastPreview.choices && lastPreview.choices.keep_uuid_from) || 1;
+            var uuidClient = uuidSide === 2 ? clients[2] : clients[1];
+            if (uuidClient) {
+                html += row('Устройства (у UUID)', devicesHintHtml(uuidClient.telegram_id, r.limit_ip), 'is-widget');
+            }
+            html += row('Regtype', esc(r.registration_type_label));
+            html += row('Сквад сейчас (у UUID)', esc(r.squads_label || 'не назначен'));
+            html += row('Сквад при продлении', esc(rs.label || 'не задан') +
+                '<span class="um-merge-sub">Берётся настройка «UUID внутреннего сквада при продлении», не сквад исходных клиентов.</span>');
+            html += row('Регистрация', fmtDt(r.created_at));
+            html += row('Партнёр. баланс', esc(Number(r.partner_balance_rub || 0).toFixed(2)) + ' ₽');
+            html += row('Платежи', esc(r.payments_count) + (r.payments_succeeded_sum ? ' · ' + Number(r.payments_succeeded_sum).toFixed(0) + ' ₽' : ''));
+            html += row('Приглашения', esc(r.invitees_count));
+            html += row('Промокоды', esc(r.promo_count || 0));
+            if (r.days_note) html += row('Дни', esc(r.days_note));
+            html += '</div>';
+            if (r.warnings && r.warnings.length) {
+                html += r.warnings.map(function (w) { return '<div class="um-merge-warn">' + esc(w) + '</div>'; }).join('');
+            }
+            box.innerHTML = html;
+            var customMode = document.querySelector('#mergeUsersModal input[name="traffic_mode"]:checked');
+            var customIncomplete = customMode && customMode.value === 'custom' && (r.traffic_limit_bytes == null);
+            $('mergeSubmitBtn').disabled = !!customIncomplete;
+            if (uuidClient) prefetchDevices(uuidClient.telegram_id);
+        }
+        function renderResultShell() {
+            var body = $('mergeResultBody');
+            if (!clients[1] || !clients[2]) {
+                choicesBuilt = false;
+                if (body) body.innerHTML = '<div class="um-merge-empty tw-text-muted2 text-[12px]">Загрузите обоих клиентов — здесь появится превью</div>';
+                $('mergeSubmitBtn').disabled = true;
+                return;
+            }
+            if (!body.querySelector('#mergeChoices')) {
+                body.innerHTML = '<div id="mergeChoices"></div><div id="mergePreviewLive"></div>';
+                choicesBuilt = false;
+            }
+            if (!choicesBuilt) renderChoices();
+            renderPreviewLive(lastPreview && lastPreview.result);
+        }
+        function schedulePreview() {
+            if (!clients[1] || !clients[2]) { renderResultShell(); return; }
+            renderResultShell();
+            clearTimeout(previewTimer);
+            previewTimer = setTimeout(fetchPreview, 280);
+        }
+        async function fetchPreview() {
+            if (!clients[1] || !clients[2]) return;
+            var payload = Object.assign({
+                id1: clients[1].telegram_id,
+                id2: clients[2].telegram_id
+            }, collectChoices());
+            try {
+                var r = await fetch(previewUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify(payload)
+                });
+                var d = await r.json();
+                if (!d.ok) {
+                    var box = $('mergePreviewLive');
+                    if (box) box.innerHTML = '<div class="um-merge-warn">' + esc(d.error || 'Ошибка превью') + '</div>';
+                    $('mergeSubmitBtn').disabled = true;
+                    return;
+                }
+                lastPreview = d;
+                if (!choicesBuilt) renderChoices();
+                renderPreviewLive(d.result);
+            } catch (e) {
+                var boxErr = $('mergePreviewLive') || $('mergeResultBody');
+                boxErr.innerHTML = '<div class="um-merge-warn">Сеть: ' + esc(e.message) + '</div>';
+            }
+        }
+        async function loadSide(side) {
+            var input = document.querySelector('.um-merge-id[data-side="' + side + '"]');
+            var status = document.querySelector('.um-merge-status[data-side="' + side + '"]');
+            var card = document.querySelector('.um-merge-card[data-side="' + side + '"]');
+            var id = parseInt((input && input.value) || '0', 10);
+            if (!id) {
+                status.textContent = 'Укажите ID';
+                clients[side] = null;
+                lastPreview = null;
+                card.innerHTML = renderSourceCard(null);
+                renderResultShell();
+                return;
+            }
+            status.textContent = 'Загрузка…';
+            try {
+                var r = await fetch(sourceUrl + id, { credentials: 'same-origin' });
+                var d = await r.json();
+                if (!d.ok) {
+                    status.textContent = d.error || 'Не найден';
+                    clients[side] = null;
+                    lastPreview = null;
+                    card.innerHTML = '<div class="um-merge-warn">' + esc(d.error || 'Не найден') + '</div>';
+                    renderResultShell();
+                    return;
+                }
+                if (clients[3 - side] && clients[3 - side].telegram_id === d.client.telegram_id) {
+                    status.textContent = 'Это тот же клиент, что и во второй колонке';
+                    clients[side] = null;
+                    lastPreview = null;
+                    card.innerHTML = '<div class="um-merge-warn">Нужны два разных клиента</div>';
+                    renderResultShell();
+                    return;
+                }
+                clients[side] = d.client;
+                lastPreview = null;
+                choicesBuilt = false;
+                status.textContent = 'ID ' + d.client.telegram_id;
+                card.innerHTML = renderSourceCard(d.client);
+                prefetchDevices(d.client.telegram_id);
+                schedulePreview();
+            } catch (e) {
+                status.textContent = 'Ошибка сети';
+                card.innerHTML = '<div class="um-merge-warn">' + esc(e.message) + '</div>';
+            }
+        }
+
+        document.querySelectorAll('.um-merge-load').forEach(function (btn) {
+            btn.addEventListener('click', function () { loadSide(btn.getAttribute('data-side')); });
+        });
+        document.querySelectorAll('.um-merge-id').forEach(function (inp) {
+            inp.addEventListener('keydown', function (e) {
+                if (e.key === 'Enter') { e.preventDefault(); loadSide(inp.getAttribute('data-side')); }
+            });
+        });
+        var resultBody = $('mergeResultBody');
+        if (resultBody) {
+            resultBody.addEventListener('change', function (e) {
+                if (!e.target) return;
+                syncCustomGbVisibility();
+                lastPreview = lastPreview || {};
+                lastPreview.choices = collectChoices();
+                schedulePreview();
+            });
+            resultBody.addEventListener('input', function (e) {
+                if (e.target && e.target.id === 'mergeCustomGb') {
+                    lastPreview = lastPreview || {};
+                    lastPreview.choices = collectChoices();
+                    clearTimeout(previewTimer);
+                    previewTimer = setTimeout(fetchPreview, 400);
+                }
+            });
+        }
+        var submit = $('mergeSubmitBtn');
+        if (submit) submit.addEventListener('click', async function () {
+            if (!clients[1] || !clients[2]) return;
+            var payload = Object.assign({
+                id1: clients[1].telegram_id,
+                id2: clients[2].telegram_id
+            }, collectChoices());
+            var keep = payload.keep_telegram_id_from === 1 ? clients[1].telegram_id : clients[2].telegram_id;
+            var drop = keep === clients[1].telegram_id ? clients[2].telegram_id : clients[1].telegram_id;
+            if (!confirm('Объединить ' + clients[1].telegram_id + ' и ' + clients[2].telegram_id +
+                    '?\nИтоговый TG ID: ' + keep + '\nКлиент ' + drop + ' будет удалён.')) return;
+            submit.disabled = true;
+            try {
+                var r = await fetch(executeUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify(payload)
+                });
+                var d = await r.json();
+                if (!d.ok) {
+                    if (window.adminToast) window.adminToast(d.error || 'Ошибка объединения', 'error');
+                    else alert(d.error || 'Ошибка объединения');
+                    submit.disabled = false;
+                    return;
+                }
+                if (window.adminToast) window.adminToast('Аккаунты объединены → ' + d.keep_telegram_id, 'success');
+                window.closeModal('mergeUsersModal');
+                if (typeof window.openUserModal === 'function') window.openUserModal(parseInt(d.keep_telegram_id, 10));
+                setTimeout(function () { window.location.reload(); }, 700);
+            } catch (e) {
+                if (window.adminToast) window.adminToast('Сеть: ' + e.message, 'error');
+                submit.disabled = false;
+            }
+        });
+    }
+
+    // ── News expand modal: editor + Telegram preview ──
+    function bindNewsExpand() {
+        var open = $('openNewsExpand');
+        var tam = $('newsTextAreaModal');
+        var ta = $('newsTextArea');
+        var bubble = $('ntModalPreviewBubble');
+        var kbd = $('ntModalPreviewKbd');
+        var attach = $('ntModalPreviewAttach');
+        var counter = $('ntModalCounter');
+        var TG_LIMIT = 4096;
+        var TG_CAPTION_LIMIT = 1024;
+        var ALLOWED_TAGS = new Set(['B','STRONG','I','EM','U','S','STRIKE','DEL',
+                                    'CODE','PRE','BLOCKQUOTE','A','SPAN','BR','TG-SPOILER','TG-EMOJI']);
+
+        // ─── Media uploader refs ───
+        var UPLOAD_URL = '{{ url_for("admin.news_upload_media") }}';
+        var mediaKindEl = $('newsMediaKind');
+        var mediaFileIdEl = $('newsMediaFileId');
+        var mediaPreviewUrlEl = $('newsMediaPreviewUrl');
+        var mediaDrop = $('newsMediaDrop');
+        var mediaInput = $('newsMediaFile');
+        var mediaCard = $('newsMediaCard');
+        var mediaThumb = $('newsMediaThumb');
+        var mediaKindBadge = $('newsMediaKindBadge');
+        var mediaName = $('newsMediaName');
+        var mediaInfo = $('newsMediaInfo');
+        var mediaReplace = $('newsMediaReplace');
+        var mediaRemove = $('newsMediaRemove');
+        var mediaWarn = $('newsMediaCaptionWarn');
+        var mediaProgress = $('newsMediaProgress');
+        var mediaProgressBar = mediaProgress ? mediaProgress.querySelector('span') : null;
+
+        function fmtBytes(n) {
+            if (!n && n !== 0) return '';
+            if (n >= 1024*1024) return (n/(1024*1024)).toFixed(2) + ' МБ';
+            if (n >= 1024) return (n/1024).toFixed(0) + ' КБ';
+            return n + ' Б';
+        }
+        function showProgress(p) {
+            if (!mediaProgress || !mediaProgressBar) return;
+            if (p == null) { mediaProgress.style.display = 'none'; mediaProgressBar.style.width = '0'; return; }
+            mediaProgress.style.display = '';
+            mediaProgressBar.style.width = Math.max(0, Math.min(100, p)) + '%';
+        }
+        function setMedia(kind, fileId, previewUrl, info) {
+            if (mediaKindEl) mediaKindEl.value = kind || '';
+            if (mediaFileIdEl) mediaFileIdEl.value = fileId || '';
+            if (mediaPreviewUrlEl) mediaPreviewUrlEl.value = previewUrl || '';
+            if (mediaCard) mediaCard.dataset.previewUrl = previewUrl || '';
+            if (!kind || !fileId) {
+                if (mediaCard) mediaCard.style.display = 'none';
+                if (mediaDrop) mediaDrop.style.display = '';
+                if (mediaThumb) mediaThumb.innerHTML = '';
+                renderPreview();
+                return;
+            }
+            if (mediaThumb) {
+                mediaThumb.innerHTML = '';
+                if (previewUrl) {
+                    if (kind === 'video') {
+                        var v = document.createElement('video');
+                        v.src = previewUrl; v.controls = true; v.preload = 'metadata';
+                        mediaThumb.appendChild(v);
+                    } else {
+                        var img = document.createElement('img');
+                        img.src = previewUrl; img.alt = 'preview';
+                        mediaThumb.appendChild(img);
+                    }
+                }
+            }
+            var labels = { photo: 'Фото', animation: 'GIF', video: 'Видео' };
+            if (mediaKindBadge) mediaKindBadge.textContent = labels[kind] || kind;
+            if (mediaName) mediaName.textContent = (info && info.original_name) ? info.original_name : '';
+            if (mediaInfo) {
+                var parts = [];
+                if (info && info.size) parts.push(fmtBytes(info.size));
+                if (info && info.width && info.height) parts.push(info.width + '×' + info.height);
+                if (info && info.duration) parts.push(Math.round(info.duration) + ' сек');
+                mediaInfo.textContent = parts.join(' · ');
+            }
+            if (mediaCard) mediaCard.style.display = '';
+            if (mediaDrop) mediaDrop.style.display = 'none';
+            if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+            renderPreview();
+        }
+        async function uploadFile(file) {
+            if (!file) return;
+            showProgress(5);
+            var fd = new FormData();
+            fd.append('file', file);
+            try {
+                var result = await new Promise(function (resolve, reject) {
+                    var xhr = new XMLHttpRequest();
+                    xhr.open('POST', UPLOAD_URL);
+                    xhr.upload.addEventListener('progress', function (e) {
+                        if (e.lengthComputable) showProgress(5 + Math.round(e.loaded / e.total * 90));
+                    });
+                    xhr.onload = function () {
+                        showProgress(99);
+                        try {
+                            var j = JSON.parse(xhr.responseText || '{}');
+                            if (xhr.status >= 200 && xhr.status < 300 && j.success) resolve(j);
+                            else reject(j.error || ('HTTP ' + xhr.status));
+                        } catch (e) { reject('Bad JSON: ' + e); }
+                    };
+                    xhr.onerror = function () { reject('Сеть недоступна'); };
+                    xhr.send(fd);
+                });
+                showProgress(100);
+                setTimeout(function () { showProgress(null); }, 400);
+                var info = {
+                    original_name: result.original_name || file.name,
+                    size: result.size, width: result.width,
+                    height: result.height, duration: result.duration
+                };
+                setMedia(result.kind, result.file_id, result.preview_url, info);
+            } catch (err) {
+                showProgress(null);
+                alert('Не удалось загрузить файл:\n' + (err && err.message ? err.message : err));
+            }
+        }
+        if (mediaDrop && mediaInput) {
+            mediaInput.addEventListener('change', function () {
+                if (mediaInput.files && mediaInput.files[0]) uploadFile(mediaInput.files[0]);
+            });
+            ['dragenter', 'dragover'].forEach(function (ev) {
+                mediaDrop.addEventListener(ev, function (e) { e.preventDefault(); e.stopPropagation(); mediaDrop.classList.add('drag-over'); });
+            });
+            ['dragleave', 'drop'].forEach(function (ev) {
+                mediaDrop.addEventListener(ev, function (e) { e.preventDefault(); e.stopPropagation(); mediaDrop.classList.remove('drag-over'); });
+            });
+            mediaDrop.addEventListener('drop', function (e) {
+                var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+                if (f) uploadFile(f);
+            });
+        }
+        if (mediaReplace) mediaReplace.addEventListener('click', function () { if (mediaInput) mediaInput.click(); });
+        if (mediaRemove)  mediaRemove.addEventListener('click', function () { setMedia('', '', '', null); });
+
+        // Экспорт API: позволяет другим частям (например, выбору шаблона) подставить media
+        window.__newsMedia = {
+            set: setMedia,
+            get: function () {
+                return {
+                    kind: mediaKindEl ? mediaKindEl.value : '',
+                    file_id: mediaFileIdEl ? mediaFileIdEl.value : '',
+                    preview_url: mediaPreviewUrlEl ? mediaPreviewUrlEl.value : ''
+                };
+            }
+        };
+
+        if (!open || !tam || !ta) return;
+
+        // ─── Sanitize HTML for preview ───
+        function sanitizeForPreview(html) {
+            var tpl = document.createElement('template');
+            tpl.innerHTML = String(html || '');
+            var walk = function (node) {
+                var kids = Array.from(node.children);
+                for (var i = 0; i < kids.length; i++) {
+                    var el = kids[i];
+                    if (!ALLOWED_TAGS.has(el.tagName)) {
+                        el.replaceWith(document.createTextNode(el.textContent || ''));
+                        continue;
+                    }
+                    Array.from(el.attributes).forEach(function (attr) {
+                        var allowed =
+                            (el.tagName === 'A' && (attr.name === 'href' || attr.name === 'target' || attr.name === 'rel')) ||
+                            (el.tagName === 'SPAN' && attr.name === 'class' && /\btg-spoiler\b/.test(attr.value));
+                        if (!allowed) el.removeAttribute(attr.name);
+                    });
+                    if (el.tagName === 'A') {
+                        el.setAttribute('target', '_blank');
+                        el.setAttribute('rel', 'noopener noreferrer');
+                        var href = el.getAttribute('href') || '';
+                        if (!/^https?:\/\//i.test(href)) el.removeAttribute('href');
+                    }
+                    walk(el);
+                }
+            };
+            walk(tpl.content);
+            return tpl.innerHTML;
+        }
+
+        function previewNewsText(raw) {
+            return String(raw || '')
+                .split('{user_id}').join('123456789')
+                .split('{partner_code}').join('123456789abcde')
+                .split('{uuid}').join('00000000-0000-4000-8000-000000000000');
+        }
+
+        function insertNewsVar(name) {
+            var token = '{' + name + '}';
+            var start = tam.selectionStart;
+            var end = tam.selectionEnd;
+            tam.value = tam.value.substring(0, start) + token + tam.value.substring(end);
+            tam.setSelectionRange(start + token.length, start + token.length);
+            tam.focus();
+            ta.value = tam.value;
+            renderPreview();
+        }
+
+        // ─── Render preview ───
+        function renderPreview() {
+            if (!bubble) return;
+            var text = tam.value || '';
+            var previewText = previewNewsText(text);
+            // ── Media preview над bubble ──
+            if (attach) {
+                var mKind = mediaKindEl ? mediaKindEl.value : '';
+                var mFid  = mediaFileIdEl ? mediaFileIdEl.value : '';
+                var mUrl  = (mediaCard && mediaCard.dataset.previewUrl) ? mediaCard.dataset.previewUrl : '';
+                attach.innerHTML = '';
+                if (mKind && mFid) {
+                    if (mKind === 'video') {
+                        var w = document.createElement('div');
+                        w.className = 'tg-attach-video-wrap';
+                        var v = document.createElement('video');
+                        v.src = mUrl; v.muted = true; v.preload = 'metadata';
+                        w.appendChild(v);
+                        attach.appendChild(w);
+                    } else if (mUrl) {
+                        var im = document.createElement('img');
+                        im.src = mUrl; im.alt = '';
+                        attach.appendChild(im);
+                    } else {
+                        var ph = document.createElement('div');
+                        ph.style.cssText = 'padding:20px;color:#9ca3af;font-size:12px;text-align:center;';
+                        ph.textContent = (mKind === 'video' ? '🎞 Видео' : (mKind === 'animation' ? '🎬 GIF' : '🖼 Фото'));
+                        attach.appendChild(ph);
+                    }
+                    attach.style.display = '';
+                } else {
+                    attach.style.display = 'none';
+                }
+            }
+            // ── Caption-warning под медиа ──
+            if (mediaWarn) {
+                var hasMedia = !!((mediaKindEl && mediaKindEl.value) && (mediaFileIdEl && mediaFileIdEl.value));
+                mediaWarn.style.display = (hasMedia && text.length > TG_CAPTION_LIMIT) ? '' : 'none';
+            }
+            if (!text.trim()) {
+                bubble.innerHTML = '<span style="opacity:.6;">Текст появится здесь…</span>';
+            } else {
+                bubble.innerHTML = sanitizeForPreview(previewText);
+            }
+            // time in bottom-right corner
+            var d = new Date();
+            var t = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+            var timeSpan = document.createElement('span');
+            timeSpan.className = 'tg-bubble-time';
+            timeSpan.textContent = t;
+            bubble.appendChild(timeSpan);
+            // Custom button preview
+            if (kbd) {
+                kbd.innerHTML = '';
+                var btnTxt = ($('customBtnText') ? $('customBtnText').value : '').trim();
+                var btnUrl = ($('customBtnUrl') ? $('customBtnUrl').value : '').trim();
+                if (btnTxt && btnUrl && /^https?:\/\//i.test(btnUrl)) {
+                    var a = document.createElement('a');
+                    a.href = btnUrl; a.target = '_blank'; a.rel = 'noopener noreferrer';
+                    a.textContent = btnTxt;
+                    kbd.appendChild(a);
+                } else if (btnTxt || btnUrl) {
+                    var fake = document.createElement('div');
+                    fake.className = 'tg-fake-btn';
+                    fake.style.opacity = '.6';
+                    fake.textContent = btnTxt || '⚠ заполните URL';
+                    kbd.appendChild(fake);
+                }
+                // Pre-built telegram-like buttons (renew/devices/etc.)
+                document.querySelectorAll('.tg-btn.is-on').forEach(function (b) {
+                    var label = b.querySelector('span') ? b.querySelector('span').textContent.trim() : '';
+                    if (!label) return;
+                    var fb = document.createElement('div');
+                    fb.className = 'tg-fake-btn';
+                    fb.textContent = label;
+                    kbd.appendChild(fb);
+                });
+            }
+            if (counter) {
+                var len = text.length;
+                counter.textContent = len;
+                counter.dataset.state = len > TG_LIMIT ? 'over' : (len > TG_LIMIT * 0.9 ? 'warn' : '');
+            }
+        }
+
+        // ─── Wrap selection in tag ───
+        function wrap(snippet, placeholder) {
+            var start = tam.selectionStart;
+            var end = tam.selectionEnd;
+            var sel = tam.value.substring(start, end);
+            var inner = sel || (placeholder || '');
+            var inserted = snippet.replace('{0}', inner);
+            tam.value = tam.value.substring(0, start) + inserted + tam.value.substring(end);
+            var innerStart = start + inserted.indexOf(inner);
+            tam.setSelectionRange(innerStart, innerStart + inner.length);
+            tam.focus();
+            // sync to main + preview
+            ta.value = tam.value;
+            renderPreview();
+        }
+
+        // ─── Open modal ───
+        open.addEventListener('click', function () {
+            tam.value = ta.value;
+            window.openModal('newsTextModal');
+            if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+            setTimeout(function () { tam.focus(); renderPreview(); }, 50);
+        });
+
+        // ─── Sync editor → main + preview ───
+        tam.addEventListener('input', function () {
+            ta.value = tam.value;
+            renderPreview();
+        });
+        // Внешний триггер пересинхронизации (например, после выбора шаблона)
+        window.__newsExpandSync = function () {
+            try { tam.value = ta.value; } catch (_) {}
+            renderPreview();
+        };
+
+        // ─── Custom button & telegram-style toggles → preview ───
+        ['customBtnText', 'customBtnUrl'].forEach(function (id) {
+            var el = $(id);
+            if (el) el.addEventListener('input', renderPreview);
+        });
+        document.querySelectorAll('.tg-btn').forEach(function (btn) {
+            btn.addEventListener('click', function () { setTimeout(renderPreview, 5); });
+        });
+
+        // ─── Toolbar bindings ───
+        document.querySelectorAll('#newsTextModal .nt-tag').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                var snippet = btn.dataset.snippet || '';
+                var placeholder = btn.dataset.placeholder || '';
+                wrap(snippet, placeholder);
+            });
+        });
+
+        document.querySelectorAll('#newsTextModal .nt-var-chip').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                insertNewsVar(btn.getAttribute('data-var') || '');
+            });
+        });
+
+        var insertLinkBtn = $('ntInsertLink');
+        if (insertLinkBtn) insertLinkBtn.addEventListener('click', function () {
+            var start = tam.selectionStart, end = tam.selectionEnd;
+            var sel = tam.value.substring(start, end);
+            var url = prompt('Введите ссылку (https://…):', 'https://');
+            if (!url) return;
+            var text = sel || prompt('Текст ссылки:', 'ссылка') || 'ссылка';
+            var html = '<a href="' + url + '">' + text + '</a>';
+            tam.value = tam.value.substring(0, start) + html + tam.value.substring(end);
+            var innerStart = start + html.indexOf(text);
+            tam.setSelectionRange(innerStart, innerStart + text.length);
+            tam.focus();
+            ta.value = tam.value;
+            renderPreview();
+        });
+
+        // ─── Hotkeys ───
+        tam.addEventListener('keydown', function (e) {
+            if (!(e.ctrlKey || e.metaKey)) return;
+            var k = e.key.toLowerCase();
+            if (k === 'b') { e.preventDefault(); wrap('<b>{0}</b>', 'жирный'); }
+            else if (k === 'i') { e.preventDefault(); wrap('<i>{0}</i>', 'курсив'); }
+            else if (k === 'u') { e.preventDefault(); wrap('<u>{0}</u>', 'подчёркнутый'); }
+            else if (k === 'k' && insertLinkBtn) { e.preventDefault(); insertLinkBtn.click(); }
+        });
+
+        // ─── Save and close ───
+        window.saveNewsTextFromModal = function () {
+            ta.value = tam.value;
+            window.closeModal('newsTextModal');
+        };
+    }
+
+    // ── Send news AJAX ──
+    function bindNewsSubmit() {
+        var form = $('usersForm'); if (!form) return;
+        form.addEventListener('submit', async function (e) {
+            e.preventDefault();
+            var ids = getAllSelectedUsers();
+            if (ids.length === 0) { alert('Выберите хотя бы одного клиента!'); return; }
+            if (!confirm('Отправить новость ' + ids.length + ' выбранным клиентам?')) return;
+
+            window.openModal('newsSendingModal');
+            var submitBtn = form.querySelector('button[type="submit"]');
+            var origText = submitBtn ? submitBtn.innerHTML : '';
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.innerHTML = '<i data-lucide="hourglass" class="w-3.5 h-3.5"></i><span>Отправка…</span>';
+                if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+            }
+
+            var fd = new FormData(form);
+            var payload = {
+                user_ids: ids,
+                news_text: fd.get('news_text') || '',
+                add_renew_btn: fd.get('add_renew_btn') === '1',
+                add_free_renew_btn: fd.get('add_free_renew_btn') === '1',
+                add_referral_btn: fd.get('add_referral_btn') === '1',
+                add_partner_btn: fd.get('add_partner_btn') === '1',
+                add_traffic_renewal_btn: fd.get('add_traffic_renewal_btn') === '1',
+                add_website_btn: fd.get('add_website_btn') === '1',
+                add_devices_btn: fd.get('add_devices_btn') === '1',
+                add_device_upgrade_btn: fd.get('add_device_upgrade_btn') === '1',
+                add_promo_btn: fd.get('add_promo_btn') === '1',
+                custom_btn_text: fd.get('custom_btn_text') || '',
+                custom_btn_url: fd.get('custom_btn_url') || ''
+            };
+            // Media-аттач (если выбран)
+            var _mKindEl = $('newsMediaKind');
+            var _mFidEl  = $('newsMediaFileId');
+            var _mKind = _mKindEl ? _mKindEl.value : '';
+            var _mFid  = _mFidEl ? _mFidEl.value : '';
+            if (_mKind && _mFid) {
+                payload.media = { kind: _mKind, file_id: _mFid };
+            }
+
+            try {
+                var r = await fetch('{{ url_for("admin.send_news") }}', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    body: JSON.stringify(payload)
+                });
+                var ct = (r.headers.get('Content-Type') || '');
+                if (!ct.includes('application/json')) throw new Error('Сервер вернул не-JSON ответ');
+                var d = await r.json();
+                if (!r.ok) throw new Error(d.error || 'HTTP ' + r.status);
+                if (d.success) {
+                    localStorage.removeItem(STORAGE_KEY);
+                    window.location.href = '{{ url_for("admin.users_list") }}';
+                } else {
+                    throw new Error(d.error || 'Ошибка');
+                }
+            } catch (err) {
+                alert('Ошибка при отправке новости: ' + err.message);
+                window.closeModal('newsSendingModal');
+                if (submitBtn) { submitBtn.disabled = false; submitBtn.innerHTML = origText; }
+            }
+        });
+    }
+
+    function initUsersSearchRecent() {
+        var input = document.getElementById('usersSearchInput');
+        var box = document.getElementById('usersSearchRecent');
+        var form = document.getElementById('filtersForm');
+        var wrap = document.getElementById('usersSearchWrap');
+        if (!input || !box || !form) return;
+        var KEY = 'adminUsersSearchRecent';
+        var MAX = 20;
+        function load() {
+            try {
+                var raw = JSON.parse(localStorage.getItem(KEY) || '[]');
+                if (!Array.isArray(raw)) return [];
+                return raw.filter(function (s) { return typeof s === 'string' && s.trim(); }).slice(0, MAX);
+            } catch (e) { return []; }
+        }
+        function remember(q) {
+            q = (q || '').trim();
+            if (!q) return;
+            var next = [q].concat(load().filter(function (s) { return s.toLowerCase() !== q.toLowerCase(); }));
+            localStorage.setItem(KEY, JSON.stringify(next.slice(0, MAX)));
+        }
+        function esc(s) {
+            return String(s).replace(/[&<>"']/g, function (c) {
+                return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+            });
+        }
+        function hide() {
+            box.classList.add('hidden');
+            box.innerHTML = '';
+        }
+        function show() {
+            var q = input.value.trim().toLowerCase();
+            var items = load().filter(function (s) { return !q || s.toLowerCase().indexOf(q) !== -1; });
+            if (!items.length) { hide(); return; }
+            box.innerHTML = '<div class="users-search-recent-h">Недавние</div>' + items.map(function (s) {
+                return '<button type="button" class="users-search-recent-item" data-q="' + esc(s) + '">' + esc(s) + '</button>';
+            }).join('');
+            box.classList.remove('hidden');
+        }
+        if (input.value.trim()) remember(input.value);
+        input.addEventListener('focus', show);
+        input.addEventListener('input', show);
+        input.addEventListener('keydown', function (e) { if (e.key === 'Escape') hide(); });
+        box.addEventListener('mousedown', function (e) {
+            var btn = e.target.closest('.users-search-recent-item');
+            if (!btn) return;
+            e.preventDefault();
+            input.value = btn.getAttribute('data-q') || '';
+            remember(input.value);
+            form.requestSubmit ? form.requestSubmit() : form.submit();
+        });
+        form.addEventListener('submit', function () { remember(input.value); });
+        document.addEventListener('click', function (e) {
+            if (wrap && !wrap.contains(e.target)) hide();
+        });
+    }
+
+    // ── Init ──
+    document.addEventListener('DOMContentLoaded', function () {
+        // hide loading overlay
+        var lo = $('loadingOverlay');
+        if (lo) {
+            setTimeout(function () {
+                lo.classList.add('hide');
+                setTimeout(function () { lo.remove(); }, 280);
+            }, 50);
+        }
+
+        // checkbox events
+        document.querySelectorAll('.user-checkbox').forEach(function (cb) {
+            cb.addEventListener('change', function () {
+                var uid = this.value;
+                if (this.checked) addUserToSelection(uid);
+                else removeUserFromSelection(uid);
+                var row = this.closest('.user-row');
+                if (row) row.classList.toggle(row.classList.contains('ucard') ? 'is-selected' : 'row-selected', this.checked);
+                updateSelectAllState();
+            });
+        });
+
+        var sa = $('select_all');
+        if (sa) sa.addEventListener('change', function () { toggleSelectAllOnPage(this.checked); });
+
+        var clr = $('clearSelectionBtn');
+        if (clr) clr.addEventListener('click', clearAllSelections);
+
+        bindTagSelects();
+        bindTgButtons();
+        bindNewsTemplate();
+        initUsersSearchRecent();
+        bindQuickSelect();
+        bindModals();
+        bindFiltersToggle();
+        bindCreateUser();
+        bindMergeUsers();
+        bindNewsExpand();
+        bindNewsSubmit();
+        restoreSelection();
+
+        // Click on @username opens user modal (defined in base.html)
+        document.addEventListener('click', function (e) {
+            var link = e.target.closest('.uname-link');
+            if (!link) return;
+            e.preventDefault();
+            var uid = link.getAttribute('data-user-id');
+            if (uid && typeof window.openUserModal === 'function') {
+                window.openUserModal(parseInt(uid));
+                document.querySelectorAll('.user-row').forEach(function (r) {
+                    r.classList.remove('row-selected', 'is-selected');
+                });
+                var row = link.closest('.user-row');
+                if (row) row.classList.add(row.classList.contains('ucard') ? 'is-selected' : 'row-selected');
+            }
+        });
+    });
+
+    // Re-render lucide icons after dynamic inserts
+    if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+})();
+
+// ========================== INDIVIDUAL DELETE ==========================
+async function deleteUser(telegramId, username) {
+    var info = (username && username !== 'N/A') ? (telegramId + ' (@' + username + ')') : telegramId;
+    if (!confirm('Удалить клиента ' + info + '?\n\nДействие необратимо.')) return;
+    try {
+        var url = '{{ url_for("admin.delete_user", telegram_id=0) }}'.replace('/0', '/' + telegramId);
+        var r = await fetch(url, {
+            method: 'POST',
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'same-origin'
+        });
+        var ct = (r.headers.get('Content-Type') || '');
+        var d = ct.includes('application/json') ? await r.json() : {};
+        if (!r.ok || !d.ok) {
+            alert('Ошибка удаления' + (d.error ? ': ' + d.error : ''));
+            return;
+        }
+        // remove row(s) from DOM
+        document.querySelectorAll('.user-row[data-user-id="' + telegramId + '"]').forEach(function (el) { el.remove(); });
+
+        var msg = (d && d.message) || ('Клиент ' + info + ' удалён.');
+        var msgEl = document.getElementById('deleteSuccessMessage');
+        if (msgEl) msgEl.textContent = msg;
+        window.openModal('deleteSuccessModal');
+    } catch (e) {
+        alert('Ошибка сети при удалении.');
+    }
+}
+</script>
+{% endblock %}

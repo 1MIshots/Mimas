@@ -1,0 +1,513 @@
+{% extends "base.html" %}
+{% from '_partials/page_title_icon.html' import page_title_icon %}
+{% block title %}Помощь клиенту — {{ super() }}{% endblock %}
+
+{% set ts = settings or {} %}
+{% set st = status or {} %}
+
+{% block content %}
+<div class="tw-anim space-y-4 pt-2" id="thRoot">
+
+  <div class="min-w-0">
+    <h1 class="text-[22px] font-semibold tracking-tight tw-text-base2 flex items-center gap-2">
+      {{ page_title_icon('life-buoy') }}
+      <span>Помощь клиенту</span>
+    </h1>
+    <p class="text-[13px] tw-text-muted2 mt-1 max-w-3xl">
+      Инструкция по подключению: медиа, текст и кнопки «Подключение» как в
+      <a href="{{ url_for('admin.settings_buttons') }}" class="text-[rgb(var(--admin-accent))] hover:underline">главном меню бота</a>.
+      Уходит кнопкой «Помощь клиенту» из карточки пользователя и автоматически — новым trial, которые не подключились.
+    </p>
+  </div>
+
+  <form method="post" class="ss-card" id="hbForm">
+    <div class="ss-card-body">
+      <div class="ss-section-h">
+        <i data-lucide="message-square-text" class="w-4 h-4"></i>
+        Сообщение
+      </div>
+      {# ── Медиа-инструкция ── #}
+      <div class="hb-block">
+        <div class="hb-block-title"><i data-lucide="image" class="w-3.5 h-3.5"></i> Медиа-инструкция</div>
+
+        <input type="hidden" id="help_photo_file_id" name="help_photo_file_id" value="{{ help_photo_file_id }}">
+        <input type="hidden" id="help_media_kind" name="help_media_kind" value="{{ help_media_kind }}">
+
+        <label class="hb-drop {% if help_photo_preview_url or help_photo_file_id %}hb-hidden{% endif %}" id="hbDrop">
+          <input type="file" id="hbFile" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/quicktime">
+          <i data-lucide="upload-cloud" class="hb-drop-ico"></i>
+          <div class="hb-drop-title">Перетащите файл сюда или нажмите</div>
+          <div class="hb-drop-hint">JPG / PNG / WEBP · GIF · MP4 / MOV · до 50 МБ. GIF сохраняется в оригинальном качестве (как файл). После загрузки медиа уходит админу для получения file_id.</div>
+        </label>
+        <div class="hb-upload-status hb-hidden" id="hbUploadStatus" aria-live="polite">
+          <span class="hb-upload-spinner" aria-hidden="true"></span>
+          <span id="hbUploadLabel">Загрузка…</span>
+        </div>
+        <div class="hb-progress hb-hidden" id="hbProgress"><span></span></div>
+
+        <div class="hb-photo-card {% if not help_photo_preview_url and not help_photo_file_id %}hb-hidden{% endif %}" id="hbPhotoCard">
+          <div class="hb-photo-thumb" id="hbPhotoThumb">
+            {% if help_photo_preview_url and help_media_kind == 'video' %}
+              <video src="{{ help_photo_preview_url }}" muted playsinline controls></video>
+            {% elif help_photo_preview_url %}
+              <img src="{{ help_photo_preview_url }}" alt="preview">
+            {% else %}
+              <div class="hb-photo-noprev"><i data-lucide="image-off" class="w-4 h-4"></i></div>
+            {% endif %}
+          </div>
+          <div class="hb-photo-meta">
+            <div class="min-w-0">
+              <div class="hb-photo-status">
+                <i data-lucide="check-circle-2" class="w-3.5 h-3.5" style="color:#22c55e"></i>
+                <span id="hbMediaKindLabel">
+                  {% if help_media_kind == 'animation' %}GIF задан
+                  {% elif help_media_kind == 'video' %}Видео задано
+                  {% else %}Фото задано{% endif %}
+                </span>
+              </div>
+              <div class="hb-photo-fid" id="hbPhotoFid" title="file_id">
+                {{ (help_photo_file_id[:36] ~ '…') if help_photo_file_id else '—' }}
+              </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" id="hbPhotoReplace" title="Заменить медиа">
+                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Обновить
+              </button>
+              <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" id="hbPhotoRemove" title="Убрать медиа">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="hint mt-2 text-xs text-[var(--admin-text-muted)]">
+          file_id привязан к текущему боту. При смене токена загрузите медиа заново — иначе будет отправлен только текст (или дефолтное фото для новых установок).
+        </div>
+      </div>
+
+      {# ── Текст инструкции ── #}
+      <div class="hb-block">
+        <div class="hb-block-title">
+          <i data-lucide="type" class="w-3.5 h-3.5"></i> Текст инструкции
+          <span class="hb-counter" id="hbCounter">0 / 1024</span>
+        </div>
+        <div class="hb-toolbar">
+          {% raw %}
+          <button type="button" class="hb-tag" data-snippet="<b>{0}</b>" data-ph="жирный" title="Ctrl+B"><b>B</b></button>
+          <button type="button" class="hb-tag" data-snippet="<i>{0}</i>" data-ph="курсив" title="Ctrl+I"><i>I</i></button>
+          <button type="button" class="hb-tag" data-snippet="<u>{0}</u>" data-ph="подчёркнутый"><u>U</u></button>
+          <button type="button" class="hb-tag" data-snippet="<s>{0}</s>" data-ph="зачёркнутый"><s>S</s></button>
+          <span class="hb-sep"></span>
+          <button type="button" class="hb-tag" data-snippet="<code>{0}</code>" data-ph="код">Код</button>
+          <button type="button" class="hb-tag" data-snippet="<blockquote>{0}</blockquote>" data-ph="цитата">Цитата</button>
+          <button type="button" class="hb-tag" data-snippet='<span class="tg-spoiler">{0}</span>' data-ph="спойлер">Спойлер</button>
+          <span class="hb-sep"></span>
+          <button type="button" class="hb-tag" id="hbInsertLink">Ссылка</button>
+          {% endraw %}
+        </div>
+        <textarea class="ss-input hb-editor" id="help_text" name="help_text" rows="7"
+                  placeholder="Текст инструкции…">{{ help_text_value }}</textarea>
+        <div class="hint mt-1 text-xs text-[var(--admin-text-muted)]">
+          Telegram HTML: <code class="font-mono">&lt;b&gt;</code>, <code class="font-mono">&lt;i&gt;</code>,
+          <code class="font-mono">&lt;a href&gt;</code>, <code class="font-mono">&lt;code&gt;</code>, спойлеры.
+          Лимит подписи к медиа — 1024 символа.
+        </div>
+      </div>
+
+      <div class="th-form-save">
+        <button type="submit" class="tw-btn tw-btn-primary tw-btn-sm">
+          <i data-lucide="save" class="w-3.5 h-3.5"></i>
+          <span>Сохранить сообщение</span>
+        </button>
+      </div>
+    </div>
+  </form>
+
+  <div class="sp-card">
+    <div class="sp-card-head">
+      <div class="min-w-0">
+        <div class="text-[13px] font-semibold tw-text-base2 flex items-center gap-2">
+          <i data-lucide="bot" class="w-4 h-4"></i> Автоотправка новым trial
+        </div>
+        <div class="text-[12px] tw-text-muted2 mt-1 max-w-3xl">
+          Новый клиент взял trial, но так и не добавил подписку в VPN-приложение — задача сама отправляет ему это сообщение.
+          Подключение проверяется через xuiweb: считается обращение к подписке из приложения
+          (с HWID или по User-Agent клиента), открытие в браузере не считается.
+          Каждому клиенту — один раз (<code class="font-mono">trial_help_sent</code>), заблокированные и без UUID пропускаются.
+        </div>
+      </div>
+    </div>
+    <div class="sp-card-body space-y-4">
+      <div class="sp-system-settings">
+        <div class="sp-toggle-row">
+          <label class="tw-switch" title="Автоотправка помощи">
+            <input type="checkbox" id="thToggle" {% if ts.enabled %}checked{% endif %}>
+            <span class="track"></span>
+            <span class="thumb"></span>
+          </label>
+          <div class="sp-toggle-text">
+            <label for="thToggle" class="sp-toggle-title">Включить задачу</label>
+            <div class="sp-toggle-hint" id="thStatusText">
+              {% if ts.enabled %}Задача включена{% else %}Задача выключена{% endif %}
+              {% if st.last_run_at %} · последний запуск {{ st.last_run_at|msk_datetime }}{% endif %}
+              {% if ts.enabled and st.next_run_at %} · следующий {{ st.next_run_at|msk_datetime }}{% endif %}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="th-last">
+        {% if st.last_run_ok is not none %}
+          Последний запуск: подходило под условия <b>{{ st.last_checked_count or 0 }}</b>,
+          уже подключились <b>{{ st.last_skipped_connected or 0 }}</b>,
+          отправлено <b>{{ st.last_sent_count or 0 }}</b>{% if st.last_duration_sec %} · {{ st.last_duration_sec }} с{% endif %}
+          {% if st.last_error %}<span class="th-err"> · ошибка: {{ st.last_error }}</span>{% endif %}
+        {% else %}
+          После перезапуска админки задача ещё не запускалась.
+        {% endif %}
+      </div>
+
+      <form id="thForm" class="th-grid">
+        <label class="th-field">
+          <span>Интервал проверки</span>
+          <div class="th-input">
+            <input type="number" id="thInterval" class="tw-input" min="1" max="60" step="1" value="{{ ts.interval_min|default(5) }}">
+            <span class="th-unit">мин</span>
+          </div>
+          <span class="th-hint">
+            Как часто задача ищет клиентов. Помощь приходит с опозданием до одного интервала после задержки.
+            От 1 до 60, по умолчанию 5.
+          </span>
+        </label>
+        <label class="th-field">
+          <span>Задержка после trial</span>
+          <div class="th-input">
+            <input type="number" id="thGrace" class="tw-input" min="5" max="120" step="1" value="{{ ts.grace_minutes|default(20) }}">
+            <span class="th-unit">мин</span>
+          </div>
+          <span class="th-hint">
+            Сколько ждать после выдачи trial, прежде чем проверять подключение: время, чтобы клиент справился сам.
+            Раньше помощь не уйдёт. От 5 до 120, по умолчанию 20.
+          </span>
+        </label>
+        <label class="th-field">
+          <span>Окно регистрации</span>
+          <div class="th-input">
+            <input type="number" id="thRegistration" class="tw-input" min="1" max="48" step="1" value="{{ ts.registration_hours|default(1) }}">
+            <span class="th-unit">ч</span>
+          </div>
+          <span class="th-hint">
+            Только клиенты, которые пришли в бота не раньше N часов назад. Старые клиенты не получат помощь,
+            даже если взяли trial только сейчас, и включение задачи не разошлёт сообщение по всей базе.
+            Должно быть больше задержки. От 1 до 48, по умолчанию 1.
+          </span>
+        </label>
+        <label class="th-field">
+          <span>Макс. возраст trial</span>
+          <div class="th-input">
+            <input type="number" id="thMaxAge" class="tw-input" min="1" max="72" step="1" value="{{ ts.max_trial_age_hours|default(24) }}">
+            <span class="th-unit">ч</span>
+          </div>
+          <span class="th-hint">
+            Trial выдан не раньше N часов назад — после этого помощь уже не отправляется.
+            Trial всегда берут после регистрации, поэтому предел действует, только если он меньше окна регистрации.
+            От 1 до 72, по умолчанию 24.
+          </span>
+        </label>
+        <div class="th-save">
+          <button type="submit" class="tw-btn tw-btn-primary tw-btn-sm">
+            <i data-lucide="check" class="w-3.5 h-3.5"></i>
+            <span>Сохранить</span>
+          </button>
+        </div>
+      </form>
+
+      <p class="th-summary" id="thSummary"></p>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ── Помощь клиенту: медиа-аплоад, редактор текста ── */
+(() => {
+  const UPLOAD_URL = "{{ url_for('api.upload_help_photo') }}";
+  const KIND_LABELS = { photo: 'Фото задано', animation: 'GIF задан', video: 'Видео задано' };
+
+  // ───── Текст: тулбар + счётчик ─────
+  const body = document.getElementById('help_text');
+  const counter = document.getElementById('hbCounter');
+  const TG_LIMIT = 1024;
+
+  function refreshCounter() {
+    if (!body || !counter) return;
+    const len = (body.value || '').length;
+    counter.textContent = `${len} / ${TG_LIMIT}`;
+    counter.dataset.state = len > TG_LIMIT ? 'over' : (len > TG_LIMIT * 0.9 ? 'warn' : '');
+  }
+  function wrap(snippet, ph) {
+    if (!body) return;
+    const s = body.selectionStart, e = body.selectionEnd;
+    const sel = body.value.substring(s, e);
+    const inner = sel || (ph || '');
+    const ins = snippet.replace('{0}', inner);
+    body.value = body.value.substring(0, s) + ins + body.value.substring(e);
+    const innerStart = s + ins.indexOf(inner);
+    body.setSelectionRange(innerStart, innerStart + inner.length);
+    body.focus();
+    refreshCounter();
+  }
+  document.querySelectorAll('.hb-tag[data-snippet]').forEach(btn => {
+    btn.addEventListener('click', () => wrap(btn.dataset.snippet || '', btn.dataset.ph || ''));
+  });
+  const linkBtn = document.getElementById('hbInsertLink');
+  if (linkBtn) linkBtn.addEventListener('click', () => {
+    const s = body.selectionStart, e = body.selectionEnd;
+    const sel = body.value.substring(s, e);
+    const url = prompt('Ссылка (https://…):', 'https://');
+    if (!url) return;
+    const txt = sel || prompt('Текст ссылки:', 'ссылка') || 'ссылка';
+    const html = `<a href="${url}">${txt}</a>`;
+    body.value = body.value.substring(0, s) + html + body.value.substring(e);
+    body.focus();
+    refreshCounter();
+  });
+  if (body) {
+    body.addEventListener('input', refreshCounter);
+    body.addEventListener('keydown', (ev) => {
+      if (!(ev.ctrlKey || ev.metaKey)) return;
+      const k = ev.key.toLowerCase();
+      if (k === 'b') { ev.preventDefault(); wrap('<b>{0}</b>', 'жирный'); }
+      else if (k === 'i') { ev.preventDefault(); wrap('<i>{0}</i>', 'курсив'); }
+      else if (k === 'u') { ev.preventDefault(); wrap('<u>{0}</u>', 'подчёркнутый'); }
+    });
+    refreshCounter();
+  }
+
+  // ───── Фото-аплоад ─────
+  const drop = document.getElementById('hbDrop');
+  const fileInput = document.getElementById('hbFile');
+  const card = document.getElementById('hbPhotoCard');
+  const thumb = document.getElementById('hbPhotoThumb');
+  const fidEl = document.getElementById('hbPhotoFid');
+  const hiddenFid = document.getElementById('help_photo_file_id');
+  const hiddenKind = document.getElementById('help_media_kind');
+  const kindLabel = document.getElementById('hbMediaKindLabel');
+  const progress = document.getElementById('hbProgress');
+  const progressBar = progress ? progress.querySelector('span') : null;
+  const uploadStatus = document.getElementById('hbUploadStatus');
+  const uploadLabel = document.getElementById('hbUploadLabel');
+  const replaceBtn = document.getElementById('hbPhotoReplace');
+  const removeBtn = document.getElementById('hbPhotoRemove');
+  let uploadBusy = false;
+
+  function showProgress(p) {
+    if (!progress || !progressBar) return;
+    if (p == null) { progress.classList.add('hb-hidden'); progressBar.style.width = '0'; return; }
+    progress.classList.remove('hb-hidden');
+    progressBar.style.width = Math.max(0, Math.min(100, p)) + '%';
+  }
+
+  function setUploading(active, label, pct) {
+    uploadBusy = active;
+    if (uploadStatus) uploadStatus.classList.toggle('hb-hidden', !active);
+    if (uploadLabel && label) uploadLabel.textContent = label;
+    if (drop) drop.classList.toggle('hb-upload-busy', active);
+    if (card) card.classList.toggle('hb-upload-busy', active);
+    if (replaceBtn) replaceBtn.disabled = active;
+    if (removeBtn) removeBtn.disabled = active;
+    showProgress(active ? (pct ?? 8) : null);
+  }
+
+  function resetFileInput() {
+    if (fileInput) fileInput.value = '';
+  }
+  function showCard(fileId, previewUrl, mediaKind) {
+    if (hiddenFid) hiddenFid.value = fileId || '';
+    if (hiddenKind) hiddenKind.value = mediaKind || 'photo';
+    if (kindLabel) kindLabel.textContent = KIND_LABELS[mediaKind || 'photo'] || 'Медиа задано';
+    if (!fileId) {
+      if (card) card.classList.add('hb-hidden');
+      if (drop) drop.classList.remove('hb-hidden');
+      if (thumb) thumb.innerHTML = '';
+      return;
+    }
+    if (thumb) {
+      thumb.innerHTML = '';
+      if (previewUrl) {
+        if (mediaKind === 'video') {
+          const vid = document.createElement('video');
+          vid.src = previewUrl;
+          vid.muted = true;
+          vid.playsInline = true;
+          vid.controls = true;
+          thumb.appendChild(vid);
+        } else {
+          const img = document.createElement('img');
+          img.src = previewUrl;
+          img.alt = 'preview';
+          thumb.appendChild(img);
+        }
+      } else {
+        thumb.innerHTML = '<div class="hb-photo-noprev"><i data-lucide="image-off" class="w-4 h-4"></i></div>';
+      }
+    }
+    if (fidEl) fidEl.textContent = fileId.length > 36 ? (fileId.slice(0, 36) + '…') : fileId;
+    if (card) card.classList.remove('hb-hidden');
+    if (drop) drop.classList.add('hb-hidden');
+    if (window.lucide) lucide.createIcons();
+  }
+
+  async function upload(file) {
+    if (!file || uploadBusy) return;
+    setUploading(true, 'Загрузка файла…', 8);
+    const fd = new FormData(); fd.append('file', file);
+    try {
+      const j = await new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', UPLOAD_URL);
+        xhr.upload.addEventListener('progress', (e) => {
+          if (e.lengthComputable) {
+            const pct = 8 + Math.round(e.loaded / e.total * 82);
+            setUploading(true, `Загрузка… ${pct}%`, pct);
+          }
+        });
+        xhr.upload.addEventListener('loadend', () => {
+          setUploading(true, 'Регистрация в Telegram…', 94);
+        });
+        xhr.onload = () => {
+          try {
+            const r = JSON.parse(xhr.responseText || '{}');
+            if (xhr.status >= 200 && xhr.status < 300 && r.ok) resolve(r);
+            else reject(new Error(r.error || ('HTTP ' + xhr.status)));
+          } catch (e) { reject(new Error('Bad JSON')); }
+        };
+        xhr.onerror = () => reject(new Error('Сеть недоступна'));
+        xhr.send(fd);
+      });
+      setUploading(true, 'Готово', 100);
+      showCard(j.file_id, j.preview_url, j.media_kind || 'photo');
+      setTimeout(() => setUploading(false), 500);
+    } catch (err) {
+      setUploading(false);
+      alert('Не удалось загрузить файл:\n' + (err && err.message ? err.message : err));
+    } finally {
+      resetFileInput();
+    }
+  }
+
+  if (fileInput) fileInput.addEventListener('change', () => {
+    const f = fileInput.files && fileInput.files[0];
+    if (f) upload(f);
+    else resetFileInput();
+  });
+  if (drop) {
+    ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => {
+      e.preventDefault(); e.stopPropagation(); drop.classList.add('drag-over');
+    }));
+    ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => {
+      e.preventDefault(); e.stopPropagation(); drop.classList.remove('drag-over');
+    }));
+    drop.addEventListener('drop', e => {
+      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f) upload(f);
+    });
+  }
+  if (replaceBtn) replaceBtn.addEventListener('click', () => {
+    if (uploadBusy) return;
+    fileInput && fileInput.click();
+  });
+  if (removeBtn) removeBtn.addEventListener('click', () => {
+    if (uploadBusy) return;
+    if (!confirm('Убрать медиа? Будет отправлен только текст (или дефолтное фото, если оно задано).')) return;
+    resetFileInput();
+    setUploading(false);
+    showCard('', '', 'photo');
+  });
+
+  if (window.lucide) lucide.createIcons();
+})();
+</script>
+<script>
+(function () {
+  const API = {{ url_for('admin.trial_help_task_settings')|tojson }};
+  const $ = id => document.getElementById(id);
+  const num = id => parseInt($(id)?.value, 10) || 0;
+
+  function toast(msg, kind) {
+    if (window.adminToast) window.adminToast(msg, kind || 'info', { duration: 2800 });
+  }
+  function hours(min) {
+    if (min < 60) return `${min} мин`;
+    const h = Math.floor(min / 60), m = min % 60;
+    return m ? `${h} ч ${m} мин` : `${h} ч`;
+  }
+
+  function paintSummary() {
+    const box = $('thSummary');
+    if (!box) return;
+    const grace = num('thGrace'), interval = num('thInterval');
+    const limitMin = Math.min(num('thRegistration'), num('thMaxAge')) * 60;
+    if (grace >= limitMin) {
+      box.className = 'th-summary is-bad';
+      box.textContent = `Помощь не получит никто: задержка (${hours(grace)}) не меньше окна (${hours(limitMin)}). `
+        + 'К моменту проверки клиент уже выпадет из окна регистрации или из возраста trial.';
+      return;
+    }
+    box.className = 'th-summary';
+    box.textContent = `Клиент, который взял trial сразу после регистрации и не подключился, получит помощь `
+      + `через ${hours(grace)}–${hours(grace + interval)} после trial. Последний шанс — ${hours(limitMin)} `
+      + 'после регистрации: если trial взят позже, окно для него короче.';
+  }
+  ['thInterval', 'thGrace', 'thRegistration', 'thMaxAge'].forEach(id => $(id)?.addEventListener('input', paintSummary));
+  paintSummary();
+
+  async function postSettings(payload) {
+    const r = await fetch(API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify(payload),
+    });
+    const data = await r.json();
+    if (!data.ok) throw new Error(data.error || 'fail');
+    return data;
+  }
+
+  $('thToggle')?.addEventListener('change', async e => {
+    const enabled = !!e.target.checked;
+    try {
+      await postSettings({ enabled });
+      toast(enabled ? 'Автоотправка помощи включена' : 'Автоотправка помощи выключена', 'success');
+      const st = $('thStatusText');
+      if (st) st.textContent = enabled ? 'Задача включена' : 'Задача выключена';
+    } catch (err) {
+      e.target.checked = !enabled;
+      toast('Ошибка: ' + err.message, 'error');
+    }
+  });
+
+  $('thForm')?.addEventListener('submit', async e => {
+    e.preventDefault();
+    const btn = e.currentTarget.querySelector('button[type="submit"]');
+    if (btn) btn.disabled = true;
+    try {
+      const { settings: s } = await postSettings({
+        interval_min: num('thInterval'),
+        grace_minutes: num('thGrace'),
+        registration_hours: num('thRegistration'),
+        max_trial_age_hours: num('thMaxAge'),
+      });
+      $('thInterval').value = s.interval_min;
+      $('thGrace').value = s.grace_minutes;
+      $('thRegistration').value = s.registration_hours;
+      $('thMaxAge').value = s.max_trial_age_hours;
+      paintSummary();
+      toast('Настройки сохранены', 'success');
+    } catch (err) {
+      toast('Ошибка: ' + err.message, 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,204 @@
+{% extends "base.html" %}
+{% from '_partials/page_title_icon.html' import page_title_icon %}
+{% block title %}Недоступность нод — {{ super() }}{% endblock %}
+
+{% set ns = settings or {} %}
+{% set nst = status or {} %}
+
+{% block content %}
+<div class="tw-anim space-y-4 pt-2" id="ndRoot">
+
+  <div class="min-w-0">
+    <h1 class="text-[22px] font-semibold tracking-tight tw-text-base2 flex items-center gap-2">
+      {{ page_title_icon('server-off') }}
+      <span>Недоступность нод</span>
+    </h1>
+    <p class="text-[13px] tw-text-muted2 mt-1 max-w-3xl">
+      Проверяет включённые ноды Remnawave и пишет в бот уведомлений, топик «Ноды».
+      Выключенные ноды не смотрит. Повтор по той же ноде — не чаще выбранного интервала.
+    </p>
+  </div>
+
+  <div class="sp-card">
+    <div class="sp-card-body space-y-4">
+      <div class="sp-system-settings">
+        <div class="sp-toggle-row">
+          <label class="tw-switch" title="Проверка недоступных нод">
+            <input type="checkbox" id="ndToggle" {% if ns.enabled %}checked{% endif %}>
+            <span class="track"></span>
+            <span class="thumb"></span>
+          </label>
+          <div class="sp-toggle-text">
+            <label for="ndToggle" class="sp-toggle-title">Включить задачу</label>
+            <div class="sp-toggle-hint" id="ndStatusText">
+              {% if ns.enabled %}Задача включена{% else %}Задача выключена{% endif %}
+              {% if nst.last_run_at %} · последняя проверка {{ nst.last_run_at|msk_datetime }}{% endif %}
+              {% if nst.last_run_ok and nst.last_checked %} · проверено {{ nst.last_checked }}, недоступно {{ nst.last_down }}{% endif %}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <form id="ndForm" class="nd-grid">
+        <label class="nd-field">
+          <span>Интервал проверки</span>
+          <div class="nd-input">
+            <input type="number" id="ndInterval" class="tw-input" min="5" max="120" step="1"
+                   value="{{ ns.interval_min|default(10) }}">
+            <span class="nd-unit">мин</span>
+          </div>
+          <span class="nd-hint">От 5 до 120, по умолчанию 10</span>
+        </label>
+        <label class="nd-field">
+          <span>Повтор по той же ноде</span>
+          <div class="nd-input">
+            <input type="number" id="ndCooldown" class="tw-input" min="1" max="168" step="1"
+                   value="{{ ns.cooldown_hours|default(24) }}">
+            <span class="nd-unit">ч</span>
+          </div>
+          <span class="nd-hint">От 1 до 168, по умолчанию 24</span>
+        </label>
+        <div class="nd-save">
+          <button type="submit" class="tw-btn tw-btn-primary tw-btn-sm">
+            <i data-lucide="check" class="w-3.5 h-3.5"></i>
+            <span>Сохранить</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="sp-card">
+    <div class="sp-card-head">
+      <div class="min-w-0">
+        <div class="text-[13px] font-semibold tw-text-base2">Журнал</div>
+        <div class="text-[11px] tw-text-muted2 mt-1">Записи старше интервала повтора удаляются сами.</div>
+      </div>
+    </div>
+    <div class="sp-card-body">
+      {% if journal %}
+      <div class="nd-journal">
+        <div class="nd-journal-head">
+          <span>Когда обнаружена</span>
+          <span>Нода</span>
+          <span>Адрес</span>
+        </div>
+        <div id="ndJournalBody">
+          {% for row in journal %}
+          <div class="nd-journal-row">
+            <span>{{ row.detected_at|msk_datetime if row.detected_at else '—' }}</span>
+            <span class="font-medium tw-text-base2">{{ row.node_name or '—' }}</span>
+            <span class="nd-journal-addr">{{ row.node_address or '—' }}</span>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      <nav class="nd-journal-pager hidden" id="ndJournalPager" aria-label="Страницы журнала"></nav>
+      {% else %}
+      <div class="text-[13px] tw-text-subtle2 text-center py-6">Пока пусто — запись появится после первой недоступной ноды.</div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const JOURNAL_PER_PAGE = 15;
+  const API = {{ url_for('admin.node_down_settings')|tojson }};
+
+  function toast(msg, kind) {
+    if (window.adminToast) window.adminToast(msg, kind || 'info', { duration: 2800 });
+  }
+
+  function renderJournalPage(page) {
+    const rows = Array.from(document.querySelectorAll('#ndJournalBody .nd-journal-row'));
+    const pager = document.getElementById('ndJournalPager');
+    if (!rows.length || !pager) return;
+    const pages = Math.max(1, Math.ceil(rows.length / JOURNAL_PER_PAGE));
+    page = Math.min(Math.max(1, page), pages);
+    rows.forEach((row, i) => {
+      const show = i >= (page - 1) * JOURNAL_PER_PAGE && i < page * JOURNAL_PER_PAGE;
+      row.classList.toggle('is-hidden', !show);
+    });
+    if (pages <= 1) {
+      pager.classList.add('hidden');
+      pager.innerHTML = '';
+      return;
+    }
+    pager.classList.remove('hidden');
+    let html = `<a href="#" class="pg-link${page === 1 ? ' is-disabled' : ''}" data-jpage="${page - 1}" aria-label="Предыдущая"><i data-lucide="chevron-left" class="w-3.5 h-3.5"></i></a>`;
+    for (let p = 1; p <= pages; p++) {
+      html += `<a href="#" class="pg-link${p === page ? ' is-active' : ''}" data-jpage="${p}">${p}</a>`;
+    }
+    html += `<a href="#" class="pg-link${page === pages ? ' is-disabled' : ''}" data-jpage="${page + 1}" aria-label="Следующая"><i data-lucide="chevron-right" class="w-3.5 h-3.5"></i></a>`;
+    pager.innerHTML = html;
+    if (window.lucide) try { lucide.createIcons({ root: pager }); } catch (_) {}
+  }
+
+  const pager = document.getElementById('ndJournalPager');
+  if (pager) {
+    pager.addEventListener('click', (e) => {
+      const a = e.target.closest('a[data-jpage]');
+      if (!a || a.classList.contains('is-disabled')) return;
+      e.preventDefault();
+      renderJournalPage(parseInt(a.dataset.jpage, 10) || 1);
+    });
+    renderJournalPage(1);
+  }
+
+  async function postSettings(payload) {
+    const r = await fetch(API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify(payload),
+    });
+    const data = await r.json();
+    if (!data.ok) throw new Error(data.error || 'fail');
+    return data;
+  }
+
+  const toggle = document.getElementById('ndToggle');
+  if (toggle) {
+    toggle.addEventListener('change', async (e) => {
+      const enabled = !!e.target.checked;
+      try {
+        await postSettings({ enabled });
+        toast(enabled ? 'Проверка нод включена' : 'Проверка нод выключена', 'success');
+        const st = document.getElementById('ndStatusText');
+        if (st) st.textContent = enabled ? 'Задача включена' : 'Задача выключена';
+      } catch (err) {
+        e.target.checked = !enabled;
+        toast('Ошибка: ' + err.message, 'error');
+      }
+    });
+  }
+
+  const form = document.getElementById('ndForm');
+  if (form) {
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const interval = parseInt(document.getElementById('ndInterval')?.value, 10);
+      const cooldown = parseInt(document.getElementById('ndCooldown')?.value, 10);
+      const btn = form.querySelector('button[type="submit"]');
+      if (btn) btn.disabled = true;
+      try {
+        const data = await postSettings({
+          interval_min: interval,
+          cooldown_hours: cooldown,
+        });
+        const intervalEl = document.getElementById('ndInterval');
+        const cooldownEl = document.getElementById('ndCooldown');
+        if (intervalEl) intervalEl.value = String(data.interval_min);
+        if (cooldownEl) cooldownEl.value = String(data.cooldown_hours);
+        toast('Интервалы сохранены', 'success');
+      } catch (err) {
+        toast('Ошибка: ' + err.message, 'error');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+  }
+})();
+</script>
+{% endblock %}

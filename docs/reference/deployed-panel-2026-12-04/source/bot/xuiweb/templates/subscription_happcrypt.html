@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>{{ project_name }} - Подписка</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=Oswald:wght@700&display=swap');
+        :root{--bg-color:#F2F2F7;--card-bg:#FFFFFF;--accent-color:#007AFF;--green-color:#34C759;--text-primary:#000000;--text-secondary:#636366;--separator-color:#C6C6C8;--control-bg:#E5E5EA;--status-expired-bg:#FFF0F0;--status-expired-text:#D92D20}
+        *,*::before,*::after{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+        body{font-family:'Inter',-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;margin:0;background-color:var(--bg-color);color:var(--text-primary);-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;overscroll-behavior-y:none}
+        .app-container{width:100%;max-width:480px;margin:0 auto;padding:1.5rem .8rem calc(65px + 1.5rem) .8rem}
+        h2{font-size:.85rem;font-weight:500;color:var(--text-secondary);text-transform:uppercase;margin:2rem 0 .5rem 1rem}
+        h2:first-of-type{margin-top:1.5rem}
+        .info-card{background:var(--card-bg);border-radius:14px;padding:.9rem}
+        .card-header{display:flex;justify-content:space-between;align-items:center;padding-bottom:.75rem;margin-bottom:.75rem;border-bottom:1px solid var(--separator-color)}
+        .card-header .project-name{font-family:'Oswald','Inter',sans-serif;font-size:1.4rem;font-weight:700;color:var(--text-primary);text-transform:uppercase;letter-spacing:.5px}
+        .status-badge{font-size:.72rem;padding:.22em .6em;border-radius:99px;font-weight:600}
+        .status-badge.active{background-color:var(--green-color);color:white;box-shadow:0 0 10px rgba(52,199,89,.7)}
+        .status-badge.expired{background-color:var(--status-expired-bg);color:var(--status-expired-text)}
+        .card-details{display:grid;grid-template-columns:1fr 1fr;gap:.8rem}
+        .detail-item{display:flex;align-items:center;gap:.5rem}
+        .detail-emoji{font-size:1.2rem;width:1.25rem;text-align:center}
+        .detail-info{display:flex;flex-direction:column;gap:.2rem}
+        .detail-label{font-size:.7rem;color:var(--text-secondary)}
+        .detail-value{font-size:.85rem;font-weight:600;overflow-wrap:break-word}
+        .list-group{background-color:var(--card-bg);border-radius:12px;margin:0;padding:0}
+        .list-item{display:flex;align-items:center;padding:.8rem 1rem;text-decoration:none;color:var(--text-primary);position:relative;cursor:pointer}
+        .list-item:not(:last-child)::after{content:'';position:absolute;bottom:0;left:3.25rem;right:0;height:1px;background-color:var(--separator-color);transform:scaleY(.5)}
+        .list-item .icon{width:1.5rem;height:1.5rem;margin-right:1rem;display:grid;place-items:center}
+        .list-item .icon img{width:100%;height:auto}
+        .list-item .text{font-weight:500;flex:1}
+        .action-list-group .list-item{padding:.85rem}
+        .action-list-group .text{font-size:.95rem;font-weight:600}
+        .action-list-group .icon{width:1.5rem;height:1.5rem}
+        .server-item{display:flex;align-items:center;justify-content:space-between;padding:.9rem 1rem;font-size:.95rem;font-weight:500;position:relative}
+        .server-item:not(:last-child)::after{content:'';position:absolute;bottom:0;left:1rem;right:0;height:1px;background-color:var(--separator-color);transform:scaleY(.5)}
+        .server-status{display:flex;align-items:center;gap:.5rem;font-weight:600;font-size:.85rem;color:var(--green-color)}
+        .server-status::before{content:'';display:block;width:8px;height:8px;border-radius:50%;background-color:var(--green-color);box-shadow:0 0 5px var(--green-color)}
+        .server-item.expired{color:var(--text-secondary);text-decoration:line-through}
+        .features-box{background:var(--card-bg);border-radius:12px}
+        .feature-item{display:flex;align-items:center;padding:.8rem 1rem;position:relative;font-size:.95rem;font-weight:500}
+        .feature-item[data-modal-target]{cursor:pointer}
+        .feature-item .feature-icon{width:28px;height:28px;margin-right:1rem;flex-shrink:0}
+        .feature-item .chevron{margin-left:auto;color:var(--separator-color);font-size:1.25rem}
+        .feature-item:not(:last-child)::after{content:'';position:absolute;bottom:0;left:calc(28px + 1rem);right:0;height:1px;background-color:var(--separator-color);transform:scaleY(.5)}
+        .tab-bar{position:fixed;bottom:0;left:0;right:0;height:calc(65px + env(safe-area-inset-bottom));background:rgba(248,249,250,.85);backdrop-filter:blur(10px);border-top:1px solid var(--separator-color);display:flex;justify-content:space-around;padding-bottom:env(safe-area-inset-bottom);z-index:100}
+        .tab-item{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;border:none;background:transparent;cursor:pointer;color:var(--text-secondary);padding-top:.5rem}
+        .tab-item .icon{width:1.75rem;height:1.75rem;margin-bottom:2px}
+        .tab-item .label{font-size:.65rem;font-weight:500}
+        .tab-item.active{color:var(--accent-color)}
+        .app-view{display:none}
+        .app-view.active{display:block}
+        .modal-sheet-overlay{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.4);display:flex;justify-content:center;align-items:flex-end;z-index:1000;opacity:0;visibility:hidden;transition:opacity .3s ease}
+        .modal-sheet-overlay.active{opacity:1;visibility:visible}
+        .modal-sheet{background:var(--bg-color);width:100%;max-width:480px;max-height:90vh;padding:.75rem 1rem calc(1.5rem + env(safe-area-inset-bottom));border-radius:16px 16px 0 0;transform:translateY(100%);transition:transform .3s cubic-bezier(.32,.72,0,1);display:flex;flex-direction:column}
+        .modal-sheet-overlay.active .modal-sheet{transform:translateY(0)}
+        .modal-header{text-align:center;padding-bottom:.5rem;position:relative}
+        .modal-header .drag-handle{width:36px;height:5px;background-color:var(--separator-color);border-radius:2.5px;margin:0 auto .75rem}
+        .modal-header h3{margin:0;font-size:1.1rem;font-weight:600;display:flex;align-items:center;justify-content:center;gap:.5rem}
+        .modal-body{overflow-y:auto;flex:1}
+        .modal-body p{color:var(--text-secondary);line-height:1.5;margin:0 0 1rem}
+        .step-panel{display:none}
+        .step-panel.active{display:block}
+        .modal-footer{margin-top:1.5rem;display:flex;justify-content:space-between;align-items:center}
+        .btn-step{background:transparent;border:none;font-weight:600;padding:.75rem 1rem;border-radius:12px;cursor:pointer;color:var(--accent-color);font-size:1rem}
+        .btn-step.next{background-color:var(--accent-color);color:white}
+        .btn-step:disabled{color:var(--separator-color);background-color:transparent}
+        .btn-cta{display:flex;align-items:center;justify-content:center;gap:.75rem;text-decoration:none;width:100%;margin-top:1.5rem;padding:.85rem 1rem;background-color:var(--accent-color);color:white;font-weight:600;font-size:1rem;border-radius:12px;transition:background-color .2s ease}
+        .guide-image{width:100%;max-width:300px;border-radius:12px;border:1px solid var(--separator-color);margin:1rem auto;display:block}
+        .auto-setup-icon{width:1.5rem;height:1.5rem;margin-right:.75rem}
+    </style>
+</head>
+<body>
+    <div class="app-container">
+        <section id="view-REDACTED_CONFIG_VALUE" class="app-view active">
+            <div class="info-card">
+                <div class="card-header">
+                    <span class="project-name">{{ project_name }}</span>
+                    {% if sub_details.sub_status %}<span class="status-badge {{ 'active' if sub_details.sub_status == 'Активна' else 'expired' }}">{{ sub_details.sub_status }}</span>{% endif %}
+                </div>
+                <div class="card-details">
+                    <div class="detail-item"><div class="detail-emoji">👤</div><div class="detail-info"><span class="detail-label">Пользователь</span><span class="detail-value">{{ sub_details.username or '—' }}</span></div></div>
+                    <div class="detail-item"><div class="detail-emoji">⏳</div><div class="detail-info"><span class="detail-label">Осталось</span><span class="detail-value">{{ sub_details.time_left_str or '—' }}</span></div></div>
+                    <div class="detail-item"><div class="detail-emoji">🗓️</div><div class="detail-info"><span class="detail-label">Действует до</span><span class="detail-value">{{ sub_details.end_date_msk_str or '—' }}</span></div></div>
+                    <div class="detail-item"><div class="detail-emoji">📱</div><div class="detail-info"><span class="detail-label">Лимит устройств</span><span class="detail-value">{{ sub_details.limit_ip_display or '—' }}</span></div></div>
+                </div>
+            </div>
+
+            <h2>Быстрое добавление</h2>
+            <div class="list-group action-list-group">
+                <a href="{{ encrypted_happ_link }}" class="list-item auto-add-link">
+                    <div class="icon"><img src="/static/happ.ico" alt="Happ" class="auto-setup-icon"></div>
+                    <span class="text">Добавить подписку в Happ</span>
+                </a>
+            </div>
+
+            <h2>Инструкции</h2>
+            <div class="list-group action-list-group">
+                <div class="list-item" data-modal-target="connection-guide-modal">
+                    <div class="icon"><img src="data:image/png;base64,REDACTED_SECRET_VALUE=" alt="mobile-phone class="responsive-img"></div>                     <span class="text">Установка на Телефон</span>
+                </div>
+                <div class="list-item" data-modal-target="pc-guide-modal">
+                    <div class="icon"><img src="data:image/png;base64,REDACTED_SECRET_VALUE=" alt="laptop--v3 class="responsive-img"></div>
+                    <span class="text">Установка на ПК</span>
+                </div>
+            </div>
+        </section>
+
+        <section id="view-servers" class="app-view">
+            {% if servers_with_config %}
+                <h2>Доступные серверы</h2>
+                <div class="list-group">
+                    {% for server in servers_with_config %}
+                        {% if '(Истекла)' in server %}
+                            <div class="server-item expired"><span>{{ server.replace(' (Истекла)', '') }}</span></div>
+                        {% else %}
+                            <div class="server-item"><span>{{ server }}</span><span class="server-status">ON</span></div>
+                        {% endif %}
+                    {% endfor %}
+                </div>
+            {% endif %}
+            <h2>Дополнительные возможности</h2>
+            <div class="features-box">
+                <div class="feature-item" data-modal-target="chatgpt-info-modal"><img src="https://img.icons8.com/ios/50/chatgpt.png" class="feature-icon"/><span>ChatGPT - Доступен</span><span class="chevron">&rsaquo;</span></div>
+                <div class="feature-item" data-modal-target="gemini-info-modal"><img src="https://img.icons8.com/skeuomorphism/64/gemini-ai.png" class="feature-icon"/><span>Gemini AI - Доступен</span><span class="chevron">&rsaquo;</span></div>
+            </div>
+        </section>
+        
+        <section id="view-help" class="app-view">
+            <h2>Обратная связь</h2>
+            <div class="list-group">
+                <a href="{{ support_link }}" target="_blank" class="list-item"><span class="text">💬 Связаться с поддержкой</span></a>
+            </div>
+        </section>
+    </div>
+
+    <nav class="tab-bar">
+        <button class="tab-item active" data-target="view-REDACTED_CONFIG_VALUE"><svg class="icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z"/></svg><span class="label">Подписка</span></button>
+        <button class="tab-item" data-target="view-servers"><svg class="icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 21a9.004 9.004 0 008.716-6.747M12 21a9.004 9.004 0 01-8.716-6.747M12 21c2.485 0 4.5-4.03 4.5-9S14.485 3 12 3m0 18c-2.485 0-4.5-4.03-4.5-9S9.515 3 12 3m0 0a8.997 8.997 0 017.843 4.582M12 3a8.997 8.997 0 00-7.843 4.582m15.686 0A11.953 11.953 0 0112 10.5c-2.998 0-5.74-1.1-7.843-2.918m15.686 0A8.959 8.959 0 0121 12c0 .778-.099 1.533-.284 2.253m0 0A17.919 17.919 0 0112 16.5c-3.162 0-6.133-.815-8.716-2.247m0 0A9.015 9.015 0 013 12c0-1.605.42-3.113 1.157-4.418"/></svg><span class="label">Серверы</span></button>
+        <button class="tab-item" data-target="view-help"><svg class="icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M9.879 7.519c1.171-1.025 3.071-1.025 4.242 0 1.172 1.025 1.172 2.687 0 3.712-.203.179-.43.326-.67.442-.745.361-1.45.999-1.45 1.827v.75M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9 5.25h.008v.008H12v-.008z"/></svg><span class="label">Помощь</span></button>
+    </nav>
+
+    <!-- Modals -->
+    <div class="modal-sheet-overlay" id="connection-guide-modal">
+        <div class="modal-sheet">
+            <div class="modal-header"><div class="drag-handle"></div><h3>Быстрое подключение</h3></div>
+            <div class="modal-body">
+                <div class="step-panel active">
+                    <h2>Шаг 1: Скачайте Happ</h2>
+                    <div class="list-group">
+                        <a href="{{ link_ios }}" target="_blank" class="list-item"><div class="icon"><img src="/static/app.png" style="width:1.5rem"></div><span class="text">Happ (🇷🇺 RU) iPhone/Mac</span></a>
+                        <a href="{{ link_ios_global }}" target="_blank" class="list-item"><div class="icon"><img src="/static/app.png" style="width:1.5rem"></div><span class="text">Happ (🇪🇺 EN) iPhone/Mac</span></a>
+                        <a href="{{ link_android }}" target="_blank" class="list-item"><div class="icon"><img src="/static/play.png" style="width:1.5rem"></div><span class="text">Happ для Android</span></a>
+                        <a href="{{ link_android_apk }}" target="_blank" class="list-item"><div class="icon"><img src="/static/github.png" style="width:1.5rem"></div><span class="text">Happ (APK) для Android</span></a>
+                        <a href="{{ link_windows }}" target="_blank" class="list-item"><div class="icon"><img src="/static/windows.png" style="width:1.5rem"></div><span class="text">Happ для Windows</span></a>
+                    </div>
+                </div>
+                <div class="step-panel">
+                    <h2>Шаг 2: Добавьте подписку</h2>
+                    <div class="list-group">
+                         <a href="{{ encrypted_happ_link }}" class="list-item auto-add-link">
+                            <div class="icon"><img src="/static/happ.ico" class="auto-setup-icon"></div>
+                            <span class="text">Авто-настройка Happ</span>
+                        </a>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn-step prev" id="prev-step-btn" disabled>Назад</button>
+                    <button class="btn-step next" id="next-step-btn">Далее</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="modal-sheet-overlay" id="pc-guide-modal">
+        <div class="modal-sheet">
+            <div class="modal-header"><div class="drag-handle"></div><h3>Установка на ПК</h3></div>
+            <div class="modal-body">
+                <div class="step-panel active">
+                    <h2>Шаг 1: Установите Happ</h2>
+                    <p>Откройте эту страницу на компьютере и установите приложение для вашей ОС.</p>
+                    <img src="/static/pct.png" class="guide-image">
+                    <div class="list-group">
+                        <a href="{{ link_windows }}" target="_blank" class="list-item"><div class="icon"><img src="/static/windows.png" style="width:1.5rem"></div><span class="text">Happ для Windows</span></a>
+                        <a href="{{ link_ios }}" target="_blank" class="list-item"><div class="icon"><img src="/static/app.png" style="width:1.5rem"></div><span class="text">Happ (RU) для macOS</span></a>
+                        <a href="{{ link_ios_global }}" target="_blank" class="list-item"><div class="icon"><img src="/static/app.png" style="width:1.5rem"></div><span class="text">Happ (EN) для macOS</span></a>
+                    </div>
+                </div>
+                <div class="step-panel">
+                    <h2>Шаг 2: Добавьте подписку</h2>
+                    <p>Нажмите на кнопку "Авто-настройка", чтобы автоматически добавить вашу подписку в приложение.</p>
+                    <div class="list-group">
+                        <a href="{{ encrypted_happ_link }}" class="list-item auto-add-link">
+                            <div class="icon"><img src="/static/happ.ico" class="auto-setup-icon"></div>
+                            <span class="text">Авто-настройка Happ</span>
+                        </a>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn-step prev" id="pc-prev-step-btn" disabled>Назад</button>
+                    <button class="btn-step next" id="pc-next-step-btn">Далее</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="modal-sheet-overlay" id="chatgpt-info-modal"><div class="modal-sheet"><div class="modal-header"><div class="drag-handle"></div><h3>ChatGPT</h3></div><div class="modal-body"><p>ChatGPT — ваш универсальный помощник для любых задач, связанных с текстом и информацией.</p><a href="https://chat.openai.com/" target="_blank" class="btn-cta">Перейти в ChatGPT</a></div></div></div>
+    <div class="modal-sheet-overlay" id="gemini-info-modal"><div class="modal-sheet"><div class="modal-header"><div class="drag-handle"></div><h3>Gemini AI</h3></div><div class="modal-body"><p>Gemini — это мощная нейросеть от Google для решения творческих и технических задач.</p><a href="https://aistudio.google.com/prompts/new_chat" target="_blank" class="btn-cta">Перейти в Gemini</a></div></div></div>
+
+    <script>
+    document.addEventListener('DOMContentLoaded', () => {
+        try { window.Telegram.WebApp.ready(); window.Telegram.WebApp.expand(); } catch (e) { console.error("TWA script failed.", e); }
+
+        const tabItems = document.querySelectorAll('.tab-item'), appViews = document.querySelectorAll('.app-view');
+        tabItems.forEach(item => {
+            item.addEventListener('click', () => {
+                tabItems.forEach(i => i.classList.remove('active'));
+                appViews.forEach(v => v.classList.remove('active'));
+                item.classList.add('active');
+                document.getElementById(item.dataset.target).classList.add('active');
+            });
+        });
+
+        const openModalButtons = document.querySelectorAll('[data-modal-target]');
+        const closeModal = modal => modal?.classList.remove('active');
+        openModalButtons.forEach(btn => {
+            const modal = document.getElementById(btn.dataset.modalTarget);
+            btn.addEventListener('click', () => modal?.classList.add('active'));
+            modal?.addEventListener('click', e => (e.target === modal) && closeModal(modal));
+        });
+
+        function initializeWizard(modalId, nextBtnId, prevBtnId) {
+            const modal = document.getElementById(modalId);
+            if (!modal) return;
+            const steps = modal.querySelectorAll('.step-panel'), nextBtn = document.getElementById(nextBtnId), prevBtn = document.getElementById(prevBtnId);
+            let currentStep = 0;
+            const goToStep = (step) => {
+                currentStep = step;
+                steps.forEach((p, i) => p.classList.toggle('active', i === currentStep));
+                prevBtn.disabled = currentStep === 0;
+                nextBtn.textContent = (currentStep === steps.length - 1) ? 'Готово' : 'Далее';
+            };
+            nextBtn.addEventListener('click', () => (currentStep < steps.length - 1) ? goToStep(currentStep + 1) : closeModal(modal));
+            prevBtn.addEventListener('click', () => (currentStep > 0) ? goToStep(currentStep - 1) : null);
+            modal.addEventListener('click', e => (e.target === modal) && goToStep(0));
+            goToStep(0);
+        }
+        initializeWizard('connection-guide-modal', 'next-step-btn', 'prev-step-btn');
+        initializeWizard('pc-guide-modal', 'pc-next-step-btn', 'pc-prev-step-btn');
+
+        function openExternalLink(url) {
+            try {
+                window.Telegram.WebApp.openLink(url);
+            } catch (e) {
+                console.warn("TWA API not available, falling back to standard redirect.");
+                window.location.href = url;
+            }
+        }
+
+        document.querySelectorAll('.auto-add-link').forEach(button => {
+            button.addEventListener('click', (event) => {
+                event.preventDefault(); 
+                
+                const targetUrl = event.currentTarget.href;
+                if (targetUrl && !targetUrl.endsWith('#')) {
+                    openExternalLink(targetUrl);
+                }
+            });
+        });
+    });
+    </script>
+</body>
+</html>

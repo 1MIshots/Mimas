@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% from '_partials/page_title_icon.html' import page_title_icon %}
+{% block title %}Внутренние сквады — {{ super() }}{% endblock %}
+
+{% block content %}
+<div class="tw-anim space-y-4" id="rwSquadsRoot"
+     data-create-url="{{ url_for('admin.remnawave_internal_squad_create') }}"
+     data-item-url="{{ url_for('admin.remnawave_internal_squad_update', squad_uuid='__UUID__') }}">
+  <div class="flex items-end justify-between gap-3 flex-wrap pt-2">
+    <div class="min-w-0">
+      <h1 class="text-[22px] font-semibold tracking-tight tw-text-base2 flex items-center gap-2">
+        {{ page_title_icon('boxes') }}
+        <span>Внутренние сквады</span>
+      </h1>
+      <p class="text-[13px] text-muted2 mt-1">Набор инбаундов, который видит клиент. Группы берутся из настроек Remnawave.</p>
+    </div>
+    <button type="button" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5" id="rwsCreate">
+      <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+      <span>Новый сквад</span>
+    </button>
+  </div>
+
+  {% if error %}
+  <div class="tw-surface rounded-[var(--radius-card)] p-4 border-l-4"
+       style="border-left-color: #ef4444; background: rgb(239 68 68 / .06);">
+    <div class="text-[13px] text-muted2 break-words">{{ error }}</div>
+  </div>
+  {% endif %}
+
+  <div class="tw-surface rounded-[var(--radius-card)] p-3 flex flex-col gap-2.5">
+    <div class="relative max-w-sm">
+      <i data-lucide="search" class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 tw-text-muted2 pointer-events-none"></i>
+      <input type="search" id="rwsSearch" class="tw-input tw-input-with-icon" placeholder="Имя сквада или тег инбаунда" autocomplete="off">
+    </div>
+    <div class="rw-filter-tabs-row">
+      <span class="rw-filter-tabs-lbl">Группа</span>
+      <div class="rw-provider-tabs-scroll">
+        <div id="rwsGroupTabs" class="rw-provider-tabs" role="tablist"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="rwsCards" class="rws-cards"></div>
+  <div id="rwsEmpty" class="hidden tw-surface rounded-[var(--radius-card)] px-4 py-8 text-center text-[13px] tw-text-muted2"></div>
+</div>
+
+<div class="tw-modal" id="rwsModal" role="dialog" aria-modal="true" aria-labelledby="rwsTitle">
+  <div class="tw-modal-box lg rws-modal">
+    <div class="px-5 py-3.5 border-b flex items-center justify-between gap-3" style="border-color: rgb(var(--admin-border));">
+      <h3 class="text-[15px] font-semibold truncate" id="rwsTitle">Новый сквад</h3>
+      <button type="button" class="tw-btn tw-btn-ghost tw-btn-icon-sm" id="rwsClose" aria-label="Закрыть">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+    <form id="rwsForm" class="rws-modal-body">
+      <label class="block">
+        <span class="tw-label">Имя</span>
+        <input class="tw-input" id="rwsName" maxlength="30" autocomplete="off" spellcheck="false" placeholder="trial_squad">
+      </label>
+      <p class="text-[12px] tw-text-muted2">2–30 символов: латиница, цифры, пробел, _ и -.</p>
+      <div class="relative">
+        <i data-lucide="search" class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 tw-text-muted2 pointer-events-none"></i>
+        <input type="search" id="rwsInboundSearch" class="tw-input tw-input-with-icon" placeholder="Профиль или инбаунд" autocomplete="off">
+      </div>
+      <div id="rwsProfiles" class="rws-profiles"></div>
+      <p class="text-[12px] text-rose-600 hidden" id="rwsError"></p>
+    </form>
+    <div class="px-5 py-3 border-t flex items-center justify-end gap-2" style="border-color: rgb(var(--admin-border));">
+      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" id="rwsCancel">Отмена</button>
+      <button type="button" class="tw-btn tw-btn-primary tw-btn-sm" id="rwsSave">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+<script type="application/json" id="rwSquadsData">{{ catalog|tojson }}</script>
+<script src="{{ url_for('admin.admin_static', filename='js/rw_squads.js') }}?v={{ pwa_cache_version }}"></script>
+{% endblock %}

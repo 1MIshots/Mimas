@@ -1,0 +1,1010 @@
+<!DOCTYPE html>
+<html lang="ru" class="theme-dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>{{ project_name }} - Подписка</title>
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+    <script src="/static/telegram-web-app.js"></script>
+    <script src="/static/vendor/tailwind.js"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'SF Pro Text', 'Segoe UI', 'Roboto', 'sans-serif'] },
+                    colors: {
+                        apple: { bgLight: '#F2F2F7', bgDark: '#000000', cardLight: '#FFFFFF', cardDark: '#1C1C1E', blue: '#0A84FF', green: '#30D158', red: '#FF453A', orange: '#FF9F0A', purple: '#BF5AF2', teal: '#5AC8FA', gray: '#8E8E93', grayDark: '#38383A', control: '#E5E5EA', controlDark: '#2C2C2E' }
+                    },
+                    keyframes: {
+                        smoothFade: { '0%': { opacity: '0', transform: 'translateY(10px) scale(0.985)' }, '100%': { opacity: '1', transform: 'translateY(0) scale(1)' } },
+                        premiumIn: { '0%': { opacity: '0', transform: 'translateY(18px) scale(0.965)', filter: 'blur(8px)' }, '65%': { opacity: '1', transform: 'translateY(-2px) scale(1.006)', filter: 'blur(0)' }, '100%': { opacity: '1', transform: 'translateY(0) scale(1)', filter: 'blur(0)' } },
+                        rowIn: { '0%': { opacity: '0', transform: 'translateX(-8px) scale(0.985)' }, '100%': { opacity: '1', transform: 'translateX(0) scale(1)' } }
+                    },
+                    animation: {
+                        smoothFade: 'smoothFade 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards',
+                        premiumIn: 'premiumIn 0.68s cubic-bezier(0.16, 1, 0.3, 1) both',
+                        rowIn: 'rowIn 0.48s cubic-bezier(0.16, 1, 0.3, 1) both'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @import url('/static/vendor/inter.css');
+        html { scroll-behavior: smooth; }
+        *, *::before, *::after { -webkit-tap-highlight-color: transparent; }
+        ::-webkit-scrollbar { display: none; }
+        body { -ms-overflow-style: none; scrollbar-width: none; overscroll-behavior-y: none; background: #F2F2F7; }
+        html.dark body { background: #09090B; }
+        html, body, .premium-card, .premium-section, .client-stat, .status-panel, .modal-sheet, .icon-capsule, .row-chevron, .support-link, .inactive-alert, .entry-recommended, .list-item-recommended, .device-badge, .entry-badge {
+            transition: background-color .48s cubic-bezier(.22,1,.36,1), color .48s cubic-bezier(.22,1,.36,1), border-color .48s cubic-bezier(.22,1,.36,1), box-shadow .48s cubic-bezier(.22,1,.36,1), opacity .32s ease;
+        }
+        html.theme-switching .premium-card,
+        html.theme-switching .premium-section,
+        html.theme-switching .modal-sheet {
+            transform: translateY(0) scale(.995);
+        }
+        .sub-bg-glow { position: fixed; inset: 0; pointer-events: none; z-index: 0; background: transparent; }
+        html.dark .sub-bg-glow::before { content: ''; position: absolute; inset: -15% -10% auto -10%; height: 360px; background: rgba(10,132,255,0.10); filter: blur(72px); border-radius: 999px; }
+        html:not(.dark) .sub-bg-glow::before { content: ''; position: absolute; inset: -18% -12% auto -12%; height: 340px; background: rgba(10,132,255,0.075); filter: blur(70px); border-radius: 999px; }
+        .premium-card { background: rgba(255,255,255,0.86); border: 1px solid rgba(0,0,0,0.06); box-shadow: 0 18px 42px rgba(0,0,0,0.08), inset 0 1px 0 rgba(255,255,255,0.7); backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px); }
+        html.dark .premium-card { background: rgba(28,28,30,0.78); border-color: rgba(255,255,255,0.08); box-shadow: 0 22px 54px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.045); }
+        .premium-section { background: rgba(255,255,255,0.82); border: 1px solid rgba(0,0,0,0.055); box-shadow: 0 10px 28px rgba(0,0,0,0.055); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
+        html.dark .premium-section { background: rgba(28,28,30,0.72); border-color: rgba(255,255,255,0.07); box-shadow: 0 14px 34px rgba(0,0,0,0.34); }
+        .client-stat { background: rgba(142,142,147,0.10); border: 1px solid rgba(142,142,147,0.12); }
+        html.dark .client-stat { background: rgba(255,255,255,0.045); border-color: rgba(255,255,255,0.065); }
+        .status-panel { background: rgba(10,132,255,0.10); border: 1px solid rgba(10,132,255,0.18); box-shadow: inset 0 1px 0 rgba(255,255,255,0.08); }
+        html.dark .status-panel { background: rgba(10,132,255,0.135); border-color: rgba(90,200,250,0.16); }
+        .status-panel.expired { background: rgba(255,69,58,0.11); border-color: rgba(255,69,58,0.20); }
+        .press-row { transition: transform .22s cubic-bezier(.16,1,.3,1), background-color .22s ease, opacity .22s ease, box-shadow .22s ease; }
+        .press-row:active { transform: scale(.985); }
+        .press-btn { transition: transform .2s cubic-bezier(.16,1,.3,1), opacity .2s ease, background-color .2s ease, box-shadow .2s ease; }
+        .press-btn:active { transform: scale(.94); }
+        .row-chevron { width: 24px; height: 24px; border-radius: 999px; display: flex; align-items: center; justify-content: center; background: rgba(142,142,147,0.12); color: #8E8E93; font-size: 20px; line-height: 1; }
+        html.dark .row-chevron { background: rgba(255,255,255,0.055); }
+        .icon-capsule { width: 38px; height: 38px; border-radius: 15px; display: flex; align-items: center; justify-content: center; margin-right: 13px; flex-shrink: 0; background: rgba(10,132,255,0.09); border: 1px solid rgba(10,132,255,0.08); box-shadow: inset 0 1px 0 rgba(255,255,255,0.18); }
+        html.dark .icon-capsule { background: rgba(10,132,255,0.12); border-color: rgba(255,255,255,0.055); }
+        .plain-cta { background: #0A84FF; box-shadow: 0 8px 24px rgba(10,132,255,0.28), inset 0 1px 0 rgba(255,255,255,0.18); }
+        .plain-cta:hover { transform: translateY(-1px); box-shadow: 0 10px 28px rgba(10,132,255,0.34), inset 0 1px 0 rgba(255,255,255,0.22); }
+        .plain-cta:active { transform: scale(0.96); }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
+        }
+        a, button, .cursor-pointer { transition: transform 0.18s cubic-bezier(.16,1,.3,1), opacity 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease; }
+        a:active, button:active, .cursor-pointer:active { transform: scale(0.985); }
+        .ios-divider:not(:last-child)::after { content: ''; position: absolute; bottom: 0; right: 0; left: 56px; height: 0.5px; background-color: #8E8E93; opacity: 0.25; }
+        .tw-tip { min-height: 2.7em; }
+        .tw-char { display: inline; animation: tw-pop 0.15s ease-out; }
+        .tw-char.hl { font-weight: 700; color: #0A84FF; text-shadow: 0 0 12px rgba(10,132,255,0.28); }
+        html:not(.dark) .tw-char.hl { color: #007AFF; text-shadow: 0 0 10px rgba(0,122,255,0.22); }
+        .tw-cursor { display: inline-block; width: 2px; height: 1em; background: #0A84FF; margin-left: 1px; vertical-align: text-bottom; border-radius: 1px; animation: tw-blink 0.8s step-end infinite; box-shadow: 0 0 8px rgba(10,132,255,0.38); }
+        html:not(.dark) .tw-cursor { background: #007AFF; }
+        @keyframes tw-pop { from { opacity: 0; transform: translateY(2px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes tw-blink { 0%, 50% { opacity: 1; } 51%, 100% { opacity: 0.15; } }
+        .step-btn { position: relative; background: #0A84FF; box-shadow: 0 8px 24px rgba(10,132,255,0.30), inset 0 1px 0 rgba(255,255,255,0.20); }
+        .step-btn:hover { transform: translateY(-1px); }
+        .step-btn:active { transform: scale(0.96); }
+        .step-pulse { animation: cta-pulse 1.8s ease-in-out infinite; }
+        .step-pulse::after { content: ''; position: absolute; inset: -3px; border-radius: inherit; border: 1px solid rgba(10,132,255,0.28); animation: cta-ring 1.8s ease-out infinite; pointer-events: none; }
+        @keyframes cta-pulse { 0%, 100% { box-shadow: 0 6px 18px rgba(10,132,255,0.32), 0 2px 6px rgba(94,92,230,0.2); } 50% { box-shadow: 0 8px 24px rgba(10,132,255,0.46), 0 4px 10px rgba(94,92,230,0.3); } }
+        @keyframes cta-ring { 0% { opacity: 0.7; transform: scale(1); } 100% { opacity: 0; transform: scale(1.18); } }
+        .modal-overlay { opacity: 0; visibility: hidden; transition: opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.42s; }
+        .modal-overlay.active { opacity: 1; visibility: visible; }
+        .modal-sheet { transform: translateY(105%) scale(0.985); opacity: 0.94; transition: transform 0.56s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.38s ease; will-change: transform, opacity; }
+        .modal-overlay.active .modal-sheet { transform: translateY(0) scale(1); opacity: 1; }
+        .list-item-recommended { background: rgba(48,209,88,0.08); }
+        html:not(.dark) .list-item-recommended { background: rgba(52,199,89,0.065); }
+        .device-badge { display: inline-flex; align-items: center; margin-left: 8px; padding: 2px 7px; border-radius: 999px; background: rgba(48,209,88,0.12); color: #30D158; border: 1px solid rgba(48,209,88,0.22); font-size: 10px; font-weight: 800; letter-spacing: 0.02em; white-space: nowrap; box-shadow: 0 0 12px rgba(48,209,88,0.12); }
+        html:not(.dark) .device-badge { background: rgba(52,199,89,0.10); color: #248A3D; border-color: rgba(52,199,89,0.18); box-shadow: 0 0 10px rgba(52,199,89,0.10); }
+        .device-note.active { display: block; animation: smoothFade 0.28s ease forwards; }
+        .inactive-alert { background: rgba(255,69,58,0.115); border: 1px solid rgba(255,69,58,0.22); }
+        .support-link { color: #0A84FF; background: rgba(10,132,255,0.08); }
+        html:not(.dark) .support-link { color: #007AFF; background: rgba(0,122,255,0.07); }
+        .connect-disabled { opacity: 0.48; pointer-events: none; filter: grayscale(0.2); }
+        .entry-recommended { background: rgba(48,209,88,0.065); }
+        html:not(.dark) .entry-recommended { background: rgba(52,199,89,0.055); }
+        .entry-badge { display: inline-flex; align-items: center; margin-left: 8px; padding: 2px 7px; border-radius: 999px; background: rgba(48,209,88,0.12); color: #30D158; border: 1px solid rgba(48,209,88,0.22); font-size: 10px; font-weight: 800; letter-spacing: 0.02em; white-space: nowrap; vertical-align: middle; box-shadow: 0 0 12px rgba(48,209,88,0.12); }
+        html:not(.dark) .entry-badge { background: rgba(52,199,89,0.10); color: #248A3D; border-color: rgba(52,199,89,0.18); box-shadow: 0 0 10px rgba(52,199,89,0.10); }
+
+        .flow-nudge { background: rgba(255,255,255,0.74); border: 1px solid rgba(0,0,0,0.055); box-shadow: 0 8px 22px rgba(0,0,0,0.045), inset 0 1px 0 rgba(255,255,255,0.55); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
+        html.dark .flow-nudge { background: rgba(28,28,30,0.68); border-color: rgba(255,255,255,0.07); box-shadow: 0 12px 28px rgba(0,0,0,0.26), inset 0 1px 0 rgba(255,255,255,0.04); }
+        .flow-step-pill { display: inline-flex; align-items: center; gap: 5px; padding: 4px 7px; border-radius: 999px; background: rgba(142,142,147,0.11); color: #3A3A3C; font-size: 11px; font-weight: 700; line-height: 1; }
+        html.dark .flow-step-pill { background: rgba(255,255,255,0.065); color: rgba(255,255,255,0.86); }
+        .micro-step { display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; border-radius: 999px; background: #0A84FF; color: #fff; font-size: 10px; font-weight: 800; flex-shrink: 0; }
+        .primary-action-row { background: rgba(10,132,255,0.10); color: #0A84FF; border: 1px solid rgba(10,132,255,0.18); box-shadow: none; }
+        html.dark .primary-action-row { background: rgba(10,132,255,0.14); color: #5AC8FA; border-color: rgba(90,200,250,0.18); }
+        .primary-action-row:active { transform: scale(0.985); background: rgba(10,132,255,0.16); }
+        .secondary-action-row { background: rgba(142,142,147,0.10); border: 1px solid rgba(142,142,147,0.12); box-shadow: inset 0 1px 0 rgba(255,255,255,0.05); }
+        html.dark .secondary-action-row { background: rgba(255,255,255,0.05); border-color: rgba(255,255,255,0.07); }
+        .download-return-hint { display: none; background: rgba(48,209,88,0.085); border: 1px solid rgba(48,209,88,0.16); color: #248A3D; }
+        html.dark .download-return-hint { color: #30D158; background: rgba(48,209,88,0.08); }
+        .download-return-hint.active { display: flex; animation: smoothFade 0.28s ease forwards; }
+        .mandatory-badge { display: inline-flex; align-items: center; padding: 3px 8px; border-radius: 999px; background: rgba(10,132,255,0.10); color: #0A84FF; border: 1px solid rgba(10,132,255,0.14); font-size: 10px; font-weight: 800; letter-spacing: .02em; text-transform: uppercase; }
+        html.dark .mandatory-badge { color: #5AC8FA; background: rgba(10,132,255,0.12); border-color: rgba(90,200,250,0.16); }
+        .help-note { color: #8E8E93; font-size: 12px; line-height: 1.45; }
+        .step-btn { box-shadow: none !important; border-radius: 14px; background: #0A84FF; }
+        .step-pulse { animation: none !important; }
+        .step-pulse::after { display: none !important; }
+        /* Connect panel (как в кабинете) */
+        .cab-connect-steps > div + div { border-top: 1px solid rgba(0,0,0,.06); }
+        html.dark .cab-connect-steps > div + div { border-top-color: rgba(255,255,255,.08); }
+        .app-client-tabs { padding: 4px; border-radius: 18px; background: rgba(142,142,147,.08); border: 1px solid rgba(0,0,0,.05); overflow-x: auto; scrollbar-width: none; }
+        html.dark .app-client-tabs { background: rgba(255,255,255,.04); border-color: rgba(255,255,255,.07); }
+        .app-client-tabs::-webkit-scrollbar { display: none; }
+        .app-client-tabs.tabs-single,
+        .app-platform-tabs.tabs-single { display: inline-flex; width: fit-content; max-width: 100%; }
+        .app-client-tabs.tabs-single .app-client-card,
+        .app-platform-tabs.tabs-single .app-platform-card { flex: 0 0 auto; width: auto; min-width: 84px; max-width: 132px; }
+        .app-client-card { position: relative; display: flex; flex: 1; min-width: 84px; flex-direction: column; align-items: center; gap: 6px; padding: 10px 8px; border-radius: 15px; border: 1.5px solid transparent; background: transparent; transition: background .18s ease, border-color .18s ease, box-shadow .18s ease, transform .18s ease; cursor: pointer; outline: none; }
+        .app-client-card:hover { background: rgba(0,0,0,.04); }
+        html.dark .app-client-card:hover { background: rgba(255,255,255,.055); }
+        .app-client-card:active { transform: scale(.985); }
+        .app-client-card.active { background: rgba(48,209,88,.10); border-color: rgba(48,209,88,.32); box-shadow: 0 8px 22px rgba(48,209,88,.10), inset 0 1px 0 rgba(255,255,255,.5); }
+        html.dark .app-client-card.active { background: rgba(48,209,88,.14); border-color: rgba(48,209,88,.28); box-shadow: 0 8px 24px rgba(48,209,88,.08), inset 0 1px 0 rgba(255,255,255,.06); }
+        .app-client-icon-wrap { width: 36px; height: 36px; border-radius: 12px; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.05); transition: background .18s ease, box-shadow .18s ease, transform .18s ease; overflow: hidden; }
+        html.dark .app-client-icon-wrap { background: rgba(255,255,255,.07); }
+        .app-client-card.active .app-client-icon-wrap { background: rgba(48,209,88,.14); box-shadow: 0 0 0 5px rgba(48,209,88,.06); transform: translateY(-1px); }
+        .app-client-label { font-size: 10px; font-weight: 700; color: #8E8E93; text-align: center; line-height: 1.2; transition: color .18s ease; }
+        .app-client-card.active .app-client-label { color: #248A3D; }
+        html.dark .app-client-card.active .app-client-label { color: #30D158; }
+        .app-links-panel { display: flex; flex-direction: column; gap: 6px; }
+        .app-links-panel.hidden { display: none; }
+        @keyframes appPanelIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+        .app-links-panel:not(.hidden) { animation: appPanelIn .18s ease; }
+        .app-dl-btn { display: flex; align-items: center; gap: 10px; padding: 10px 11px; border-radius: 15px; background: rgba(255,255,255,.55); border: 1px solid rgba(0,0,0,.07); text-decoration: none; color: inherit; transition: background .15s ease, border-color .15s ease, transform .15s ease; }
+        html.dark .app-dl-btn { background: rgba(255,255,255,.035); border-color: rgba(255,255,255,.08); }
+        .app-dl-btn:active { transform: scale(.985); background: rgba(48,209,88,.07); border-color: rgba(48,209,88,.2); }
+        .app-dl-icon-wrap { width: 32px; height: 32px; border-radius: 9px; flex-shrink: 0; background: #fff; border: 1px solid rgba(0,0,0,.07); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+        html.dark .app-dl-icon-wrap { background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.1); }
+        .app-dl-text { flex: 1; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+        .app-dl-store { font-size: 12px; font-weight: 600; color: inherit; }
+        .app-dl-sub { font-size: 10px; color: #8E8E93; }
+        .app-dl-arrow { width: 16px; height: 16px; flex-shrink: 0; color: #8E8E93; opacity: .5; }
+        .btn-autoadd { font-weight: 700; border: none; cursor: pointer; }
+        .btn-autoadd:active { transform: scale(.96); opacity: .92; animation: none; }
+        .platform-section.hidden { display: none !important; }
+        /* Platform tabs (шаг 2 — как в кабинете) */
+        .app-platform-tabs{padding:4px;border-radius:18px;background:rgba(0,0,0,.025);border:1px solid rgba(0,0,0,.055);overflow-x:auto;scrollbar-width:none}
+        .app-platform-tabs::-webkit-scrollbar{display:none}
+        html.dark .app-platform-tabs{background:rgba(255,255,255,.035);border-color:rgba(255,255,255,.075)}
+        .app-platform-card{position:relative;display:flex;flex:1;min-width:76px;flex-direction:column;align-items:center;gap:6px;padding:10px 12px;border-radius:15px;border:1.5px solid transparent;background:transparent;transition:background .18s ease,border-color .18s ease,box-shadow .18s ease,transform .18s ease;cursor:pointer;outline:none}
+        .app-platform-card:hover{background:rgba(0,0,0,.04)}
+        html.dark .app-platform-card:hover{background:rgba(255,255,255,.055)}
+        .app-platform-card:active{transform:scale(.985)}
+        .app-platform-card.active{background:rgba(16,185,129,.12);border-color:rgba(16,185,129,.34);box-shadow:0 8px 22px rgba(16,185,129,.13), inset 0 1px 0 rgba(255,255,255,.65)}
+        html.dark .app-platform-card.active{background:rgba(16,185,129,.16);border-color:rgba(52,211,153,.34);box-shadow:0 8px 24px rgba(16,185,129,.12), inset 0 1px 0 rgba(255,255,255,.08)}
+        .app-platform-card.active:after{content:'выбрано';position:absolute;top:5px;right:6px;font-size:8px;font-weight:800;line-height:1;text-transform:uppercase;letter-spacing:.04em;color:#047857;background:rgba(255,255,255,.72);border:1px solid rgba(16,185,129,.18);padding:3px 4px;border-radius:999px;opacity:.95}
+        html.dark .app-platform-card.active:after{color:#6ee7b7;background:rgba(0,0,0,.22);border-color:rgba(110,231,183,.18)}
+        .app-platform-icon-wrap{width:36px;height:36px;border-radius:12px;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.05);transition:background .18s ease,box-shadow .18s ease,transform .18s ease}
+        html.dark .app-platform-icon-wrap{background:rgba(255,255,255,.07)}
+        .app-platform-card.active .app-platform-icon-wrap{background:rgba(16,185,129,.16);box-shadow:0 0 0 5px rgba(16,185,129,.06);transform:translateY(-1px)}
+        html.dark .app-platform-card.active .app-platform-icon-wrap{background:rgba(16,185,129,.22);box-shadow:0 0 0 5px rgba(16,185,129,.08)}
+        .app-platform-label{font-size:11px;font-weight:700;color:#9ca3af;transition:color .18s ease}
+        html.dark .app-platform-label{color:rgba(255,255,255,.38)}
+        .app-platform-card.active .app-platform-label{color:#047857}
+        html.dark .app-platform-card.active .app-platform-label{color:#a7f3d0}
+        @media (max-width:420px){.app-platform-card{min-width:70px;padding:9px 8px}.app-platform-card.active:after{display:none}}
+        @keyframes autoaddPulseCab{0%,100%{box-shadow:0 0 0 0 rgba(34,197,94,.5)}50%{box-shadow:0 0 0 9px rgba(34,197,94,0)}}
+        .btn-autoadd{background:#16a34a;color:#fff;animation:autoaddPulseCab 2s ease-in-out infinite}
+        html:not(.dark) .btn-autoadd{background:#16a34a}
+        html.dark .btn-autoadd{background:#22c55e;color:#052e16}
+        @media (prefers-reduced-motion:reduce){.btn-autoadd{animation:none}}
+        /* Copy feedback — явные стили для светлой/тёмной темы (JS не использует tailwind dark:*) */
+        .copy-hint-default{color:#9ca3af}
+        html.dark .copy-hint-default{color:rgba(255,255,255,.4)}
+        .copy-hint-success{color:#059669}
+        html.dark .copy-hint-success{color:#34d399}
+        .copy-hint-warn{color:#c2410c}
+        html.dark .copy-hint-warn{color:#fb923c}
+        .copy-btn.is-copied{border-color:rgba(16,185,129,.35)!important;background:rgba(16,185,129,.08)!important}
+        html.dark .copy-btn.is-copied{border-color:rgba(52,211,153,.38)!important;background:rgba(16,185,129,.14)!important}
+        .copy-btn-success-label{display:inline-flex;align-items:center;justify-content:center;gap:.5rem;width:100%;font-size:13px;font-weight:600;color:#047857}
+        html.dark .copy-btn-success-label{color:#6ee7b7}
+        .toast-bubble{color:#fff;background:rgba(24,24,27,.92);border:1px solid rgba(255,255,255,.1)}
+        html.dark .toast-bubble{color:#fff;background:rgba(28,28,30,.94);border:1px solid rgba(255,255,255,.12);box-shadow:0 12px 40px rgba(0,0,0,.45)}
+        html:not(.dark) .toast-bubble{color:#111;background:rgba(255,255,255,.96);border:1px solid rgba(0,0,0,.08);box-shadow:0 12px 40px rgba(0,0,0,.12)}
+        /* QR + TV */
+        .qr-toggle-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 14px; border-radius: 999px; font-size: 12px; font-weight: 700; color: #0A84FF; background: rgba(10,132,255,0.08); border: 1px solid rgba(10,132,255,0.22); transition: background .18s ease, transform .18s ease; }
+        html.dark .qr-toggle-btn { color: #5AC8FA; background: rgba(10,132,255,0.12); border-color: rgba(90,200,250,0.2); }
+        .qr-toggle-btn:active { transform: scale(.96); }
+        .qr-toggle-btn.is-open { background: rgba(10,132,255,0.16); border-color: rgba(10,132,255,0.32); }
+        .autoadd-qr-panel { overflow: hidden; max-height: 0; opacity: 0; transition: max-height .42s cubic-bezier(.22,1,.36,1), opacity .32s ease, margin .32s ease; margin-top: 0; }
+        .autoadd-qr-panel.is-open { max-height: 280px; opacity: 1; margin-top: 12px; }
+        .autoadd-qr-card { background: rgba(255,255,255,0.62); border: 1px solid rgba(0,0,0,0.07); border-radius: 20px; padding: 16px; text-align: center; box-shadow: inset 0 1px 0 rgba(255,255,255,0.65); }
+        html.dark .autoadd-qr-card { background: rgba(44,44,46,0.72); border-color: rgba(255,255,255,0.09); box-shadow: inset 0 1px 0 rgba(255,255,255,0.05); }
+        .autoadd-qr-frame { display: inline-block; padding: 10px; border-radius: 16px; background: #fff; border: 1px solid rgba(0,0,0,0.06); box-shadow: 0 8px 24px rgba(0,0,0,0.08); }
+        html.dark .autoadd-qr-frame { background: #fff; border-color: rgba(255,255,255,0.12); }
+        .autoadd-qr-frame img { display: block; width: 148px; height: 148px; border-radius: 10px; }
+        .tv-open-btn { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 12px; border-radius: 16px; background: rgba(142,142,147,0.10); border: 1px solid rgba(142,142,147,0.14); text-align: left; transition: background .18s ease, transform .18s ease; }
+        html.dark .tv-open-btn { background: rgba(255,255,255,0.05); border-color: rgba(255,255,255,0.08); }
+        .tv-open-btn:active { transform: scale(.985); background: rgba(10,132,255,0.10); }
+        .tv-open-icon { width: 38px; height: 38px; border-radius: 14px; display: flex; align-items: center; justify-content: center; background: rgba(10,132,255,0.10); border: 1px solid rgba(10,132,255,0.12); flex-shrink: 0; }
+        html.dark .tv-open-icon { background: rgba(10,132,255,0.14); border-color: rgba(90,200,250,0.14); }
+    </style>
+</head>
+<body class="bg-apple-bgLight dark:bg-[#09090B] text-black dark:text-white antialiased transition-colors duration-300 min-h-screen pb-12">
+    <div class="sub-bg-glow" aria-hidden="true"></div>
+    <div id="toast-container" class="fixed bottom-0 left-0 right-0 z-[9999] flex flex-col items-center gap-2 px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pointer-events-none"></div>
+
+    <div class="relative z-[1] w-full max-w-[520px] mx-auto pt-[calc(1rem+env(safe-area-inset-top))] px-4">
+        <div class="premium-card animate-premiumIn rounded-[24px] p-3.5 mb-5">
+            <div class="flex justify-between items-start gap-3 pb-3 mb-3 border-b border-black/10 dark:border-white/10">
+                <div class="text-[22px] font-extrabold tracking-tight truncate min-w-0 flex-1 pt-0.5">Подписка</div>
+                <div class="flex items-center gap-2 shrink-0">
+                    {% if is_active %}
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-apple-green/15 text-apple-green text-[11px] font-bold uppercase tracking-wide">
+                            <span class="w-1.5 h-1.5 rounded-full bg-current animate-pulse"></span>Активна
+                        </span>
+                    {% else %}
+                        <span class="inline-flex items-center px-2.5 py-1 rounded-full bg-apple-red/15 text-apple-red text-[11px] font-bold uppercase tracking-wide">Неактивна</span>
+                    {% endif %}
+                    <div class="flex items-center bg-apple-control dark:bg-apple-controlDark rounded-full p-0.5">
+                        <button onclick="setTheme('theme-light')" id="btn-light" class="w-7 h-6 flex items-center justify-center rounded-full text-[12px] transition-all duration-300">☀️</button>
+                        <button onclick="setTheme('theme-dark')" id="btn-dark" class="w-7 h-6 flex items-center justify-center rounded-full text-[12px] transition-all duration-300">🌙</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5">
+                <div class="client-stat flex flex-col rounded-[16px] px-3 py-2">
+                    <span class="text-[11px] font-medium text-apple-gray uppercase tracking-wider mb-0.5">Пользователь</span>
+                    <span class="font-semibold truncate text-[15px]">{{ sub_details.username or '—' }}</span>
+                </div>
+                {% if sub_details.has_limit_ip_info %}
+                <div class="client-stat flex flex-col text-right rounded-[16px] px-3 py-2">
+                    <span class="text-[11px] font-medium text-apple-gray uppercase tracking-wider mb-0.5">Лимит устройств</span>
+                    <span class="font-semibold text-[15px] tabular-nums">{{ sub_details.limit_ip_display or 'Без лимита' }}</span>
+                </div>
+                {% endif %}
+
+                {% if is_active and sub_details.days_left is defined and sub_details.days_left >= 0 %}
+                    <div class="status-panel flex flex-col col-span-2 rounded-[18px] p-3.5 mt-0.5">
+                        <div class="flex justify-between items-center">
+                            <div>
+                                <span class="text-[11px] font-medium text-apple-blue/80 dark:text-apple-teal/90 uppercase tracking-wider block mb-0.5">Осталось</span>
+                                <span class="text-[18px] font-bold tabular-nums {% if sub_details.days_left <= 3 %}text-apple-orange{% endif %}">
+                                    {% if sub_details.days_left == 0 %}Менее 24 ч.
+                                    {% else %}{{ sub_details.days_left }} дн.{% endif %}
+                                </span>
+                            </div>
+                            <div class="text-right">
+                                <span class="text-[11px] font-medium text-apple-blue/80 dark:text-apple-teal/90 uppercase tracking-wider block mb-0.5">Действует до</span>
+                                <span class="text-[14px] font-semibold text-black/80 dark:text-white/90">{{ sub_details.end_date_msk_str or '—' }}</span>
+                            </div>
+                        </div>
+                    </div>
+                {% else %}
+                    <div class="status-panel expired flex flex-col col-span-2 rounded-[18px] p-3.5 mt-0.5">
+                        <div class="flex justify-between items-center">
+                            <div>
+                                <span class="text-[11px] font-medium text-apple-red/80 dark:text-[#FF453A]/90 uppercase tracking-wider block mb-0.5">Осталось</span>
+                                <span class="text-[18px] font-bold tabular-nums text-apple-red">Подписка истекла</span>
+                            </div>
+                            <div class="text-right">
+                                <span class="text-[11px] font-medium text-apple-red/80 dark:text-[#FF453A]/90 uppercase tracking-wider block mb-0.5">Статус</span>
+                                <span class="text-[14px] font-semibold text-apple-red/90">{{ sub_details.end_date_msk_str or '—' }}</span>
+                            </div>
+                        </div>
+                    </div>
+                {% endif %}
+            </div>
+
+            {% if traffic_limit_bytes > 0 %}
+            <div class="mt-4" data-used="{{ traffic_used_bytes }}" data-limit="{{ traffic_limit_bytes }}" id="traffic-block">
+                <div class="flex justify-between items-center mb-1.5">
+                    <span class="text-[13px] font-semibold">Использовано трафика</span>
+                    <span id="traffic-percent" class="text-[13px] font-bold text-apple-gray">0%</span>
+                </div>
+                <div class="w-full h-2 bg-apple-control dark:bg-apple-controlDark rounded-full overflow-hidden">
+                    <div id="traffic-bar" class="h-full w-0 bg-apple-blue rounded-full transition-all duration-1000 ease-out"></div>
+                </div>
+                <div class="flex justify-between mt-1.5 text-[11px] font-medium text-apple-gray">
+                    <span>{{ traffic_used }}</span>
+                    <span>{{ traffic_limit }}</span>
+                </div>
+            </div>
+            {% endif %}
+        </div>
+
+        {% if not is_active %}
+        <div class="inactive-alert animate-premiumIn rounded-[20px] p-4 mb-5">
+            <div class="text-[15px] font-bold text-apple-red mb-1">Подписка не активна</div>
+            <div class="text-[13px] leading-snug text-black/70 dark:text-white/75">
+                Подключение VPN временно недоступно. Продлите подписку в боте.
+            </div>
+        </div>
+        {% endif %}
+
+        <div id="connect-section" class="{% if not is_active %}connect-disabled{% endif %}">
+        <div class="premium-section animate-rowIn rounded-[24px] overflow-hidden mb-5">
+            <div class="px-4 py-3 border-b border-black/10 dark:border-white/10">
+                <p class="text-[11px] font-semibold uppercase tracking-widest text-apple-gray">Подключение</p>
+            </div>
+            <div class="cab-connect-steps">
+                <!-- Шаг 1: выбор приложения -->
+                <div class="px-4 py-4 flex gap-4">
+                    <div class="flex flex-col items-center shrink-0">
+                        <span class="w-6 h-6 rounded-full border border-black/15 dark:border-white/20 flex items-center justify-center text-[11px] font-semibold text-apple-gray">1</span>
+                        <div class="w-px flex-1 bg-black/10 dark:bg-white/10 mt-2 min-h-[24px]"></div>
+                    </div>
+                    <div class="flex-1 min-w-0 pb-1">
+                        <p class="text-[14px] font-semibold text-black dark:text-white mb-0.5">Выберите приложение</p>
+                        <p id="clientTabHint" class="text-[11px] text-apple-gray mb-3 leading-snug">Happ или INCY — активное подсвечено зелёным</p>
+
+                        <div class="app-client-tabs flex gap-2" id="clientTabBar" role="tablist" aria-label="Выбор приложения">
+                            <button type="button" onclick="switchClientTab('happ')" id="clientTab-happ" class="app-client-card" role="tab" aria-selected="false">
+                                <div class="app-client-icon-wrap">
+                                    <img src="/static/happ.svg" class="w-[22px] h-[22px] rounded-[6px]" alt="">
+                                </div>
+                                <span class="app-client-label">Happ</span>
+                            </button>
+                            <button type="button" onclick="switchClientTab('incy')" id="clientTab-incy" class="app-client-card" role="tab" aria-selected="false">
+                                <div class="app-client-icon-wrap">
+                                    <img src="/static/incy.svg" class="w-[22px] h-[22px] rounded-[6px]" alt="">
+                                </div>
+                                <span class="app-client-label">INCY</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Шаг 2: скачать клиент (платформа) -->
+                <div class="px-4 py-4 flex gap-4">
+                    <div class="flex flex-col items-center shrink-0">
+                        <span class="w-6 h-6 rounded-full border border-black/15 dark:border-white/20 flex items-center justify-center text-[11px] font-semibold text-apple-gray">2</span>
+                        <div class="w-px flex-1 bg-black/10 dark:bg-white/10 mt-2 min-h-[24px]"></div>
+                    </div>
+                    <div class="flex-1 min-w-0 pb-1">
+                        <p class="text-[14px] font-semibold text-black dark:text-white mb-0.5">Скачайте клиент</p>
+                        <p class="text-[11px] text-apple-gray mb-3 leading-snug">Выберите платформу — ниже появятся ссылки для установки</p>
+
+                        <!-- Happ -->
+                        <div id="platformSection-happ" class="platform-section hidden">
+                            <div class="app-platform-tabs flex gap-2 mb-3" role="tablist" aria-label="Платформа Happ">
+                                {% if link_ios and link_ios != '#' or link_ios_global and link_ios_global != '#' %}
+                                <button type="button" onclick="switchPlatformTab('ios')" id="platformTab-happ-ios" class="app-platform-card" role="tab" aria-selected="false">
+                                    <div class="app-platform-icon-wrap"><img src="/static/app.png" class="w-5 h-5 object-contain" alt=""></div>
+                                    <span class="app-platform-label">iOS</span>
+                                </button>
+                                {% endif %}
+                                {% if link_android and link_android != '#' or link_android_apk and link_android_apk != '#' %}
+                                <button type="button" onclick="switchPlatformTab('android')" id="platformTab-happ-android" class="app-platform-card" role="tab" aria-selected="false">
+                                    <div class="app-platform-icon-wrap"><img src="/static/play.png" class="w-5 h-5 object-contain rounded-[3px]" alt=""></div>
+                                    <span class="app-platform-label">Android</span>
+                                </button>
+                                {% endif %}
+                                {% if link_windows and link_windows != '#' or link_mac and link_mac != '#' %}
+                                <button type="button" onclick="switchPlatformTab('pc')" id="platformTab-happ-pc" class="app-platform-card" role="tab" aria-selected="false">
+                                    <div class="app-platform-icon-wrap"><img src="/static/pc.svg" class="w-5 h-5 object-contain" alt=""></div>
+                                    <span class="app-platform-label">PC</span>
+                                </button>
+                                {% endif %}
+                            </div>
+                            {% if link_ios and link_ios != '#' or link_ios_global and link_ios_global != '#' %}
+                            <div id="appLinks-happ-ios" class="app-links-panel hidden">
+                                {% if link_ios and link_ios != '#' %}
+                                <a href="{{ link_ios }}" target="_blank" rel="noopener" class="app-dl-btn">
+                                    <div class="app-dl-icon-wrap"><img src="/static/app.png" class="w-4 h-4" alt=""></div>
+                                    <div class="app-dl-text"><span class="app-dl-store">App Store</span><span class="app-dl-sub">🇷🇺 Россия</span></div>
+                                    <svg class="app-dl-arrow" viewBox="0 0 16 16" fill="none"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                </a>
+                                {% endif %}
+                                {% if link_ios_global and link_ios_global != '#' %}
+                                <a href="{{ link_ios_global }}" target="_blank" rel="noopener" class="app-dl-btn">
+                                    <div class="app-dl-icon-wrap"><img src="/static/app.png" class="w-4 h-4" alt=""></div>
+                                    <div class="app-dl-text"><span class="app-dl-store">App Store</span><span class="app-dl-sub">🇪🇺 Global</span></div>
+                                    <svg class="app-dl-arrow" viewBox="0 0 16 16" fill="none"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                </a>
+                                {% endif %}
+                            </div>
+                            {% endif %}
+                            {% if link_android and link_android != '#' or link_android_apk and link_android_apk != '#' %}
+                            <div id="appLinks-happ-android" class="app-links-panel hidden">
+                                {% if link_android and link_android != '#' %}
+                                <a href="{{ link_android }}" target="_blank" rel="noopener" class="app-dl-btn">
+                                    <div class="app-dl-icon-wrap"><img src="/static/play.png" class="w-4 h-4 rounded-[3px]" alt=""></div>
+                                    <div class="app-dl-text"><span class="app-dl-store">Google Play</span><span class="app-dl-sub">Официальный магазин</span></div>
+                                    <svg class="app-dl-arrow" viewBox="0 0 16 16" fill="none"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                </a>
+                                {% endif %}
+                                {% if link_android_apk and link_android_apk != '#' %}
+                                <a href="{{ link_android_apk }}" target="_blank" rel="noopener" class="app-dl-btn">
+                                    <div class="app-dl-icon-wrap"><img src="/static/github.png" class="w-4 h-4" alt=""></div>
+                                    <div class="app-dl-text"><span class="app-dl-store">APK файл</span><span class="app-dl-sub">Прямая загрузка</span></div>
+                                    <svg class="app-dl-arrow" viewBox="0 0 16 16" fill="none"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                </a>
+                                {% endif %}
+                            </div>
+                            {% endif %}
+                            {% if link_windows and link_windows != '#' or link_mac and link_mac != '#' %}
+                            <div id="appLinks-happ-pc" class="app-links-panel hidden">
+                                {% if link_windows and link_windows != '#' %}
+                                <a href="{{ link_windows }}" target="_blank" rel="noopener" class="app-dl-btn">
+                                    <div class="app-dl-icon-wrap"><img src="/static/happ.svg" class="w-4 h-4 rounded-[3px]" alt=""></div>
+                                    <div class="app-dl-text"><span class="app-dl-store">Windows</span><span class="app-dl-sub">Установщик .exe / .msix</span></div>
+                                    <svg class="app-dl-arrow" viewBox="0 0 16 16" fill="none"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                </a>
+                                {% endif %}
+                                {% if link_mac and link_mac != '#' %}
+                                <a href="{{ link_mac }}" target="_blank" rel="noopener" class="app-dl-btn">
+                                    <div class="app-dl-icon-wrap"><img src="/static/app.png" class="w-4 h-4" alt=""></div>
+                                    <div class="app-dl-text"><span class="app-dl-store">macOS</span><span class="app-dl-sub">Образ диска .dmg</span></div>
+                                    <svg class="app-dl-arrow" viewBox="0 0 16 16" fill="none"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                </a>
+                                {% endif %}
+                            </div>
+                            {% endif %}
+                        </div>
+
+                        <!-- INCY -->
+                        <div id="platformSection-incy" class="platform-section hidden">
+                            <div class="app-platform-tabs flex gap-2 mb-3" role="tablist" aria-label="Платформа INCY">
+                                {% if link_incy_ios and link_incy_ios != '#' %}
+                                <button type="button" onclick="switchPlatformTab('ios')" id="platformTab-incy-ios" class="app-platform-card" role="tab" aria-selected="false">
+                                    <div class="app-platform-icon-wrap"><img src="/static/app.png" class="w-5 h-5 object-contain" alt=""></div>
+                                    <span class="app-platform-label">iOS</span>
+                                </button>
+                                {% endif %}
+                                {% if link_incy_android and link_incy_android != '#' or link_incy_android_apk and link_incy_android_apk != '#' %}
+                                <button type="button" onclick="switchPlatformTab('android')" id="platformTab-incy-android" class="app-platform-card" role="tab" aria-selected="false">
+                                    <div class="app-platform-icon-wrap"><img src="/static/play.png" class="w-5 h-5 object-contain rounded-[3px]" alt=""></div>
+                                    <span class="app-platform-label">Android</span>
+                                </button>
+                                {% endif %}
+                                {% if link_incy_windows and link_incy_windows != '#' or link_incy_mac and link_incy_mac != '#' %}
+                                <button type="button" onclick="switchPlatformTab('pc')" id="platformTab-incy-pc" class="app-platform-card" role="tab" aria-selected="false">
+                                    <div class="app-platform-icon-wrap"><img src="/static/pc.svg" class="w-5 h-5 object-contain" alt=""></div>
+                                    <span class="app-platform-label">PC</span>
+                                </button>
+                                {% endif %}
+                            </div>
+                            {% if link_incy_ios and link_incy_ios != '#' %}
+                            <div id="appLinks-incy-ios" class="app-links-panel hidden">
+                                <a href="{{ link_incy_ios }}" target="_blank" rel="noopener" class="app-dl-btn">
+                                    <div class="app-dl-icon-wrap"><img src="/static/app.png" class="w-4 h-4" alt=""></div>
+                                    <div class="app-dl-text"><span class="app-dl-store">App Store</span><span class="app-dl-sub">INCY</span></div>
+                                    <svg class="app-dl-arrow" viewBox="0 0 16 16" fill="none"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                </a>
+                            </div>
+                            {% endif %}
+                            {% if link_incy_android and link_incy_android != '#' or link_incy_android_apk and link_incy_android_apk != '#' %}
+                            <div id="appLinks-incy-android" class="app-links-panel hidden">
+                                {% if link_incy_android and link_incy_android != '#' %}
+                                <a href="{{ link_incy_android }}" target="_blank" rel="noopener" class="app-dl-btn">
+                                    <div class="app-dl-icon-wrap"><img src="/static/play.png" class="w-4 h-4 rounded-[3px]" alt=""></div>
+                                    <div class="app-dl-text"><span class="app-dl-store">Google Play</span><span class="app-dl-sub">INCY</span></div>
+                                    <svg class="app-dl-arrow" viewBox="0 0 16 16" fill="none"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                </a>
+                                {% endif %}
+                                {% if link_incy_android_apk and link_incy_android_apk != '#' %}
+                                <a href="{{ link_incy_android_apk }}" target="_blank" rel="noopener" class="app-dl-btn">
+                                    <div class="app-dl-icon-wrap"><img src="/static/github.png" class="w-4 h-4" alt=""></div>
+                                    <div class="app-dl-text"><span class="app-dl-store">APK файл</span><span class="app-dl-sub">INCY · прямая загрузка</span></div>
+                                    <svg class="app-dl-arrow" viewBox="0 0 16 16" fill="none"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                </a>
+                                {% endif %}
+                            </div>
+                            {% endif %}
+                            {% if link_incy_windows and link_incy_windows != '#' or link_incy_mac and link_incy_mac != '#' %}
+                            <div id="appLinks-incy-pc" class="app-links-panel hidden">
+                                {% if link_incy_windows and link_incy_windows != '#' %}
+                                <a href="{{ link_incy_windows }}" target="_blank" rel="noopener" class="app-dl-btn">
+                                    <div class="app-dl-icon-wrap"><img src="/static/incy.svg" class="w-4 h-4 rounded-[3px]" alt=""></div>
+                                    <div class="app-dl-text"><span class="app-dl-store">Windows</span><span class="app-dl-sub">INCY</span></div>
+                                    <svg class="app-dl-arrow" viewBox="0 0 16 16" fill="none"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                </a>
+                                {% endif %}
+                                {% if link_incy_mac and link_incy_mac != '#' %}
+                                <a href="{{ link_incy_mac }}" target="_blank" rel="noopener" class="app-dl-btn">
+                                    <div class="app-dl-icon-wrap"><img src="/static/github.png" class="w-4 h-4" alt=""></div>
+                                    <div class="app-dl-text"><span class="app-dl-store">macOS</span><span class="app-dl-sub">INCY</span></div>
+                                    <svg class="app-dl-arrow" viewBox="0 0 16 16" fill="none"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                </a>
+                                {% endif %}
+                            </div>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Шаг 3: автодобавление -->
+                <div class="px-4 py-4 flex gap-4">
+                    <div class="flex flex-col items-center shrink-0">
+                        <span class="w-6 h-6 rounded-full border border-black/15 dark:border-white/20 flex items-center justify-center text-[11px] font-semibold text-apple-gray">3</span>
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <p class="text-[14px] font-semibold text-black dark:text-white mb-0.5">Добавьте подписку в клиент</p>
+                        <p class="text-[11px] text-apple-gray mb-3 leading-snug">После установки нажмите автодобавление — подписка откроется в выбранном приложении</p>
+
+                        <button type="button" id="btnAutoAdd" onclick="triggerAutoAdd()"
+                                class="btn-autoadd w-full inline-flex items-center justify-center gap-2 text-[13px] font-semibold px-4 py-3 rounded-2xl transition-transform duration-200 active:scale-95">
+                            <svg class="w-4 h-4 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 6H5.25A2.25 2.25 0 003 8.25v10.5A2.25 2.25 0 005.25 21h10.5A2.25 2.25 0 0018 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25"/></svg>
+                            <span id="btnAutoAddLabel">Автодобавление</span>
+                        </button>
+
+                        <div class="mt-3 text-center">
+                            <button type="button" id="btnToggleQr" onclick="toggleAutoAddQR()" class="qr-toggle-btn press-btn" aria-expanded="false" aria-controls="autoadd-qr-panel">
+                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 013.75 9.375v-4.5zM3.75 14.625c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5a1.125 1.125 0 01-1.125-1.125v-4.5zM13.5 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0113.5 9.375v-4.5z"/><path stroke-linecap="round" stroke-linejoin="round" d="M14.25 15.75h.008v.008h-.008v-.008zM14.25 18h.008v.008h-.008V18zM17.25 15.75h.008v.008h-.008v-.008zM17.25 18h.008v.008h-.008V18zM20.25 15.75h.008v.008h-.008v-.008zM20.25 18h.008v.008h-.008V18z"/></svg>
+                                <span id="btnToggleQrLabel">Показать QR-код</span>
+                            </button>
+                        </div>
+                        <div id="autoadd-qr-panel" class="autoadd-qr-panel" aria-hidden="true">
+                            <div class="autoadd-qr-card">
+                                <div class="autoadd-qr-frame mx-auto mb-2.5">
+                                    <img src="{{ qr_code_data }}" alt="QR-код подписки" width="148" height="148">
+                                </div>
+                                <p class="text-[12px] font-semibold text-black/85 dark:text-white/90 mb-0.5">Сканируйте в приложении</p>
+                                <p class="text-[11px] text-apple-gray leading-snug px-2">Откройте Happ или INCY → добавить подписку → сканировать QR</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="premium-section animate-rowIn rounded-[20px] overflow-hidden mb-3">
+            <button type="button" onclick="openModal('modal-tv')" class="press-row relative flex items-center w-full p-3 text-left active:bg-black/5 dark:active:bg-white/5">
+                <div class="icon-capsule">
+                    <img src="/static/television.svg" alt="" class="w-[22px] h-[22px] opacity-90">
+                </div>
+                <div class="flex-1 min-w-0">
+                    <div class="font-semibold text-[15px] text-black dark:text-white">Android TV</div>
+                    <div class="text-[12px] text-apple-gray mt-0.5">Отправить подписку на Happ через веб‑импорт</div>
+                </div>
+                <div class="row-chevron shrink-0">›</div>
+            </button>
+        </div>
+
+        <div class="premium-section animate-rowIn rounded-[20px] overflow-hidden mb-5 p-4">
+            <p class="text-[11px] font-semibold uppercase tracking-widest text-apple-gray mb-3">Поделиться</p>
+            <p class="text-[13px] font-semibold text-black dark:text-white mb-0.5">Ссылка на подписку</p>
+            <p class="text-[11px] text-apple-gray mb-3 leading-snug">Отправьте на другое устройство или добавьте вручную в клиенте</p>
+
+            <div class="mb-3 rounded-2xl border border-blue-100 dark:border-blue-500/20 bg-blue-50/70 dark:bg-blue-500/[0.08] px-4 py-3 relative overflow-hidden">
+                <div class="absolute left-0 top-0 bottom-0 w-1 bg-blue-500/70 dark:bg-blue-400/70"></div>
+                <div class="flex items-start gap-2.5 pl-1">
+                    <svg class="w-4 h-4 text-blue-500 dark:text-blue-400 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M7.217 10.907a2.25 2.25 0 100 3.186m0-3.186c.18.324.283.696.283 1.093s-.103.77-.283 1.093m0-3.186l9.566-5.314m-9.566 8.5l9.566 5.314m0 0a2.25 2.25 0 103.935 2.186 2.25 2.25 0 00-3.935-2.186zm0-13.814a2.25 2.25 0 103.933-2.185 2.25 2.25 0 00-3.933 2.185z"/></svg>
+                    <div class="min-w-0">
+                        <p class="text-[12px] font-bold text-gray-900 dark:text-white mb-1">Как поделиться?</p>
+                        <p class="text-[11px] text-gray-600 dark:text-white/55 leading-relaxed">Скопируйте ссылку и откройте её на другом устройстве — там будет та же инструкция по подключению.</p>
+                    </div>
+                </div>
+            </div>
+            <button type="button" onclick="copyKey(this, '{{ link }}')" data-key="{{ link }}"
+                    class="copy-btn w-full text-left bg-gray-50 dark:bg-white/[0.05] border border-gray-200 dark:border-white/[0.12] rounded-2xl px-4 py-3 hover:border-gray-300 dark:hover:border-white/25 transition-all duration-200 group press-row">
+                <span class="font-mono text-[11px] text-gray-500 dark:text-white/60 group-hover:text-gray-700 dark:group-hover:text-white/80 transition-colors block truncate">{{ link[:42] }}…</span>
+            </button>
+            <p id="copy-hint" class="copy-hint-default text-[11px] mt-1.5 text-center">нажмите, чтобы скопировать ссылку подписки</p>
+        </div>
+
+        </div>
+
+        {% if support_url and support_url != '#' %}
+        <div class="premium-section animate-rowIn rounded-[20px] overflow-hidden mb-5">
+            <a href="{{ support_url }}" target="_blank" rel="noopener" class="support-link press-row relative flex items-center p-3 active:bg-black/5 dark:active:bg-white/5">
+                <div class="flex-1">
+                    <div class="font-semibold text-[15px]">Поддержка</div>
+                    <div class="text-[12px] text-apple-gray mt-0.5">Если не получается подключиться</div>
+                </div>
+                <div class="row-chevron">›</div>
+            </a>
+        </div>
+        {% endif %}
+    </div>
+
+    <div id="modal-tv" class="modal-overlay fixed inset-0 bg-black/40 dark:bg-black/60 backdrop-blur-md z-50 flex items-end justify-center" onclick="closeModalBg(event, 'modal-tv')">
+        <div class="modal-sheet w-full max-w-[520px] premium-card rounded-t-[28px] p-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-[0_-24px_60px_rgba(0,0,0,0.28)] relative border-0">
+            <button type="button" onclick="closeModal('modal-tv')" class="absolute top-4 right-4 w-[30px] h-[30px] flex items-center justify-center rounded-full bg-apple-red/15 text-apple-red hover:bg-apple-red/25 active:scale-95 transition-all z-10" aria-label="Закрыть">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+            </button>
+            <div class="flex items-center justify-center gap-2 mb-2 mt-1">
+                <div class="tv-open-icon">
+                    <img src="/static/television.svg" alt="" class="w-[20px] h-[20px] opacity-90">
+                </div>
+                <h3 class="text-[17px] font-bold text-black dark:text-white">Отправить на TV</h3>
+            </div>
+            <p class="text-[13px] text-apple-gray text-center mb-2 px-1 leading-snug">Скачайте <strong class="text-black/80 dark:text-white/90">Happ</strong> на Android TV. В приложении выберите «Веб‑импорт» и введите код с экрана телевизора.</p>
+            <p class="text-[11px] text-apple-gray/80 text-center mb-2 italic">Пример на изображении</p>
+            <img src="/static/tv.png" alt="Инструкция Happ TV" class="w-full max-w-[200px] mx-auto rounded-xl border border-black/5 dark:border-white/10 shadow-sm mb-4">
+            <input type="text" id="tv-uid" maxlength="5" placeholder="QWET5" autocomplete="off" autocapitalize="characters" spellcheck="false"
+                   class="w-full bg-apple-control dark:bg-apple-controlDark border border-black/10 dark:border-white/10 rounded-xl px-4 py-3.5 text-center font-bold tracking-[0.22em] text-lg focus:outline-none focus:border-apple-blue transition-colors mb-2 uppercase">
+            <p id="tv-status" class="text-center text-[13px] font-medium mb-3 min-h-[1.25rem]"></p>
+            <button type="button" onclick="sendTV()" class="plain-cta press-btn w-full py-3.5 text-[15px] font-bold text-white rounded-xl">Отправить подписку</button>
+        </div>
+    </div>
+
+    <script>
+        window.SUBSCRIPTION_BASE64 = {{ REDACTED_CONFIG_VALUE_base64 | tojson }};
+        const CLIENT_AUTO_ADD = {
+            happ: {{ auto_add_link | tojson }},
+            incy: {{ incy_auto_add_link | tojson }}
+        };
+        const CLIENT_LABELS = {
+            happ: 'Happ',
+            incy: 'INCY'
+        };
+        let _activeClient = 'happ';
+
+        function haptic(style = 'light') {
+            try {
+                const hf = window.Telegram?.WebApp?.HapticFeedback;
+                if (!hf) return;
+                if (['success', 'error', 'warning'].includes(style)) hf.notificationOccurred(style);
+                else if (style === 'selection') hf.selectionChanged();
+                else hf.impactOccurred(style);
+            } catch(e) {}
+        }
+
+        let _tch = 0;
+        document.addEventListener('touchstart', (e) => {
+            const now = Date.now();
+            if (now - _tch < 50) return;
+            if (e.target.closest('button, a, .app-dl-btn')) haptic('light');
+            _tch = now;
+        }, { passive: true });
+
+        let _themeTimer = null;
+        function setTheme(theme) {
+            haptic('medium');
+            const root = document.documentElement;
+            const isDark = theme === 'theme-dark';
+            clearTimeout(_themeTimer);
+            root.classList.add('theme-switching');
+            requestAnimationFrame(() => {
+                root.classList.toggle('dark', isDark);
+                localStorage.setItem('apple_sub_theme', theme);
+                document.getElementById('btn-light').className = `w-7 h-6 flex items-center justify-center rounded-full text-[12px] transition-all duration-300 ${!isDark ? 'bg-apple-cardLight shadow-sm scale-105' : 'text-apple-gray hover:text-black dark:hover:text-white'}`;
+                document.getElementById('btn-dark').className = `w-7 h-6 flex items-center justify-center rounded-full text-[12px] transition-all duration-300 ${isDark ? 'bg-apple-cardDark shadow-sm scale-105' : 'text-apple-gray hover:text-black dark:hover:text-white'}`;
+                try {
+                    const tg = window.Telegram?.WebApp;
+                    if (tg) {
+                        const color = isDark ? '#09090B' : '#F2F2F7';
+                        tg.setHeaderColor(color);
+                        tg.setBackgroundColor(color);
+                    }
+                } catch(e) {}
+                _themeTimer = setTimeout(() => root.classList.remove('theme-switching'), 520);
+            });
+        }
+        setTheme(localStorage.getItem('apple_sub_theme') || 'theme-dark');
+
+        function resetCopyHint() {
+            const hint = document.getElementById('copy-hint');
+            if (!hint) return;
+            hint.textContent = 'нажмите, чтобы скопировать ссылку подписки';
+            hint.className = 'copy-hint-default text-[11px] mt-1.5 text-center';
+        }
+
+        function showToast(text, type = 'success') {
+            const container = document.getElementById('toast-container');
+            if (!container) return;
+            container.querySelectorAll('.toast-bubble').forEach(el => el.remove());
+            const el = document.createElement('div');
+            const icon = type === 'success' ? '✓' : '!';
+            el.className = 'toast-bubble pointer-events-auto backdrop-blur-xl px-4 py-3 rounded-2xl flex items-center gap-3 text-[14px] font-bold opacity-0 transition-all duration-300';
+            el.style.transform = 'translateY(18px) scale(0.94)';
+            el.innerHTML = `<span class="w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${type === 'success' ? 'bg-apple-green text-white' : 'bg-apple-red text-white'} text-[13px] font-black">${icon}</span><span>${text}</span>`;
+            container.appendChild(el);
+            requestAnimationFrame(() => {
+                el.style.opacity = '1';
+                el.style.transform = 'translateY(0) scale(1)';
+                haptic(type === 'success' ? 'success' : 'error');
+            });
+            setTimeout(() => {
+                el.style.opacity = '0';
+                el.style.transform = 'translateY(14px) scale(0.96)';
+                setTimeout(() => el.remove(), 320);
+            }, 2400);
+        }
+
+        function initTraffic() {
+            const block = document.getElementById('traffic-block');
+            if (!block) return;
+            const used = parseInt(block.dataset.used || '0', 10);
+            const limit = parseInt(block.dataset.limit || '0', 10);
+            if (limit <= 0) return;
+            const percent = Math.min(100, Math.round((used / limit) * 100));
+            document.getElementById('traffic-percent').innerText = `${percent}%`;
+            const bar = document.getElementById('traffic-bar');
+            setTimeout(() => {
+                bar.style.width = `${percent}%`;
+                if (percent >= 90) bar.className = 'h-full bg-apple-red rounded-full transition-all duration-1000 ease-out';
+                else if (percent >= 75) bar.className = 'h-full bg-apple-orange rounded-full transition-all duration-1000 ease-out';
+            }, 200);
+        }
+        initTraffic();
+
+        function detectDevice() {
+            const ua = navigator.userAgent.toLowerCase();
+            if (ua.includes('iphone') || ua.includes('ipod') || ua.includes('ipad')) return 'ios';
+            if (ua.includes('mac os') || ua.includes('macintosh')) return navigator.maxTouchPoints > 1 ? 'ios' : 'macos';
+            if (ua.includes('android')) return 'android';
+            if (ua.includes('windows')) return 'windows';
+            return 'unknown';
+        }
+
+        function isTelegramMiniApp() {
+            try { return !!(window.Telegram?.WebApp?.initData); } catch (e) { return false; }
+        }
+
+        function refreshTabBarLayout(bar) {
+            if (!bar) return;
+            const cards = [...bar.querySelectorAll('.app-client-card, .app-platform-card')]
+                .filter(el => el.offsetParent !== null);
+            bar.classList.toggle('tabs-single', cards.length === 1);
+            bar.classList.toggle('tabs-multi', cards.length > 1);
+        }
+
+        function refreshAllTabBarLayouts() {
+            refreshTabBarLayout(document.getElementById('clientTabBar'));
+            document.querySelectorAll('.app-platform-tabs').forEach(refreshTabBarLayout);
+        }
+
+        function switchClientTab(client) {
+            haptic('selection');
+            _activeClient = client;
+            document.querySelectorAll('.app-client-card').forEach(el => {
+                el.classList.remove('active');
+                el.setAttribute('aria-selected', 'false');
+            });
+            const btn = document.getElementById('clientTab-' + client);
+            if (btn) {
+                btn.classList.add('active');
+                btn.setAttribute('aria-selected', 'true');
+            }
+            document.querySelectorAll('.platform-section').forEach(el => el.classList.add('hidden'));
+            const section = document.getElementById('platformSection-' + client);
+            if (section) section.classList.remove('hidden');
+            const label = document.getElementById('btnAutoAddLabel');
+            if (label) label.textContent = 'Автодобавление в ' + (CLIENT_LABELS[client] || client);
+            initPlatformTabForClient(client);
+            refreshAllTabBarLayouts();
+        }
+
+        function defaultPlatformForDevice(client, device) {
+            const section = document.getElementById('platformSection-' + client);
+            if (!section) return null;
+            const order = [];
+            if (device === 'ios' || device === 'macos') order.push('ios', 'android', 'pc');
+            else if (device === 'android') order.push('android', 'ios', 'pc');
+            else if (device === 'windows') order.push('pc', 'android', 'ios');
+            else order.push('android', 'ios', 'pc');
+            for (const p of order) {
+                if (document.getElementById('platformTab-' + client + '-' + p)) return p;
+            }
+            const first = section.querySelector('.app-platform-card');
+            return first ? first.id.replace('platformTab-' + client + '-', '') : null;
+        }
+
+        function switchPlatformTab(platform) {
+            haptic('selection');
+            const client = _activeClient;
+            const section = document.getElementById('platformSection-' + client);
+            if (!section) return;
+            section.querySelectorAll('.app-links-panel').forEach(el => el.classList.add('hidden'));
+            section.querySelectorAll('.app-platform-card').forEach(el => {
+                el.classList.remove('active');
+                el.setAttribute('aria-selected', 'false');
+            });
+            const panel = document.getElementById('appLinks-' + client + '-' + platform);
+            const btn = document.getElementById('platformTab-' + client + '-' + platform);
+            if (panel) panel.classList.remove('hidden');
+            if (btn) {
+                btn.classList.add('active');
+                btn.setAttribute('aria-selected', 'true');
+            }
+            refreshTabBarLayout(section.querySelector('.app-platform-tabs'));
+        }
+
+        function initPlatformTabForClient(client) {
+            const platform = defaultPlatformForDevice(client, detectDevice());
+            if (platform) switchPlatformTab(platform);
+        }
+
+        function initClientTabs() {
+            switchClientTab('happ');
+            refreshAllTabBarLayouts();
+        }
+
+        function openAutoAddRedirect(url) {
+            if (!url) return;
+            try {
+                const tg = window.Telegram?.WebApp;
+                if (tg) {
+                    tg.ready?.();
+                    tg.expand?.();
+                }
+            } catch (e) {}
+            if (isTelegramMiniApp()) {
+                try {
+                    window.Telegram.WebApp.openLink(url, { try_instant_view: false });
+                    return;
+                } catch (e) {}
+            }
+            window.location.href = url;
+        }
+
+        function triggerAutoAdd() {
+            haptic('medium');
+            const url = CLIENT_AUTO_ADD[_activeClient];
+            if (!url) {
+                showToast('Ссылка автодобавления недоступна', 'error');
+                return;
+            }
+            showToast('Подтвердите открытие ' + (CLIENT_LABELS[_activeClient] || 'приложения'));
+            openAutoAddRedirect(url);
+            setTimeout(() => {
+                const hint = document.getElementById('copy-hint');
+                if (hint) {
+                    hint.textContent = 'Не открылось? Скопируйте ссылку в блоке «Поделиться»';
+                    hint.className = 'copy-hint-warn text-[11px] mt-1.5 text-center';
+                    setTimeout(resetCopyHint, 4000);
+                }
+            }, 2000);
+        }
+
+        function toggleAutoAddQR() {
+            haptic('light');
+            const panel = document.getElementById('autoadd-qr-panel');
+            const btn = document.getElementById('btnToggleQr');
+            const label = document.getElementById('btnToggleQrLabel');
+            if (!panel || !btn) return;
+            const open = !panel.classList.contains('is-open');
+            panel.classList.toggle('is-open', open);
+            panel.setAttribute('aria-hidden', open ? 'false' : 'true');
+            btn.classList.toggle('is-open', open);
+            btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+            if (label) label.textContent = open ? 'Скрыть QR-код' : 'Показать QR-код';
+        }
+
+        function openModal(id) {
+            haptic('light');
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.classList.add('active');
+            document.body.style.overflow = 'hidden';
+        }
+
+        function closeModal(id) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.classList.remove('active');
+            document.body.style.overflow = '';
+            if (id === 'modal-tv') {
+                const status = document.getElementById('tv-status');
+                const input = document.getElementById('tv-uid');
+                if (status) { status.textContent = ''; status.className = 'text-center text-[13px] font-medium mb-3 min-h-[1.25rem]'; }
+                if (input) input.value = '';
+            }
+        }
+
+        function closeModalBg(event, id) {
+            if (event.target.id === id) closeModal(id);
+        }
+
+        async function sendTV() {
+            haptic('medium');
+            const input = document.getElementById('tv-uid');
+            const status = document.getElementById('tv-status');
+            const uid = (input?.value || '').trim().toUpperCase();
+            if (!/^[A-Z0-9]{5}$/.test(uid)) {
+                if (status) {
+                    status.textContent = 'Неверный формат — нужно 5 символов';
+                    status.className = 'text-center text-[13px] font-medium mb-3 min-h-[1.25rem] text-apple-red';
+                }
+                haptic('error');
+                return;
+            }
+            if (status) {
+                status.textContent = 'Отправка…';
+                status.className = 'text-center text-[13px] font-medium mb-3 min-h-[1.25rem] text-apple-gray';
+            }
+            try {
+                const resp = await fetch('/sendtv/' + encodeURIComponent(uid), {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ data: window.SUBSCRIPTION_BASE64 || '' }),
+                });
+                let json = null;
+                try { json = await resp.json(); } catch (_) {}
+                if (json && json.ok) {
+                    if (status) {
+                        status.textContent = 'Успешно отправлено!';
+                        status.className = 'text-center text-[13px] font-medium mb-3 min-h-[1.25rem] text-apple-green';
+                    }
+                    showToast('Подписка отправлена на TV');
+                    haptic('success');
+                    setTimeout(() => closeModal('modal-tv'), 2000);
+                } else {
+                    let msg = 'Ошибка. Проверьте код и интернет.';
+                    if (json) {
+                        const remoteErr = (json.remote && (json.remote.error || json.remote.message)) || json.error;
+                        if (remoteErr) msg = 'Ошибка: ' + String(remoteErr).slice(0, 120);
+                        else if (json.status) msg = 'Ошибка ' + json.status + '. Код истёк или неверен.';
+                    }
+                    if (status) {
+                        status.textContent = msg;
+                        status.className = 'text-center text-[13px] font-medium mb-3 min-h-[1.25rem] text-apple-red';
+                    }
+                    haptic('error');
+                }
+            } catch (e) {
+                if (status) {
+                    status.textContent = 'Ошибка сети. Попробуйте ещё раз.';
+                    status.className = 'text-center text-[13px] font-medium mb-3 min-h-[1.25rem] text-apple-red';
+                }
+                haptic('error');
+            }
+        }
+
+        function copyKey(btn, text) {
+            haptic('light');
+            const done = () => {
+                showToast('Ссылка подписки скопирована');
+                const hint = document.getElementById('copy-hint');
+                if (hint) {
+                    hint.textContent = 'Скопировано ✓ отправьте ссылку на другое устройство';
+                    hint.className = 'copy-hint-success text-[11px] mt-1.5 text-center';
+                }
+                if (btn) {
+                    if (!btn.dataset.originalHtml) btn.dataset.originalHtml = btn.innerHTML;
+                    btn.innerHTML = '<span class="copy-btn-success-label"><svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/></svg>Скопировано</span>';
+                    btn.classList.add('is-copied');
+                    clearTimeout(btn._copyTimer);
+                    btn._copyTimer = setTimeout(() => {
+                        btn.innerHTML = btn.dataset.originalHtml;
+                        btn.classList.remove('is-copied');
+                        resetCopyHint();
+                    }, 2200);
+                }
+            };
+            if (navigator.clipboard && window.isSecureContext) {
+                navigator.clipboard.writeText(text).then(done);
+            } else {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                document.body.removeChild(ta);
+                done();
+            }
+        }
+
+        function openExternalLink(url) {
+            if (!url || url === '#') return;
+            haptic('light');
+            try {
+                const tg = window.Telegram?.WebApp;
+                if (tg && typeof tg.openLink === 'function') {
+                    tg.openLink(url, { try_instant_view: false });
+                    return;
+                }
+            } catch(e) {}
+            window.open(url, '_blank', 'noopener,noreferrer');
+        }
+
+        document.addEventListener('click', (e) => {
+            const link = e.target.closest('a.app-dl-btn[href]');
+            if (!link) return;
+            const href = link.getAttribute('href');
+            if (!href || href.startsWith('#')) return;
+            e.preventDefault();
+            openExternalLink(href);
+            showToast('После установки вернитесь и нажмите автодобавление');
+        });
+
+        document.addEventListener('DOMContentLoaded', () => {
+            try {
+                const tg = window.Telegram?.WebApp;
+                if (tg) {
+                    tg.ready();
+                    tg.expand();
+                }
+            } catch (e) {}
+            initClientTabs();
+        });
+    </script>
+</body>
+</html>

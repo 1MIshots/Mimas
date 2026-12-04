@@ -1,0 +1,8 @@
+{# Инструкция для настроек, которые больше не редактируются в админке.
+   Ожидает: env_key (REDACTED_CONFIG_VALUE / REDACTED_CONFIG_VALUE / REDACTED_CONFIG_VALUE),
+            env_example (пример значения без имени ключа). #}
+<div class="rounded-lg border border-[rgb(var(--admin-accent))]/25 bg-[rgb(var(--admin-accent))]/08 px-3 py-2.5 text-[13px] leading-relaxed">
+  <p class="mb-1.5 tw-text-base2">Данная настройка переехала в <code class="text-[11px] font-mono">nano /root/bot/.env</code></p>
+  <p class="mb-1.5">Пример: <code class="text-[11px] font-mono">{{ env_key }}={{ env_example }}</code></p>
+  <p class="mb-0 tw-text-muted2">Если раньше значение было указано в БД — оно продолжит работу. Чтобы изменить, заполните его в <code class="text-[11px] font-mono">.env</code>.</p>
+</div>

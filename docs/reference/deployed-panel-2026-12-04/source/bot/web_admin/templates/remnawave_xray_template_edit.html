@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% from '_partials/page_title_icon.html' import page_title_icon %}
+{% block title %}{% if mode == 'new' %}Новый шаблон Xray JSON{% else %}{{ template.name }}{% endif %} — {{ super() }}{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/codemirror.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/theme/monokai.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/addon/fold/foldgutter.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/codemirror.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/mode/javascript/javascript.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/addon/edit/matchbrackets.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/addon/edit/closebrackets.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/addon/selection/active-line.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/addon/fold/foldcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/addon/fold/foldgutter.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/addon/fold/brace-fold.min.js"></script>
+{% endblock %}
+
+{% block content %}
+<div class="tw-anim space-y-4" id="rxtEdit"
+     data-mode="{{ mode }}"
+     data-uuid="{{ template.uuid }}"
+     data-save-url="{% if mode == 'new' %}{{ url_for('admin.remnawave_xray_template_create') }}{% else %}{{ url_for('admin.remnawave_xray_template_mutate', template_uuid=template.uuid) }}{% endif %}"
+     data-list-url="{{ url_for('admin.remnawave_xray_templates_page') }}"
+     data-edit-base="{{ url_for('admin.remnawave_xray_template_edit', template_uuid='__UUID__') }}">
+  <div class="flex items-end justify-between gap-3 flex-wrap pt-2">
+    <div class="min-w-0">
+      <h1 class="text-[22px] font-semibold tracking-tight tw-text-base2 flex items-center gap-2">
+        {{ page_title_icon('braces') }}
+        <span>{% if mode == 'new' %}Новый шаблон{% else %}Шаблон{% endif %}</span>
+      </h1>
+      <p class="text-[13px] text-muted2 mt-1">JSON уходит в панель как есть. Объект remnawave клиент не видит: панель обрабатывает его при выдаче подписки.</p>
+    </div>
+    <a href="{{ url_for('admin.remnawave_xray_templates_page') }}" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5">
+      <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+      К списку
+    </a>
+  </div>
+
+  <div class="rxt-layout">
+    <section class="tw-card rxt-editor-card">
+      <label class="block">
+        <span class="tw-label">Имя</span>
+        <input class="tw-input" id="rxtName" maxlength="255" autocomplete="off" spellcheck="false" value="{{ template.name }}" placeholder="balancer_ru">
+      </label>
+      <p class="text-[12px] tw-text-muted2">2–255 символов: латиница, цифры, пробел, _ и -.</p>
+      <div class="flex items-center justify-between gap-2">
+        <span class="tw-label mb-0">templateJson</span>
+        <button type="button" class="tw-btn tw-btn-ghost tw-btn-sm" id="rxtFormat">Форматировать</button>
+      </div>
+      <textarea id="rxtJson" spellcheck="false">{{ template.templateJson|tojson(indent=2) }}</textarea>
+      <p class="text-[12px] text-rose-600 hidden" id="rxtError"></p>
+      <div class="flex items-center justify-between gap-2 pt-1">
+        {% if mode == 'edit' %}
+        <button type="button" class="tw-btn tw-btn-danger tw-btn-sm" id="rxtDelete">Удалить</button>
+        {% else %}
+        <span></span>
+        {% endif %}
+        <button type="button" class="tw-btn tw-btn-primary tw-btn-sm" id="rxtSave">{% if mode == 'new' %}Создать{% else %}Сохранить{% endif %}</button>
+      </div>
+    </section>
+
+    <aside class="tw-card rxt-side">
+      <div class="text-[14px] font-semibold tw-text-base2">Хосты injectHosts</div>
+      <p class="text-[12px] tw-text-muted2">UUID добавляются только у скрытых хостов. Выключенный хост панель при сборке пропускает. Список пишется в JSON сразу, в панель — по кнопке «Сохранить».</p>
+      <div id="rxtPanel"></div>
+    </aside>
+  </div>
+</div>
+<script type="application/json" id="rxtHosts">{{ hosts|tojson }}</script>
+<script src="{{ url_for('admin.admin_static', filename='js/rw_xray_template_editor.js') }}?v={{ pwa_cache_version }}"></script>
+{% endblock %}

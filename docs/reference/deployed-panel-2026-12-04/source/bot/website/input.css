@@ -1,0 +1,224 @@
+@import "tailwindcss";
+
+/* Тёмная тема через класс .dark на <html> */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ──────────────────────────────────────────────────────────────────────────
+   Дизайн-токены (v2 редизайн). Семантические CSS-переменные переключаются под
+   .dark — компоненты и утилиты ссылаются на них, поэтому парные dark:-классы в
+   разметке больше не нужны. Палитра — эволюция текущего Apple/Linear-стиля:
+   монохром + изумрудный бренд-акцент.
+   ────────────────────────────────────────────────────────────────────────── */
+@theme {
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text',
+    'Helvetica Neue', 'Segoe UI', Arial, sans-serif;
+
+  --radius-xs: 10px;
+  --radius-sm: 14px;
+  --radius-md: 18px;
+  --radius-lg: 22px;
+  --radius-xl: 28px;
+  --radius-2xl: 34px;
+
+  /* Бренд-акцент (изумруд) — единый для всех тем */
+  --color-brand-50:  #ecfdf5;
+  --color-brand-400: #34d399;
+  --color-brand-500: #10b981;
+  --color-brand-600: #059669;
+  --color-brand-700: #047857;
+}
+
+:root {
+  color-scheme: light;
+
+  /* Поверхности */
+  --bg:            #f3f5f7;
+  --bg-tint:       #eef2f5;   /* мягкий холодный фон hero/секций */
+  --surface:       #fafbfc;   /* карточки без слепящего белого */
+  --surface-2:     #f0f2f5;   /* вложенные панели */
+  --surface-3:     #e6e9ed;   /* самый глубокий inset */
+
+  /* Границы */
+  --hairline:        rgba(23, 25, 28, 0.09);
+  --hairline-strong: rgba(23, 25, 28, 0.16);
+
+  /* Текст */
+  --text:      #17191c;
+  --text-2:    rgba(23, 25, 28, 0.62);
+  --text-3:    rgba(23, 25, 28, 0.44);
+  --text-4:    rgba(23, 25, 28, 0.31);
+
+  /* Инверсный акцент (primary-кнопки: чёрная на светлой теме) */
+  --accent:     #202328;
+  --accent-fg:  #ffffff;
+
+  /* Тени */
+  --shadow-sm: 0 1px 2px rgba(25, 30, 36, 0.05), 0 2px 5px rgba(25, 30, 36, 0.04);
+  --shadow-md: 0 8px 24px rgba(25, 30, 36, 0.07);
+  --shadow-lg: 0 20px 52px rgba(25, 30, 36, 0.12);
+
+  /* Стекло (плавающая шапка, табы) */
+  --glass:        rgba(250, 251, 252, 0.84);
+  --glass-border: rgba(23, 25, 28, 0.10);
+
+  --modal-surface: #fbfcfd;
+  --modal-surface-2: #f1f3f6;
+  --modal-border: rgba(23, 25, 28, 0.11);
+  --modal-scrim: rgba(21, 25, 30, 0.34);
+}
+
+.dark {
+  color-scheme: dark;
+
+  --bg:            #17191c;
+  --bg-tint:       #1a1d21;
+  --surface:       #202329;
+  --surface-2:     #282c32;
+  --surface-3:     #30353c;
+
+  --hairline:        rgba(255, 255, 255, 0.10);
+  --hairline-strong: rgba(255, 255, 255, 0.18);
+
+  --text:      #f5f6f7;
+  --text-2:    rgba(245, 246, 247, 0.66);
+  --text-3:    rgba(245, 246, 247, 0.46);
+  --text-4:    rgba(245, 246, 247, 0.33);
+
+  --accent:     #f5f6f7;
+  --accent-fg:  #17191c;
+
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.24);
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.26);
+  --shadow-lg: 0 22px 56px rgba(0, 0, 0, 0.32);
+
+  --glass:        rgba(31, 34, 39, 0.86);
+  --glass-border: rgba(255, 255, 255, 0.11);
+
+  --modal-surface: #2b3037;
+  --modal-surface-2: #343a42;
+  --modal-border: rgba(255, 255, 255, 0.12);
+  --modal-scrim: rgba(8, 10, 12, 0.48);
+}
+
+/* ── Семантические утилиты (используются в разметке вместо парных dark:) ───── */
+@layer utilities {
+  .bg-canvas       { background-color: var(--bg); }
+  .bg-canvas-tint  { background-color: var(--bg-tint); }
+  .bg-surface      { background-color: var(--surface); }
+  .bg-surface-2    { background-color: var(--surface-2); }
+  .bg-surface-3    { background-color: var(--surface-3); }
+
+  .text-primary    { color: var(--text); }
+  .text-secondary  { color: var(--text-2); }
+  .text-tertiary   { color: var(--text-3); }
+  .text-quaternary { color: var(--text-4); }
+
+  .border-hairline        { border-color: var(--hairline); }
+  .border-hairline-strong { border-color: var(--hairline-strong); }
+
+  .ring-hairline { box-shadow: inset 0 0 0 1px var(--hairline); }
+}
+
+/* ── Компоненты-примитивы ─────────────────────────────────────────────────── */
+@layer components {
+  /* Карточка-поверхность */
+  .card {
+    background-color: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius-xl);
+    box-shadow: var(--shadow-md);
+  }
+  .card-inset {
+    background-color: var(--surface-2);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius-lg);
+  }
+
+  /* Кнопки */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+    font-weight: 600; border-radius: 999px;
+    transition: opacity .2s ease, background-color .2s ease, border-color .2s ease,
+      color .2s ease, transform .15s ease;
+    cursor: pointer; outline: none;
+  }
+  .btn:active { transform: scale(0.98); }
+
+  .btn-primary {
+    background-color: var(--accent);
+    color: var(--accent-fg);
+  }
+  .btn-primary:hover { opacity: 0.85; }
+
+  .btn-ghost {
+    background-color: transparent;
+    color: var(--text);
+    border: 1px solid var(--hairline);
+  }
+  .btn-ghost:hover {
+    background-color: var(--surface-2);
+    border-color: var(--hairline-strong);
+  }
+
+  .btn-brand {
+    background-color: var(--color-brand-500);
+    color: #ffffff;
+  }
+  .btn-brand:hover { background-color: var(--color-brand-600); }
+
+  /* Пилюля-навигация / чипы */
+  .glass-pill {
+    background-color: var(--glass);
+    border: 1px solid var(--glass-border);
+    -webkit-backdrop-filter: blur(24px);
+    backdrop-filter: blur(24px);
+    border-radius: 999px;
+  }
+
+  /* Поле ввода */
+  .input-field {
+    width: 100%;
+    background-color: var(--surface-2);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius-md);
+    color: var(--text);
+    transition: border-color .2s ease, background-color .2s ease;
+  }
+  .input-field::placeholder { color: var(--text-4); }
+  .input-field:focus {
+    outline: none;
+    background-color: transparent;
+    border-color: var(--hairline-strong);
+  }
+  .otp-cell-active {
+    border-color: var(--text);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--text) 18%, transparent);
+  }
+
+  /* Модалка */
+  .modal-scrim {
+    position: absolute; inset: 0;
+    background: var(--modal-scrim);
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+  }
+  .modal-panel {
+    position: relative;
+    background-color: var(--modal-surface);
+    border: 1px solid var(--modal-border);
+    border-radius: var(--radius-xl);
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.28);
+  }
+}
+
+/* Webkit-префиксы для backdrop-filter (Яндекс браузер / старые WebKit) */
+.backdrop-blur-sm  { -webkit-backdrop-filter: blur(4px);   backdrop-filter: blur(4px) }
+.backdrop-blur     { -webkit-backdrop-filter: blur(8px);   backdrop-filter: blur(8px) }
+.backdrop-blur-md  { -webkit-backdrop-filter: blur(12px);  backdrop-filter: blur(12px) }
+.backdrop-blur-xl  { -webkit-backdrop-filter: blur(24px);  backdrop-filter: blur(24px) }
+.backdrop-blur-2xl { -webkit-backdrop-filter: blur(40px);  backdrop-filter: blur(40px) }
+.backdrop-blur-3xl { -webkit-backdrop-filter: blur(64px);  backdrop-filter: blur(64px) }
+
+/* Увеличение масштаба на десктопе */
+@media (min-width: 1024px) { html { font-size: 17px } }
+@media (min-width: 1280px) { html { font-size: 17.5px } }

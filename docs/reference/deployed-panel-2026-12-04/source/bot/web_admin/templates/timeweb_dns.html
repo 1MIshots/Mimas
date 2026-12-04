@@ -1,0 +1,388 @@
+{% extends "base.html" %}
+{% from '_partials/tw_icon.html' import tw_icon %}
+{% block title %}Timeweb DNS - {{ super() }}{% endblock %}
+{% block content %}
+<div class="tw-anim twd-page pt-2">
+
+  <div class="flex items-end justify-between gap-3 flex-wrap">
+    <div class="min-w-0">
+      <h1 class="text-[22px] font-semibold tracking-tight tw-text-base2 flex items-center gap-2">
+        <span class="inline-flex items-center justify-center w-9 h-9 rounded-lg shrink-0"
+              style="background: rgb(69 76 238 / .15);">
+          {{ tw_icon('w-5 h-5') }}
+        </span>
+        <span>Timeweb DNS</span>
+      </h1>
+      <p class="text-[13px] tw-text-muted2 mt-1">Домены аккаунта и DNS-записи. Токен берётся из <code class="twd-code">API_TW_DNS</code> в .env.</p>
+    </div>
+    <div class="flex items-center gap-2 flex-wrap">
+      <button type="button" id="twdRefreshBtn" class="tw-btn tw-btn-secondary tw-btn-sm">
+        <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Обновить
+      </button>
+      <button type="button" id="twdAddBtn" class="tw-btn tw-btn-primary tw-btn-sm" disabled>
+        <i data-lucide="plus" class="w-3.5 h-3.5"></i> Добавить запись
+      </button>
+    </div>
+  </div>
+
+  {% if not has_tw_token %}
+  <div class="tw-surface rounded-[var(--radius-card)] p-5 mt-4">
+    <div class="flex items-start gap-3">
+      <div class="w-10 h-10 rounded-lg flex items-center justify-center shrink-0" style="background: rgb(69 76 238 / .12);">
+        <i data-lucide="key-round" class="w-5 h-5" style="color:#454CEE;"></i>
+      </div>
+      <div>
+        <div class="font-semibold tw-text-base2">Нет токена Timeweb Cloud</div>
+        <p class="text-[13px] tw-text-muted2 mt-1 mb-0 leading-relaxed">
+          В панели Timeweb Cloud откройте <b>API и Terraform</b>, выпустите JWT
+          (права на домены). В корневом <code class="twd-code">.env</code> добавьте
+          <code class="twd-code">API_TW_DNS=</code> и токен. Затем перезапустите веб-админку.
+        </p>
+      </div>
+    </div>
+  </div>
+  {% else %}
+
+  <div id="twdZoneTabs" class="twd-tabs mt-4" role="tablist" aria-label="Домены"></div>
+
+  <div class="tw-surface rounded-[var(--radius-card)] overflow-hidden mt-3">
+    <div class="flex items-center gap-2 flex-wrap px-4 py-3 border-b" style="border-color: rgb(var(--admin-border));">
+      <div class="relative flex-1 min-w-[180px]">
+        <i data-lucide="search" class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 tw-text-subtle2"></i>
+        <input id="twdSearch" type="search" class="tw-input tw-input-with-icon w-full text-[13px]" placeholder="Поиск по имени или содержимому">
+      </div>
+      <select id="twdTypeFilter" class="tw-input w-[140px] text-[13px]">
+        <option value="">Все типы</option>
+        <option>A</option>
+        <option>AAAA</option>
+        <option>CNAME</option>
+        <option>TXT</option>
+        <option>MX</option>
+        <option>NS</option>
+        <option>CAA</option>
+        <option>SRV</option>
+      </select>
+      <span id="twdCount" class="text-[12px] tw-text-muted2 whitespace-nowrap"></span>
+    </div>
+    <div id="twdBody" class="twd-body">
+      <div class="twd-empty">Загрузка доменов…</div>
+    </div>
+  </div>
+  {% endif %}
+</div>
+
+<div class="tw-modal" id="twdRecordModal" data-close-on-backdrop>
+  <div class="tw-modal-box" style="max-width: 520px;">
+    <div class="px-5 py-4 border-b flex items-center justify-between gap-3" style="border-color: rgb(var(--admin-border));">
+      <h3 id="twdModalTitle" class="text-[15px] font-semibold tw-text-base2">Запись DNS</h3>
+      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" data-close>
+        <i data-lucide="x" class="w-3.5 h-3.5"></i>
+      </button>
+    </div>
+    <form id="twdRecordForm" class="p-5 space-y-3">
+      <input type="hidden" id="twdRecId" value="">
+      <input type="hidden" id="twdRecHost" value="">
+      <div>
+        <label class="block text-[12px] font-semibold tw-text-base2 mb-1.5">Тип</label>
+        <select id="twdRecType" class="tw-input w-full text-[13px]">
+          <option>A</option>
+          <option>AAAA</option>
+          <option>CNAME</option>
+          <option>TXT</option>
+          <option>MX</option>
+          <option>NS</option>
+          <option>CAA</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-[12px] font-semibold tw-text-base2 mb-1.5">Имя</label>
+        <input id="twdRecName" class="tw-input w-full" placeholder="@ или subdomain" required>
+      </div>
+      <div>
+        <label class="block text-[12px] font-semibold tw-text-base2 mb-1.5">Содержимое</label>
+        <textarea id="twdRecContent" class="tw-input w-full twd-textarea" rows="2" placeholder="IP, домен или текст" required></textarea>
+      </div>
+      <div id="twdPriorityWrap" class="hidden">
+        <label class="block text-[12px] font-semibold tw-text-base2 mb-1.5">Приоритет (MX)</label>
+        <input id="twdRecPriority" type="number" min="0" max="65535" value="10" class="tw-input w-full">
+      </div>
+      <div>
+        <label class="block text-[12px] font-semibold tw-text-base2 mb-1.5">TTL</label>
+        <select id="twdRecTtl" class="tw-input w-full text-[13px]">
+          <option value="60">1 мин</option>
+          <option value="300">5 мин</option>
+          <option value="600" selected>10 мин</option>
+          <option value="900">15 мин</option>
+          <option value="1800">30 мин</option>
+          <option value="3600">1 час</option>
+          <option value="7200">2 часа</option>
+          <option value="18000">5 часов</option>
+          <option value="43200">12 часов</option>
+          <option value="86400">1 день</option>
+        </select>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" data-close>Отмена</button>
+        <button type="submit" class="tw-btn tw-btn-primary tw-btn-sm" id="twdSaveBtn">Сохранить</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+(function () {
+  const HAS_TOKEN = {{ has_tw_token | tojson }};
+  const URLS = {
+    domains: {{ url_for('admin.api_tw_dns_domains') | tojson }},
+    records: {{ url_for('admin.api_tw_dns_records', fqdn='__ZONE__') | tojson }},
+    create: {{ url_for('admin.api_tw_dns_create', fqdn='__ZONE__') | tojson }},
+    update: {{ url_for('admin.api_tw_dns_update', fqdn='__HOST__', record_id='__REC__') | tojson }},
+    remove: {{ url_for('admin.api_tw_dns_delete', fqdn='__HOST__', record_id='__REC__') | tojson }}
+  };
+
+  let domains = [];
+  let activeZone = '';
+  let records = [];
+
+  function toast(msg, type) {
+    if (window.adminToast) window.adminToast(msg, type || 'info');
+  }
+  function icons() {
+    try { if (window.lucide) lucide.createIcons(); } catch (_) {}
+  }
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+  function recUrl(tpl, zone, recId, host) {
+    return tpl
+      .replace('__ZONE__', encodeURIComponent(zone))
+      .replace('__HOST__', encodeURIComponent(host || zone))
+      .replace('__REC__', encodeURIComponent(recId || ''));
+  }
+  async function api(url, opts) {
+    const res = await fetch(url, Object.assign({
+      headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' }
+    }, opts || {}));
+    let data = null;
+    try { data = await res.json(); } catch (_) {}
+    if (!res.ok || (data && data.ok === false)) {
+      throw new Error((data && data.error) || ('HTTP ' + res.status));
+    }
+    return data || {};
+  }
+  function ttlLabel(ttl) {
+    const map = { 60: '1 мин', 120: '2 мин', 300: '5 мин', 600: '10 мин', 900: '15 мин', 1800: '30 мин', 3600: '1 час', 7200: '2 часа', 18000: '5 ч', 43200: '12 ч', 86400: '1 день' };
+    return map[ttl] || (ttl + ' с');
+  }
+  function syncMx() {
+    const type = (document.getElementById('twdRecType').value || '').toUpperCase();
+    document.getElementById('twdPriorityWrap').classList.toggle('hidden', type !== 'MX');
+  }
+  function openModal() { document.getElementById('twdRecordModal').classList.add('is-open'); }
+  function closeModal() { document.getElementById('twdRecordModal').classList.remove('is-open'); }
+
+  function renderTabs() {
+    const bar = document.getElementById('twdZoneTabs');
+    if (!bar) return;
+    if (!domains.length) {
+      bar.innerHTML = '';
+      return;
+    }
+    bar.innerHTML = domains.map(z => {
+      const on = z.name === activeZone;
+      return `<button type="button" class="twd-tab${on ? ' active' : ''}" data-zone="${esc(z.name)}" role="tab" aria-selected="${on ? 'true' : 'false'}">
+        <span class="twd-dot${z.ok ? ' ok' : ''}"></span>
+        <span class="truncate">${esc(z.name)}</span>
+      </button>`;
+    }).join('');
+  }
+
+  function filteredRecords() {
+    const q = (document.getElementById('twdSearch').value || '').trim().toLowerCase();
+    const t = (document.getElementById('twdTypeFilter').value || '').toUpperCase();
+    return records.filter(r => {
+      if (t && r.type !== t) return false;
+      if (!q) return true;
+      return (r.name || '').toLowerCase().includes(q) || (r.content || '').toLowerCase().includes(q) || (r.type || '').toLowerCase().includes(q);
+    });
+  }
+
+  function renderTable() {
+    const body = document.getElementById('twdBody');
+    const count = document.getElementById('twdCount');
+    const addBtn = document.getElementById('twdAddBtn');
+    if (addBtn) addBtn.disabled = !activeZone;
+    if (!body) return;
+    const rows = filteredRecords();
+    if (count) count.textContent = rows.length ? (rows.length + ' записей') : '';
+    if (!activeZone) {
+      body.innerHTML = '<div class="twd-empty">Выберите домен</div>';
+      return;
+    }
+    if (!rows.length) {
+      body.innerHTML = '<div class="twd-empty">Записей нет</div>';
+      icons();
+      return;
+    }
+    body.innerHTML = `<div class="overflow-x-auto"><table class="tw-tbl twd-tbl">
+      <thead><tr>
+        <th>Тип</th><th>Имя</th><th>Содержимое</th><th>TTL</th><th></th>
+      </tr></thead>
+      <tbody>${rows.map(r => {
+        const extra = r.type === 'MX' && r.priority != null ? `<span class="twd-prio">${esc(r.priority)}</span> ` : '';
+        const actions = r.locked
+          ? `<span class="twd-lock">системная</span>`
+          : `<button type="button" class="tw-btn tw-btn-ghost tw-btn-icon-sm" data-act="edit" data-id="${esc(r.id)}" title="Изменить"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+             <button type="button" class="tw-btn tw-btn-ghost tw-btn-icon-sm twd-del" data-act="del" data-id="${esc(r.id)}" title="Удалить"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>`;
+        return `<tr>
+          <td><span class="twd-type twd-type-${esc(r.type)}">${esc(r.type)}</span></td>
+          <td class="twd-name">${esc(r.name)}</td>
+          <td class="twd-content">${extra}<code title="${esc(r.content)}">${esc(r.content)}</code></td>
+          <td class="tw-text-muted2 whitespace-nowrap">${esc(ttlLabel(r.ttl))}</td>
+          <td class="text-right whitespace-nowrap">${actions}</td>
+        </tr>`;
+      }).join('')}</tbody></table></div>`;
+    icons();
+  }
+
+  async function loadDomains() {
+    const body = document.getElementById('twdBody');
+    if (body) body.innerHTML = '<div class="twd-empty">Загрузка доменов…</div>';
+    const data = await api(URLS.domains);
+    domains = data.domains || [];
+    if (!domains.length) {
+      activeZone = '';
+      renderTabs();
+      if (body) body.innerHTML = '<div class="twd-empty">В аккаунте нет доменов. Добавьте домен в Timeweb Cloud.</div>';
+      return;
+    }
+    if (!domains.some(z => z.name === activeZone)) activeZone = domains[0].name;
+    renderTabs();
+    await loadRecords();
+  }
+
+  async function loadRecords() {
+    if (!activeZone) return;
+    const body = document.getElementById('twdBody');
+    if (body) body.innerHTML = '<div class="twd-empty">Загрузка записей…</div>';
+    const data = await api(recUrl(URLS.records, activeZone));
+    records = data.records || [];
+    renderTable();
+  }
+
+  function fillForm(rec) {
+    document.getElementById('twdRecId').value = rec && rec.id ? rec.id : '';
+    document.getElementById('twdRecHost').value = rec && rec.zone ? rec.zone : activeZone;
+    document.getElementById('twdModalTitle').textContent = rec && rec.id ? 'Изменить запись' : 'Новая запись';
+    document.getElementById('twdRecType').value = (rec && rec.type) || 'A';
+    document.getElementById('twdRecType').disabled = !!(rec && rec.id);
+    document.getElementById('twdRecName').value = (rec && rec.name) || '';
+    document.getElementById('twdRecContent').value = (rec && rec.content) || '';
+    document.getElementById('twdRecPriority').value = (rec && rec.priority != null) ? rec.priority : 10;
+    const ttl = String((rec && rec.ttl) || 600);
+    const ttlSel = document.getElementById('twdRecTtl');
+    if (![...ttlSel.options].some(o => o.value === ttl)) {
+      const opt = document.createElement('option');
+      opt.value = ttl;
+      opt.textContent = ttl + ' с';
+      ttlSel.appendChild(opt);
+    }
+    ttlSel.value = ttl;
+    syncMx();
+  }
+
+  function formPayload() {
+    const type = document.getElementById('twdRecType').value;
+    const payload = {
+      type,
+      name: document.getElementById('twdRecName').value.trim(),
+      content: document.getElementById('twdRecContent').value.trim(),
+      ttl: parseInt(document.getElementById('twdRecTtl').value, 10) || 600
+    };
+    if (type === 'MX') payload.priority = parseInt(document.getElementById('twdRecPriority').value, 10) || 10;
+    return payload;
+  }
+
+  document.getElementById('twdZoneTabs')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-zone]');
+    if (!btn) return;
+    activeZone = btn.getAttribute('data-zone');
+    renderTabs();
+    try { await loadRecords(); } catch (err) { toast(err.message, 'error'); }
+  });
+  document.getElementById('twdSearch')?.addEventListener('input', renderTable);
+  document.getElementById('twdTypeFilter')?.addEventListener('change', renderTable);
+  document.getElementById('twdRefreshBtn')?.addEventListener('click', async () => {
+    try { await loadDomains(); toast('Обновлено', 'success'); }
+    catch (err) { toast(err.message, 'error'); }
+  });
+  document.getElementById('twdAddBtn')?.addEventListener('click', () => {
+    fillForm(null);
+    openModal();
+    icons();
+  });
+  document.getElementById('twdRecType')?.addEventListener('change', syncMx);
+  document.querySelectorAll('#twdRecordModal [data-close]').forEach(el => el.addEventListener('click', closeModal));
+  document.getElementById('twdRecordModal')?.addEventListener('click', (e) => {
+    if (e.target.id === 'twdRecordModal') closeModal();
+  });
+
+  document.getElementById('twdBody')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-act]');
+    if (!btn) return;
+    const id = btn.getAttribute('data-id');
+    const rec = records.find(r => r.id === id);
+    const act = btn.getAttribute('data-act');
+    try {
+      if (act === 'edit' && rec) {
+        fillForm(rec);
+        openModal();
+        icons();
+      } else if (act === 'del') {
+        if (!confirm('Удалить DNS-запись ' + (rec ? rec.name : id) + '?')) return;
+        const host = rec && rec.zone ? rec.zone : activeZone;
+        await api(recUrl(URLS.remove, activeZone, id, host), { method: 'DELETE' });
+        toast('Запись удалена', 'success');
+        await loadRecords();
+      }
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  });
+
+  document.getElementById('twdRecordForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = document.getElementById('twdRecId').value;
+    const host = document.getElementById('twdRecHost').value || activeZone;
+    const payload = formPayload();
+    const saveBtn = document.getElementById('twdSaveBtn');
+    saveBtn.disabled = true;
+    try {
+      if (id) {
+        await api(recUrl(URLS.update, activeZone, id, host), { method: 'PATCH', body: JSON.stringify(payload) });
+        toast('Запись обновлена', 'success');
+      } else {
+        await api(recUrl(URLS.create, activeZone), { method: 'POST', body: JSON.stringify(payload) });
+        toast('Запись создана', 'success');
+      }
+      closeModal();
+      await loadRecords();
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      saveBtn.disabled = false;
+    }
+  });
+
+  if (HAS_TOKEN) {
+    loadDomains().catch(err => {
+      const body = document.getElementById('twdBody');
+      if (body) body.innerHTML = '<div class="twd-empty">' + esc(err.message) + '</div>';
+      toast(err.message, 'error');
+    });
+  }
+  icons();
+})();
+</script>
+{% endblock %}

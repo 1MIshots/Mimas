@@ -1,0 +1,344 @@
+{% extends "base.html" %}
+{% from '_partials/page_title_icon.html' import page_title_icon %}
+{% block title %}Новости - {{ super() }}{% endblock %}
+
+{% block content %}
+{% set cnt_run = news_tasks|selectattr('status', 'equalto', 'running')|list|length %}
+{% set cnt_pause = news_tasks|selectattr('status', 'equalto', 'paused')|list|length %}
+{% set cnt_done = news_tasks|selectattr('status', 'equalto', 'completed')|list|length %}
+{% set cnt_fail = news_tasks|selectattr('status', 'equalto', 'failed')|list|length %}
+
+<div class="tw-anim ntk-page space-y-4 pt-1" id="newsTasksRoot"
+     data-progress-url="{{ url_for('admin.tasks_list') }}/api/progress"
+     data-control-tpl="{{ url_for('admin.tasks_list') }}/__ID__/control"
+     data-can-control="{{ '1' if can_control_news|default(true) else '0' }}">
+
+  <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+    <div class="min-w-0">
+      <h1 class="text-[22px] font-semibold tracking-tight tw-text-base2 flex items-center gap-2">
+        {{ page_title_icon('newspaper') }}
+        <span>Новости</span>
+      </h1>
+      <p class="text-[13px] tw-text-muted2 mt-1">Рассылки новостей клиентам. Нажмите карточку, чтобы открыть детали.</p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm shrink-0" id="cleanup-tasks-btn">
+        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+        Очистить старые
+      </button>
+      {% if current_user.is_admin %}
+      <button type="button" class="tw-btn tw-btn-danger tw-btn-sm shrink-0" id="cleanup-all-tasks-btn"
+              data-url="{{ url_for('admin.tasks_list') }}/cleanup-all">
+        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+        Очистить все
+      </button>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if news_tasks %}
+  <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+    <div class="ntk-stat">
+      <div class="ntk-stat-ico" style="background: rgb(var(--admin-brand-rgb) / .12); color: var(--color-brand-500);">
+        <i data-lucide="megaphone"></i>
+      </div>
+      <div class="min-w-0">
+        <div class="ntk-stat-lbl">Всего</div>
+        <div class="ntk-stat-val">{{ news_tasks|length }}</div>
+      </div>
+    </div>
+    <div class="ntk-stat">
+      <div class="ntk-stat-ico" style="background: rgb(245 158 11 / .14); color: #d97706;">
+        <i data-lucide="timer"></i>
+      </div>
+      <div class="min-w-0">
+        <div class="ntk-stat-lbl">В работе</div>
+        <div class="ntk-stat-val">{{ cnt_run + cnt_pause }}</div>
+      </div>
+    </div>
+    <div class="ntk-stat">
+      <div class="ntk-stat-ico" style="background: rgb(16 185 129 / .12); color: #059669;">
+        <i data-lucide="check-circle-2"></i>
+      </div>
+      <div class="min-w-0">
+        <div class="ntk-stat-lbl">Готово</div>
+        <div class="ntk-stat-val">{{ cnt_done }}</div>
+      </div>
+    </div>
+    <div class="ntk-stat">
+      <div class="ntk-stat-ico" style="background: rgb(244 63 94 / .12); color: #e11d48;">
+        <i data-lucide="alert-circle"></i>
+      </div>
+      <div class="min-w-0">
+        <div class="ntk-stat-lbl">Ошибки</div>
+        <div class="ntk-stat-val">{{ cnt_fail }}</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+    {% for task in news_tasks %}
+    {% set p = task.progress or {} %}
+    {% set sent = p.sent if p.sent is not none else (task.success_count or 0) %}
+    {% set failed = p.failed if p.failed is not none else (task.failed_count or 0) %}
+    {% set done = p.done if p.done is not none else 0 %}
+    {% set total = p.total if p.total is not none else (task.user_count or 0) %}
+    {% set queued = p.queued or 0 %}
+    <article class="ntk-card news-task-card" data-task-id="{{ task.task_id }}" data-status="{{ task.status }}">
+      <a class="ntk-card-hit" href="{{ url_for('admin.task_details', task_id=task.task_id) }}" aria-label="Открыть {{ task.task_id }}"></a>
+
+      <div class="flex items-start justify-between gap-2 min-w-0">
+        <div class="min-w-0 flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-[10px] flex items-center justify-center shrink-0"
+               style="background: rgb(var(--admin-brand-rgb) / .12); color: var(--color-brand-500);">
+            <i data-lucide="megaphone" class="w-4 h-4"></i>
+          </div>
+          <div class="min-w-0">
+            <div class="text-[13px] font-semibold tw-text-base2 leading-tight">Рассылка</div>
+            <div class="ntk-id mt-0.5" title="{{ task.task_id }}">{{ task.task_id }}</div>
+          </div>
+        </div>
+        <span class="news-task-status ntk-badge is-{{ task.status }}">
+          {% if task.status == 'running' %}Выполняется
+          {% elif task.status == 'paused' %}Пауза
+          {% elif task.status == 'completed' %}Готово
+          {% elif task.status == 'cancelled' %}Прекращена
+          {% elif task.status == 'failed' %}Ошибка
+          {% else %}{{ task.status }}{% endif %}
+        </span>
+      </div>
+
+      <div>
+        <div class="flex items-center justify-between gap-2 mb-1.5 text-[11px] tw-text-muted2 tabular-nums">
+          <span>
+            <span class="news-task-done">{{ done }}</span> из
+            <span class="news-task-total">{{ total }}</span>
+            <span class="news-task-queued{% if not queued %} hidden{% endif %}"> · очередь {{ queued }}</span>
+          </span>
+          <span class="news-task-pct font-semibold tw-text-base2">{{ p.done_pct|default(0)|int }}%</span>
+        </div>
+        <div class="ntk-prog" title="Успешно / ошибки">
+          <div class="ntk-prog-ok news-prog-ok" style="width: {{ p.ok_pct|default(0) }}%;"></div>
+          <div class="ntk-prog-fail news-prog-fail" style="width: {{ p.fail_pct|default(0) }}%;"></div>
+        </div>
+      </div>
+
+      <div class="ntk-metrics">
+        <div class="ntk-metric is-ok">
+          <div class="ntk-metric-lbl">Успешно</div>
+          <div class="ntk-metric-val news-task-sent">{{ sent }}</div>
+        </div>
+        <div class="ntk-metric is-fail">
+          <div class="ntk-metric-lbl">Не успешно</div>
+          <div class="ntk-metric-val news-task-failed">{{ failed }}</div>
+        </div>
+      </div>
+
+      <p class="news-task-empty ntk-alert ntk-raise{% if not p.empty_journal or sent or failed or done %} hidden{% endif %}">
+        Журнал пуст — новость, скорее всего, никому не ушла. Запустите заново из «Клиенты».
+      </p>
+
+      {% if current_user.is_admin and task.status in ['running', 'paused'] %}
+      <div class="ntk-actions ntk-raise news-task-controls">
+        {% if task.status == 'running' %}
+        <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm news-task-act" data-action="pause">
+          <i data-lucide="pause" class="w-3.5 h-3.5"></i> Остановить
+        </button>
+        {% else %}
+        <button type="button" class="tw-btn tw-btn-primary tw-btn-sm news-task-act" data-action="resume">
+          <i data-lucide="play" class="w-3.5 h-3.5"></i> Запустить
+        </button>
+        {% endif %}
+        <button type="button" class="tw-btn tw-btn-danger tw-btn-sm news-task-act" data-action="cancel">
+          <i data-lucide="square" class="w-3.5 h-3.5"></i> Прекратить
+        </button>
+      </div>
+      {% endif %}
+
+      {% if task.news_text %}
+      <p class="ntk-preview">{{ task.news_text }}</p>
+      {% else %}
+      <p class="ntk-preview is-empty">Текст новости в этой записи не сохранён</p>
+      {% endif %}
+
+      <div class="ntk-foot">
+        <div class="ntk-foot-meta">
+          <div>{{ task.created_at|msk_datetime }}</div>
+          {% if task.completed_at %}<div class="news-task-completed">Готово: {{ task.completed_at|msk_datetime }}</div>{% endif %}
+        </div>
+        <span class="ntk-open">
+          Открыть
+          <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+        </span>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+
+  {% else %}
+  <div class="rounded-[var(--radius-card)] border border-dashed border-[rgb(var(--admin-border))] py-14 px-4 text-center">
+    <div class="mx-auto w-11 h-11 rounded-xl flex items-center justify-center mb-3"
+         style="background: rgb(var(--admin-brand-rgb) / .12); color: var(--color-brand-500);">
+      <i data-lucide="megaphone" class="w-5 h-5"></i>
+    </div>
+    <p class="text-[14px] font-semibold tw-text-base2">Пока нет рассылок</p>
+    <p class="text-[13px] tw-text-muted2 mt-1 max-w-sm mx-auto">Выберите клиентов на странице «Клиенты» и отправьте новость — она появится здесь.</p>
+    <a href="{{ url_for('admin.users_list') }}" class="tw-btn tw-btn-primary tw-btn-sm mt-4">
+      <i data-lucide="users" class="w-3.5 h-3.5"></i>
+      К клиентам
+    </a>
+  </div>
+  {% endif %}
+
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  if (window.adminRenderLucide) window.adminRenderLucide();
+
+  const root = document.getElementById('newsTasksRoot');
+  const cleanupBtn = document.getElementById('cleanup-tasks-btn');
+  const STATUS_LABEL = {
+    running: 'Выполняется',
+    paused: 'Пауза',
+    completed: 'Готово',
+    cancelled: 'Прекращена',
+    failed: 'Ошибка'
+  };
+
+  function applyProgress(card, t) {
+    const p = t.progress || {};
+    const sent = p.sent != null ? p.sent : (t.success_count || 0);
+    const failed = p.failed != null ? p.failed : (t.failed_count || 0);
+    const done = p.done != null ? p.done : (sent + failed);
+    const total = p.total != null ? p.total : (t.user_count || 0);
+    const queued = p.queued != null ? p.queued : ((p.pending || 0) + (p.in_flight || 0));
+    const pct = total ? Math.round((p.done_pct != null ? p.done_pct : (100 * done / total))) : 0;
+    const okEl = card.querySelector('.news-task-sent');
+    const failEl = card.querySelector('.news-task-failed');
+    const doneEl = card.querySelector('.news-task-done');
+    const totalEl = card.querySelector('.news-task-total');
+    const queuedEl = card.querySelector('.news-task-queued');
+    const pctEl = card.querySelector('.news-task-pct');
+    const emptyEl = card.querySelector('.news-task-empty');
+    const okBar = card.querySelector('.news-prog-ok');
+    const failBar = card.querySelector('.news-prog-fail');
+    const stEl = card.querySelector('.news-task-status');
+    if (okEl) okEl.textContent = sent;
+    if (failEl) failEl.textContent = failed;
+    if (doneEl) doneEl.textContent = done;
+    if (totalEl) totalEl.textContent = total;
+    if (pctEl) pctEl.textContent = pct + '%';
+    if (queuedEl) {
+      queuedEl.textContent = queued ? (' · очередь ' + queued) : '';
+      queuedEl.classList.toggle('hidden', !queued);
+    }
+    const showEmpty = !!(p.empty_journal && sent === 0 && failed === 0 && done === 0);
+    if (emptyEl) emptyEl.classList.toggle('hidden', !showEmpty);
+    if (okBar) okBar.style.width = (p.ok_pct || 0) + '%';
+    if (failBar) failBar.style.width = (p.fail_pct || 0) + '%';
+    if (stEl && t.status) {
+      stEl.textContent = STATUS_LABEL[t.status] || t.status;
+      stEl.className = 'news-task-status ntk-badge is-' + t.status;
+    }
+    card.dataset.status = t.status || '';
+  }
+
+  async function pollProgress() {
+    if (!root) return;
+    try {
+      const r = await fetch(root.dataset.progressUrl, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+      const d = await r.json();
+      if (!d.ok || !d.tasks) return;
+      const map = {};
+      d.tasks.forEach(function (t) { map[t.task_id] = t; });
+      document.querySelectorAll('.news-task-card').forEach(function (card) {
+        const t = map[card.dataset.taskId];
+        if (t) applyProgress(card, t);
+      });
+    } catch (e) {}
+  }
+
+  pollProgress();
+  if (document.querySelector('.news-task-card[data-status="running"], .news-task-card[data-status="paused"]')) {
+    setInterval(pollProgress, 2000);
+  }
+
+  document.querySelectorAll('.news-task-act').forEach(function (btn) {
+    btn.addEventListener('click', async function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const card = btn.closest('.news-task-card');
+      const action = btn.dataset.action;
+      if (action === 'cancel' && !confirm('Прекратить рассылку? Оставшимся новость не уйдёт.')) return;
+      const url = root.dataset.controlTpl.replace('__ID__', encodeURIComponent(card.dataset.taskId));
+      btn.disabled = true;
+      try {
+        const r = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+          body: JSON.stringify({ action: action })
+        });
+        const d = await r.json();
+        if (!d.ok) throw new Error(d.error || 'Ошибка');
+        if (window.adminToast) window.adminToast('Готово', 'success');
+        setTimeout(function () { location.reload(); }, 400);
+      } catch (err) {
+        if (window.adminToast) window.adminToast(err.message || String(err), 'error');
+        else alert(err.message || err);
+        btn.disabled = false;
+      }
+    });
+  });
+
+  async function runCleanup(btn, url, confirmText) {
+    if (!btn || !url) return;
+    if (!confirm(confirmText)) return;
+    btn.disabled = true;
+    const spin = '<span class="inline-block w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin mr-1 align-middle"></span>';
+    const orig = btn.innerHTML;
+    btn.innerHTML = spin + ' Очистка…';
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'X-Requested-With': 'XMLHttpRequest', 'Content-Type': 'application/json' }
+      });
+      const data = await response.json();
+      if (data.ok) {
+        if (window.adminToast) window.adminToast(data.message || 'Готово', 'success');
+        else alert(data.message || 'Готово');
+        setTimeout(function() { location.reload(); }, 900);
+      } else {
+        if (window.adminToast) window.adminToast(data.error || 'Ошибка', 'error');
+        else alert(data.error || 'Ошибка');
+        btn.disabled = false;
+        btn.innerHTML = orig;
+        if (window.adminRenderLucide) window.adminRenderLucide();
+      }
+    } catch (error) {
+      if (window.adminToast) window.adminToast(String(error.message || error), 'error');
+      else alert(error.message || error);
+      btn.disabled = false;
+      btn.innerHTML = orig;
+      if (window.adminRenderLucide) window.adminRenderLucide();
+    }
+  }
+
+  if (cleanupBtn) {
+    cleanupBtn.addEventListener('click', function() {
+      runCleanup(cleanupBtn, '{{ url_for("admin.cleanup_old_tasks") }}', 'Удалить завершённые задачи старше 7 дней?');
+    });
+  }
+  const cleanupAllBtn = document.getElementById('cleanup-all-tasks-btn');
+  if (cleanupAllBtn) {
+    cleanupAllBtn.addEventListener('click', function() {
+      runCleanup(
+        cleanupAllBtn,
+        cleanupAllBtn.dataset.url,
+        'Удалить ВСЕ задачи рассылок? Это нельзя отменить.'
+      );
+    });
+  }
+});
+</script>
+{% endblock %}

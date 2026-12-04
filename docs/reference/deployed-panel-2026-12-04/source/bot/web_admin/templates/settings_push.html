@@ -1,0 +1,379 @@
+{% extends "base.html" %}
+{% from '_partials/page_title_icon.html' import page_title_icon %}
+{% block title %}Push-уведомления — {{ super() }}{% endblock %}
+
+{% block content %}
+<div class="tw-anim space-y-4" id="ppRoot">
+
+  <div class="flex items-end justify-between gap-3 flex-wrap pt-2">
+    <div class="min-w-0">
+      <h1 class="text-[22px] font-semibold tracking-tight tw-text-base2 flex items-center gap-2">
+        {{ page_title_icon('bell') }}
+        <span>Push-уведомления</span>
+        {% with info_key='pwa_push', info_label='Что приходит в уведомлениях' %}
+        {% include '_partials/admin_info_icon.html' %}
+        {% endwith %}
+      </h1>
+      <p class="text-[13px] tw-text-muted2 mt-1">PWA-уведомления о событиях в админке (через браузер).</p>
+    </div>
+    <span id="ppStatus" class="pp-status off"><i data-lucide="circle" class="w-3 h-3"></i><span>Проверка…</span></span>
+  </div>
+
+  <div class="sp-card">
+    <div class="sp-card-head">
+      <div class="min-w-0">
+        <div class="text-[13px] font-semibold tw-text-base2 flex items-center gap-2">
+          <i data-lucide="credit-card" class="w-4 h-4" style="color:var(--color-brand-500)"></i>
+          Push о платежах
+        </div>
+        <div class="text-[11px] tw-text-muted2 mt-1 leading-relaxed">
+          Фоновая проверка новых успешных платежей каждые 20 секунд. Нужно подписать это устройство.
+        </div>
+      </div>
+    </div>
+    <div class="sp-card-body space-y-4">
+
+      {% if not configured %}
+      <div class="pp-step warn">
+        <strong>VAPID-ключи ещё не сгенерированы.</strong>
+        При первом включении любой задачи сервер создаст ключи. Менять их без необходимости нельзя.
+      </div>
+      {% endif %}
+
+      <div class="sp-system-settings">
+        <div class="sp-toggle-row">
+          <label class="tw-switch" title="Уведомления о новых платежах">
+            <input type="checkbox" id="ppPaymentsToggle" {% if payments_enabled %}checked{% endif %}>
+            <span class="track"></span>
+            <span class="thumb"></span>
+          </label>
+          <div class="sp-toggle-text">
+            <label for="ppPaymentsToggle" class="sp-toggle-title">Уведомления о платежах</label>
+            <div class="sp-toggle-hint">
+              Заголовок «Новый платёж», в тексте — тип покупки и сумма без имени клиента.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {% if configured %}
+      <div>
+        <div class="inline-flex items-center gap-1.5 flex-wrap mb-2">
+          <span class="text-[11px] tw-text-subtle2 uppercase tracking-wider font-semibold">VAPID Subject</span>
+          {% with info_key='pwa_vapid_subject', info_label='VAPID Subject' %}
+          {% include '_partials/admin_info_icon.html' %}
+          {% endwith %}
+        </div>
+        <form id="ppSubjectForm" class="flex items-center gap-2 flex-wrap">
+          <input type="text" id="ppSubjectInput"
+                 value="{{ vapid_subject or '' }}"
+                 placeholder="https://panel.bot.ru"
+                 class="tw-input flex-1" style="min-width:200px; font-family: monospace; font-size: 12.5px;"
+                 autocomplete="off" spellcheck="false">
+          <button type="submit" class="tw-btn tw-btn-primary tw-btn-sm shrink-0">
+            <i data-lucide="check" class="w-3.5 h-3.5"></i>
+            <span>Сохранить</span>
+          </button>
+        </form>
+      </div>
+      {% endif %}
+
+      <div class="pt-3 border-t" style="border-color: rgb(var(--admin-border));">
+        <div class="flex items-center gap-2 mb-3 flex-wrap">
+          <div class="flex items-center gap-2 min-w-0 flex-1">
+            <i data-lucide="monitor-smartphone" class="w-4 h-4 shrink-0" style="color:#10b981"></i>
+            <div class="text-[13px] font-semibold tw-text-base2 truncate">Подписанные устройства</div>
+            <span class="tw-chip shrink-0" style="background:var(--admin-bg-soft);color:var(--admin-text-muted);" id="ppDeviceCount">{{ devices|length }}</span>
+          </div>
+          <div class="flex items-center gap-2 w-full sm:w-auto">
+            <button id="ppSubscribeBtn" type="button" class="tw-btn tw-btn-primary tw-btn-sm flex-1 sm:flex-none min-w-0">
+              <i data-lucide="plus" class="w-3.5 h-3.5 shrink-0"></i>
+              <span class="truncate">Подписать устройство</span>
+            </button>
+            <button id="ppTestBtn" type="button" class="tw-btn tw-btn-secondary tw-btn-sm shrink-0" {% if not devices %}disabled{% endif %}>
+              <i data-lucide="send" class="w-3.5 h-3.5"></i>
+              <span>Тест</span>
+            </button>
+          </div>
+        </div>
+
+        {% if not devices %}
+        <div class="pp-empty" id="ppDevicesEmpty">
+          <i data-lucide="bell-off" class="w-8 h-8 mx-auto mb-2 opacity-40"></i>
+          <div>Ни одно устройство ещё не подписалось.</div>
+          <div class="text-[11.5px] mt-1">Нажмите «Подписать устройство», чтобы получать уведомления здесь.</div>
+        </div>
+        {% endif %}
+
+        <div id="ppDevices">
+          {% for d in devices %}
+          <div class="pp-device" data-id="{{ d.id }}">
+            <div class="ico"><i data-lucide="monitor" class="w-3.5 h-3.5"></i></div>
+            <div class="meta">
+              <div class="font-semibold" style="color:var(--admin-text-base)">
+                {% if 'iPhone' in (d.user_agent or '') or 'iPad' in (d.user_agent or '') %}iOS / Safari
+                {% elif 'Android' in (d.user_agent or '') %}Android
+                {% elif 'Windows' in (d.user_agent or '') %}Windows
+                {% elif 'Mac OS' in (d.user_agent or '') %}macOS
+                {% elif 'Linux' in (d.user_agent or '') %}Linux
+                {% else %}Устройство{% endif %}
+              </div>
+              <div class="ua" title="{{ d.user_agent or '' }}">{{ (d.user_agent or '—')[:120] }}</div>
+              <div class="when">
+                подписано: {{ d.created_at|msk_datetime if d.created_at else '—' }}
+                {% if d.last_seen_at %} · последнее обновление: {{ d.last_seen_at|msk_datetime }}{% endif %}
+                {% if d.failed_count and d.failed_count > 0 %}
+                  <span style="color:#f43f5e"> · ошибок подряд: {{ d.failed_count }}</span>
+                {% endif %}
+              </div>
+              {% if d.last_error %}
+              <div class="text-[11px] mt-1 px-2 py-1 rounded"
+                   style="background: rgb(244 63 94 / .08); border-left: 2px solid #f43f5e;
+                          color: #f43f5e; font-family: monospace; word-break: break-word;">
+                {{ d.last_error }}
+              </div>
+              {% endif %}
+            </div>
+            <button type="button" class="tw-btn tw-btn-ghost tw-btn-icon-sm pp-device-del"
+                    data-id="{{ d.id }}" title="Отписать это устройство">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5" style="color:#f43f5e"></i>
+            </button>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<script src="{{ url_for('admin.admin_static', filename='js/admin_info.js') }}?v={{ pwa_cache_version }}"></script>
+<script src="{{ url_for('admin.admin_static', filename='info/pwa_push.js') }}?v={{ pwa_cache_version }}"></script>
+<script src="{{ url_for('admin.admin_static', filename='info/pwa_vapid_subject.js') }}?v={{ pwa_cache_version }}"></script>
+<script>
+(function ppInit() {
+  const SECRET = (() => { const p = location.pathname.split('/').filter(Boolean); return p[0] || ''; })();
+  const API = (path) => `/${SECRET}${path}`;
+  const statusEl = document.getElementById('ppStatus');
+  const subscribeBtn = document.getElementById('ppSubscribeBtn');
+  const testBtn = document.getElementById('ppTestBtn');
+  const devicesContainer = document.getElementById('ppDevices');
+  const devicesEmpty = document.getElementById('ppDevicesEmpty');
+  const deviceCountChip = document.getElementById('ppDeviceCount');
+
+  function setStatus(state, text, icon) {
+    if (!statusEl) return;
+    statusEl.className = 'pp-status ' + state;
+    statusEl.innerHTML = `<i data-lucide="${icon}" class="w-3 h-3"></i><span>${text}</span>`;
+    if (window.lucide) try { lucide.createIcons(); } catch (_) {}
+  }
+
+  function urlBase64ToUint8Array(b64) {
+    const padding = '='.repeat((4 - b64.length % 4) % 4);
+    const base64 = (b64 + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const raw = atob(base64);
+    const arr = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
+    return arr;
+  }
+
+  function toast(msg, kind) {
+    if (window.adminToast) window.adminToast(msg, kind || 'info', { duration: 2800 });
+    else console.log('[PP]', kind || 'info', msg);
+  }
+
+  const supportsPush = ('serviceWorker' in navigator) && ('PushManager' in window) && ('Notification' in window);
+  if (!supportsPush) {
+    setStatus('warn', 'Браузер не поддерживает push', 'alert-triangle');
+    if (subscribeBtn) subscribeBtn.disabled = true;
+  }
+
+  const subjectForm = document.getElementById('ppSubjectForm');
+  if (subjectForm) {
+    subjectForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const input = document.getElementById('ppSubjectInput');
+      const subject = (input?.value || '').trim();
+      if (!subject) {
+        toast('Поле не может быть пустым', 'error');
+        return;
+      }
+      const btn = subjectForm.querySelector('button[type="submit"]');
+      if (btn) btn.disabled = true;
+      try {
+        const r = await fetch(API('/api/pwa/push/subject'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ subject })
+        });
+        const data = await r.json();
+        if (!data.ok) throw new Error(data.hint || data.error || 'fail');
+        toast('VAPID subject обновлён. Push сейчас попробует отправиться заново.', 'success');
+      } catch (err) {
+        toast('Ошибка: ' + err.message, 'error');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+  }
+
+  async function toggleEvent(event, enabled, checkbox) {
+    try {
+      const r = await fetch(API('/api/pwa/push/event-toggle'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ event, enabled })
+      });
+      const data = await r.json();
+      if (!data.ok) throw new Error(data.error || 'fail');
+      return data;
+    } catch (err) {
+      checkbox.checked = !enabled;
+      toast('Ошибка: ' + err.message, 'error');
+      throw err;
+    }
+  }
+
+  const paymentsToggle = document.getElementById('ppPaymentsToggle');
+  if (paymentsToggle) {
+    paymentsToggle.addEventListener('change', async (e) => {
+      const enabled = !!e.target.checked;
+      try {
+        await toggleEvent('payments', enabled, e.target);
+        toast(enabled ? 'Уведомления о платежах включены' : 'Уведомления о платежах выключены', 'success');
+        if (enabled && supportsPush) refreshStatus();
+      } catch (_) {}
+    });
+  }
+
+  async function subscribeThisDevice() {
+    if (subscribeBtn) subscribeBtn.disabled = true;
+    try {
+      let perm = Notification.permission;
+      if (perm === 'default') perm = await Notification.requestPermission();
+      if (perm !== 'granted') {
+        toast('Вы запретили уведомления в настройках браузера', 'error');
+        return;
+      }
+      const reg = await navigator.serviceWorker.ready;
+      let cfgResp = await fetch(API('/api/pwa/push/config'), { credentials: 'same-origin' });
+      let cfg = await cfgResp.json();
+      if (!cfg.ok || !cfg.public_key) {
+        await fetch(API('/api/pwa/push/setup'), { method: 'POST', credentials: 'same-origin' });
+        cfgResp = await fetch(API('/api/pwa/push/config'), { credentials: 'same-origin' });
+        cfg = await cfgResp.json();
+      }
+      if (!cfg.ok || !cfg.public_key) {
+        toast('Сервер не настроен. Включите задачу, чтобы создать ключи.', 'error');
+        return;
+      }
+      const existing = await reg.pushManager.getSubscription();
+      if (existing) {
+        try { await existing.unsubscribe(); } catch (_) {}
+      }
+      const sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(cfg.public_key),
+      });
+      const subJson = sub.toJSON();
+      const r = await fetch(API('/api/pwa/push/subscribe'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          endpoint: subJson.endpoint,
+          keys: subJson.keys,
+          events_mask: 1,
+        })
+      });
+      const data = await r.json();
+      if (!data.ok) throw new Error(data.error || 'subscribe failed');
+      toast('Устройство подписано на уведомления', 'success');
+      setTimeout(() => location.reload(), 500);
+    } catch (err) {
+      console.error('[PP] subscribe failed:', err);
+      toast('Ошибка подписки: ' + (err.message || err), 'error');
+    } finally {
+      if (subscribeBtn) subscribeBtn.disabled = false;
+    }
+  }
+
+  if (subscribeBtn) subscribeBtn.addEventListener('click', subscribeThisDevice);
+
+  if (testBtn) testBtn.addEventListener('click', async () => {
+    testBtn.disabled = true;
+    try {
+      const r = await fetch(API('/api/pwa/push/test'), {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      const data = await r.json();
+      if (!data.ok) throw new Error(data.error || 'fail');
+      toast(`Отправлено: ${data.sent || 0}, очищено мёртвых: ${data.cleaned || 0}`, 'success');
+    } catch (err) {
+      toast('Ошибка теста: ' + err.message, 'error');
+    } finally {
+      testBtn.disabled = false;
+    }
+  });
+
+  if (devicesContainer) {
+    devicesContainer.addEventListener('click', async (e) => {
+      const btn = e.target.closest('.pp-device-del');
+      if (!btn) return;
+      const id = btn.dataset.id;
+      if (!confirm('Отписать это устройство от уведомлений?')) return;
+      btn.disabled = true;
+      try {
+        const r = await fetch(API(`/api/pwa/push/devices/${id}/delete`), {
+          method: 'POST', credentials: 'same-origin',
+        });
+        const data = await r.json();
+        if (!data.ok) throw new Error(data.error || 'fail');
+        const row = btn.closest('.pp-device');
+        if (row) row.remove();
+        const remaining = devicesContainer.querySelectorAll('.pp-device').length;
+        if (deviceCountChip) deviceCountChip.textContent = String(remaining);
+        if (remaining === 0 && devicesEmpty) devicesEmpty.style.display = '';
+        if (remaining === 0 && testBtn) testBtn.disabled = true;
+        toast('Устройство отписано', 'success');
+      } catch (err) {
+        toast('Ошибка: ' + err.message, 'error');
+        btn.disabled = false;
+      }
+    });
+  }
+
+  async function refreshStatus() {
+    if (!supportsPush) return;
+    try {
+      const r = await fetch(API('/api/pwa/push/config'), { credentials: 'same-origin' });
+      const cfg = await r.json();
+      if (!cfg.ok) {
+        setStatus('off', 'Не настроено', 'circle');
+        return;
+      }
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      const perm = Notification.permission;
+      if (perm === 'denied') {
+        setStatus('warn', 'Разрешение запрещено', 'alert-triangle');
+      } else if (sub) {
+        setStatus('ok', 'Это устройство подписано', 'check-circle-2');
+      } else {
+        setStatus('warn', 'Это устройство не подписано', 'alert-triangle');
+      }
+    } catch (e) {
+      setStatus('off', 'Недоступно', 'circle');
+    }
+  }
+  if (supportsPush) refreshStatus();
+
+  if (window.AdminInfo && typeof AdminInfo.init === 'function') {
+    AdminInfo.init(document.getElementById('ppRoot') || document);
+  }
+})();
+</script>
+{% endblock %}

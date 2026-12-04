@@ -1,0 +1,54 @@
+{
+  "port": 443,
+  "protocol": "vless",
+  "settings": {
+    "clients": [],
+    "decryption": "none",
+    "encryption": "none",
+    "testseed": [900, 500, 900, 256]
+  },
+  "streamSettings": {
+    "network": "xhttp",
+    "security": "reality",
+    "externalProxy": [],
+    "realitySettings": {
+      "show": false,
+      "xver": 0,
+      "target": "github.com:443",
+      "serverNames": ["github.com"],
+      "privateKey": "REDACTED_SECRET_VALUE",
+      "minClientVer": "",
+      "maxClientVer": "",
+      "maxTimediff": 0,
+      "shortIds": ["a1765ed7"],
+      "mldsa65Seed": "",
+      "settings": {
+        "publicKey": "REDACTED_SECRET_VALUE",
+        "fingerprint": "chrome",
+        "serverName": "",
+        "spiderX": "",
+        "mldsa65Verify": ""
+      }
+    },
+    "xhttpSettings": {
+      "path": "/",
+      "host": "",
+      "headers": {},
+      "scMaxBufferedPosts": 30,
+      "scMaxEachPostBytes": "1000000",
+      "scStreamUpServerSecs": "20-80",
+      "noSSEHeader": false,
+      "xPaddingBytes": "100-1000",
+      "mode": "auto"
+    }
+  },
+  "sniffing": {
+    "enabled": true,
+    "destOverride": ["http", "tls", "quic", "fakedns"],
+    "metadataOnly": false,
+    "routeOnly": false
+  },
+  "remark": "",
+  "enable": true
+}
+

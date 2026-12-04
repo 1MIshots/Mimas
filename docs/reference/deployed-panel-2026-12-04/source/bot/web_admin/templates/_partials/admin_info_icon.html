@@ -1,0 +1,5 @@
+{# Круглая кнопка INFO. Перед использованием подключите admin_info.js и static/info/<key>.js #}
+{# {% include '_partials/admin_info_icon.html' with info_key='sub_link_dedup' %} #}
+<button type="button" class="admin-info-btn" data-admin-info="{{ info_key }}" aria-label="Справка: {{ info_label|default('подробнее') }}">
+  <img src="{{ url_for('admin.admin_static', filename='icons/info.svg') }}?v={{ pwa_cache_version }}" alt="" width="28" height="28" draggable="false">
+</button>

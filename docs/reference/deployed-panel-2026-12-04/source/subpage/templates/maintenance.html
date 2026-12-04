@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Технические работы</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: #f5f5f5;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #333;
+            padding: 20px;
+        }
+
+        .container {
+            text-align: center;
+            max-width: 420px;
+        }
+
+        .zhdun-wrap {
+            width: min(200px, 52vw);
+            margin: 0 auto 24px;
+            animation: zhdun-wait 3s ease-in-out infinite;
+        }
+
+        .zhdun-wrap svg {
+            display: block;
+            width: 100%;
+            height: auto;
+        }
+
+        @keyframes zhdun-wait {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-5px); }
+        }
+
+        h1 {
+            font-size: 22px;
+            margin-bottom: 12px;
+            font-weight: 600;
+            color: #333;
+        }
+
+        p {
+            font-size: 15px;
+            color: #666;
+            line-height: 1.55;
+        }
+
+        @media (max-width: 600px) {
+            h1 { font-size: 19px; }
+            p { font-size: 14px; }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .zhdun-wrap { animation: none; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="zhdun-wrap" aria-hidden="true">
+            <svg viewBox="0 0 200 168" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="">
+                <!-- тень -->
+                <ellipse cx="100" cy="158" rx="62" ry="8" fill="#000" opacity="0.08"/>
+                <!-- тело ждуна -->
+                <path d="M48 118C38 96 42 68 58 52C72 38 92 34 112 38C132 42 148 56 154 74C160 92 156 112 142 124C128 136 108 142 88 140C68 138 54 130 48 118Z" fill="#9A9590"/>
+                <path d="M52 116C44 98 48 74 62 60C76 46 96 42 114 46C132 50 146 64 150 82C154 100 148 118 134 128C120 138 100 142 82 140C64 138 56 128 52 116Z" fill="#B5B0AA"/>
+                <!-- складки / брюшко -->
+                <path d="M78 128C88 134 108 136 122 130C128 127 132 122 134 116C120 124 96 126 78 128Z" fill="#8E8984" opacity="0.45"/>
+                <!-- голова -->
+                <ellipse cx="118" cy="58" rx="34" ry="28" fill="#B5B0AA"/>
+                <ellipse cx="118" cy="60" rx="30" ry="24" fill="#C4C0BA"/>
+                <!-- морда -->
+                <ellipse cx="132" cy="64" rx="14" ry="11" fill="#D8D4CE"/>
+                <!-- глаза -->
+                <circle cx="108" cy="52" r="3.2" fill="#3D3A36"/>
+                <circle cx="124" cy="52" r="3.2" fill="#3D3A36"/>
+                <circle cx="109" cy="51" r="1" fill="#fff" opacity="0.7"/>
+                <circle cx="125" cy="51" r="1" fill="#fff" opacity="0.7"/>
+                <!-- нос -->
+                <ellipse cx="138" cy="66" rx="4" ry="3" fill="#7A7570"/>
+                <!-- усики -->
+                <path d="M142 64H156M142 68H154M142 72H152" stroke="#8E8984" stroke-width="1.2" stroke-linecap="round"/>
+                <!-- ласты -->
+                <path d="M54 108C42 112 34 118 32 126C30 132 36 136 44 132C50 128 54 118 54 108Z" fill="#9A9590"/>
+                <path d="M148 118C160 122 168 128 170 136C172 142 166 146 158 142C152 138 148 128 148 118Z" fill="#9A9590"/>
+                <!-- хвост -->
+                <path d="M62 132C54 138 48 146 50 152C52 156 58 154 64 148C68 144 66 136 62 132Z" fill="#8E8984"/>
+            </svg>
+        </div>
+        <h1>Упс!</h1>
+        <p>Модуль на технических работах.<br>Попробуйте зайти позже.</p>
+    </div>
+</body>
+</html>

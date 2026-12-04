@@ -1,0 +1,356 @@
+{% extends "base.html" %}
+{% block title %}{% if already_auth %}Уже войдено{% elif step == 'code' %}Введите код{% else %}Войти{% endif %} — {{ project_name }}{% endblock %}
+
+{% block head %}{% endblock %}
+
+{% block content %}
+<div class="flex items-center justify-center min-h-[calc(100vh-10rem)] px-5 py-16">
+  <div class="w-full max-w-[400px]">
+
+    {% if already_auth %}
+
+    <div class="mb-10 text-center">
+      <div class="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 flex items-center justify-center mb-6 mx-auto">
+        <svg class="w-6 h-6 text-emerald-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+        </svg>
+      </div>
+      <h1 class="text-[26px] font-bold tracking-tight text-primary mb-2">Вы уже вошли</h1>
+      <p class="text-[15px] text-secondary">Перейдите в кабинет или выйдите для смены аккаунта</p>
+    </div>
+
+    <div class="space-y-3">
+      <a href="/cabinet" class="btn btn-primary w-full text-[15px] py-3.5">
+        Перейти в кабинет
+      </a>
+      <a href="/auth/logout" hx-boost="false" class="btn btn-ghost w-full text-[15px] py-3.5 text-secondary">
+        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15M12 9l-3 3m0 0l3 3m-3-3h12.75"/></svg>
+        Выйти / Сменить аккаунт
+      </a>
+    </div>
+
+    {% elif step == 'code' %}
+
+    <div class="mb-10">
+      <div class="w-12 h-12 rounded-2xl bg-surface-2 flex items-center justify-center mb-6">
+        <svg class="w-5 h-5 text-secondary" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21.75 6.75v10.5a2.25 2.25 0 01-2.25 2.25h-15a2.25 2.25 0 01-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25m19.5 0v.243a2.25 2.25 0 01-1.07 1.916l-7.5 4.615a2.25 2.25 0 01-2.36 0L3.32 8.91a2.25 2.25 0 01-1.07-1.916V6.75"/>
+        </svg>
+      </div>
+      <h1 class="text-[28px] font-bold tracking-tight text-primary mb-2">Введите код</h1>
+      <p class="text-[15px] text-secondary leading-relaxed">
+        Отправили 6-значный код на<br>
+        <span class="text-primary font-medium">{{ email }}</span>
+      </p>
+    </div>
+
+    {% if error %}
+    <div class="mb-5 px-4 py-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-100 dark:border-red-900/50 text-[13px] text-red-600 dark:text-red-400">
+      {{ error }}
+    </div>
+    {% endif %}
+
+    <form method="POST" action="/auth/verify-code" id="otp-form" onsubmit="otpSubmit(event)" hx-boost="false">
+      <input type="hidden" name="email" value="{{ email }}">
+      <input type="hidden" name="code" id="otp-hidden">
+      <!-- Одно поле для ввода/вставки + 6 ячеек отображения (iOS autofill, paste) -->
+      <div class="relative mb-4 h-14" id="otp-wrap">
+        <input type="text" id="otp-entry" inputmode="numeric" autocomplete="one-time-code" maxlength="6"
+               enterkeyhint="done"
+               class="absolute inset-0 z-10 w-full h-full opacity-0 cursor-text"
+               aria-label="6-значный код из письма">
+        <div class="flex gap-2 justify-center h-full pointer-events-none" id="otp-boxes">
+          {% for i in range(6) %}
+          <div class="otp-cell input-field w-11 h-14 flex items-center justify-center text-[22px] font-bold text-primary font-mono transition-shadow duration-150">
+            <span class="otp-char"></span>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      <button type="submit" id="otp-submit" disabled
+              class="btn btn-primary w-full text-[15px] py-3.5 disabled:opacity-40">
+        Войти
+      </button>
+    </form>
+
+    <div class="mt-6 px-4 py-3 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200/70 dark:border-amber-500/20 flex items-start gap-2.5">
+      <svg class="w-4 h-4 text-amber-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/></svg>
+      <p class="text-[12px] text-amber-700 dark:text-amber-300 leading-relaxed">
+        Не получили письмо? Проверьте папку <strong>Спам</strong> — иногда письма попадают туда.
+      </p>
+    </div>
+
+    <p class="mt-4 text-center text-[13px] text-tertiary">
+      Другой email?
+      <a href="/auth" class="text-primary underline underline-offset-2 hover:opacity-60 transition-opacity">Изменить</a>
+    </p>
+
+    {% else %}
+
+    {% if portal_notice or request.query_params.get('upgrade') == '1' %}
+    <div class="mb-6 rounded-2xl border border-amber-200/80 dark:border-amber-500/25 bg-amber-50/90 dark:bg-amber-500/[0.08] px-4 py-3.5">
+      <p class="text-[13px] font-semibold text-amber-900 dark:text-amber-100">{% if request.query_params.get('upgrade') == '1' %}Полный личный кабинет{% else %}Ограниченный доступ{% endif %}</p>
+      <p class="text-[12px] text-amber-800/80 dark:text-amber-100/70 leading-relaxed mt-1">
+        {% if request.query_params.get('upgrade') == '1' %}
+        Ранее вы уже пользовались полным кабинетом. Войдите по email или через Telegram / Google / Яндекс — откроется полный доступ.
+        {% else %}
+        Сейчас вы вошли по ссылке из бота. Авторизуйтесь ниже по email или через Telegram, чтобы открыть полный кабинет — или
+        <a href="/auth/logout" hx-boost="false" class="font-semibold underline underline-offset-2 hover:opacity-70">выйти</a>.
+        {% endif %}
+      </p>
+    </div>
+    {% endif %}
+
+    <div class="mb-10">
+      <div class="w-12 h-12 rounded-2xl bg-surface-2 flex items-center justify-center mb-6">
+        <svg class="w-5 h-5 text-secondary" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z"/>
+        </svg>
+      </div>
+      <h1 class="text-[28px] font-bold tracking-tight text-primary mb-2">{% if portal_notice %}Войти в полный аккаунт{% else %}Войти{% endif %}</h1>
+      <p class="text-[15px] text-secondary">
+        Введите email — пришлём код для входа
+      </p>
+    </div>
+
+    {% if error %}
+    <div class="mb-5 px-4 py-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-100 dark:border-red-900/50 text-[13px] text-red-600 dark:text-red-400">
+      {{ error }}
+    </div>
+    {% endif %}
+
+    <div id="last-email-hint" class="hidden mb-5 rounded-2xl border border-hairline bg-surface-2 px-4 py-3.5">
+      <p class="text-[12px] text-secondary leading-relaxed mb-2.5">
+        Ранее вы входили с этого email
+      </p>
+      <button type="button" id="last-email-btn"
+              class="w-full text-left rounded-xl border border-hairline bg-surface px-3.5 py-2.5 font-medium text-[14px] text-primary truncate hover:border-hairline-strong transition-all duration-200 active:scale-[0.99]"
+              title="Скопировать и подставить в поле">
+      </button>
+      <p class="text-[11px] text-tertiary mt-2">Нажмите — подставим в поле ниже</p>
+    </div>
+
+    <form method="POST" action="/auth/send" id="auth-email-form" class="space-y-3" onsubmit="setLoading(this,'Отправляем...')" hx-boost="false">
+      <input
+        type="email" name="email" id="auth-email-input" placeholder="redacted@example.invalid" required autofocus autocomplete="email"
+        class="input-field px-4 py-3.5 text-[15px]"
+      >
+      {% if captcha_provider|default('') == 'ddg' and captcha_site_key %}
+      <div class="yandex-captcha-wrap w-fit max-w-full mx-auto">
+        <div class="ddg-captcha-container" data-sitekey="{{ captcha_site_key }}"></div>
+      </div>
+      {% elif captcha_site_key %}
+      <div class="yandex-captcha-wrap w-fit max-w-full mx-auto">
+        <div id="yandex-captcha-container"></div>
+      </div>
+      {% endif %}
+      <button type="submit" class="btn btn-primary w-full text-[15px] py-3.5 disabled:opacity-50">
+        Получить код
+      </button>
+    </form>
+
+    <p class="mt-6 text-center text-[12px] text-tertiary">
+      Нет аккаунта — создастся автоматически
+    </p>
+
+    {% if google_enabled or yandex_enabled or telegram_oidc_enabled or bot_username %}
+    <div class="flex items-center gap-3 my-6">
+      <div class="flex-1 h-px border-t border-hairline"></div>
+      <span class="text-[12px] text-tertiary shrink-0">или</span>
+      <div class="flex-1 h-px border-t border-hairline"></div>
+    </div>
+
+    <div class="space-y-3">
+      {% if google_enabled %}
+      <a href="/auth/google" hx-boost="false"
+         style="-webkit-tap-highlight-color:transparent;cursor:pointer"
+         class="flex items-center justify-center gap-3 w-full border border-black/[0.1] dark:border-white/[0.1] bg-white dark:bg-white/[0.04] hover:bg-black/[0.03] dark:hover:bg-white/[0.07] text-black dark:text-white text-[15px] font-medium py-3.5 rounded-full active:scale-[0.98] transition-all duration-200 cursor-pointer">
+        <svg class="w-5 h-5 flex-shrink-0" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+          <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
+          <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
+          <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z" fill="#FBBC05"/>
+          <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
+        </svg>
+        Войти через Google
+      </a>
+      {% endif %}
+
+      {% if yandex_enabled %}
+      <a href="/auth/yandex" hx-boost="false"
+         style="-webkit-tap-highlight-color:transparent;cursor:pointer"
+         class="flex items-center justify-center gap-3 w-full border border-black/[0.1] dark:border-white/[0.1] bg-white dark:bg-white/[0.04] hover:bg-black/[0.03] dark:hover:bg-white/[0.07] text-black dark:text-white text-[15px] font-medium py-3.5 rounded-full active:scale-[0.98] transition-all duration-200 cursor-pointer">
+        <svg class="w-5 h-5 flex-shrink-0" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+          <circle cx="12" cy="12" r="12" fill="#FC3F1D"/>
+          <path d="M13.32 7.2h-1.1c-1.38 0-2.1.66-2.1 1.74 0 1.22.52 1.84 1.6 2.56l.9.6-2.6 3.9H8.14l2.4-3.56c-1.38-.98-2.16-1.94-2.16-3.42 0-1.96 1.36-3.22 3.8-3.22h2.96v10.2H13.3V7.2z" fill="#fff"/>
+        </svg>
+        Войти через Яндекс
+      </a>
+      {% endif %}
+
+      {% if telegram_oidc_enabled %}
+      <a href="/auth/telegram" hx-boost="false"
+         style="-webkit-tap-highlight-color:transparent;cursor:pointer"
+         class="flex items-center justify-center gap-3 w-full border border-black/[0.1] dark:border-white/[0.1] bg-[#2AABEE] hover:bg-[#229ED9] text-white text-[15px] font-medium py-3.5 rounded-full active:scale-[0.98] transition-all duration-200 cursor-pointer">
+        <svg class="w-5 h-5 flex-shrink-0" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="currentColor">
+          <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69a.2.2 0 00-.05-.18c-.06-.05-.14-.03-.21-.02-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .38z"/>
+        </svg>
+        Войти через Telegram
+      </a>
+      <p class="text-center text-[11px] text-tertiary">
+        Войдите через Telegram — данные подписки подтянутся автоматически
+      </p>
+      {% elif bot_username %}
+      <div id="tg-widget-wrap" class="flex justify-center min-h-[48px] items-center">
+        <div id="tg-skeleton" class="tg-skeleton"></div>
+      </div>
+      <p id="tg-widget-note" class="text-center text-[11px] text-tertiary">
+        Войдите через Telegram — данные подписки подтянутся автоматически
+      </p>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    {% endif %}
+
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+{% if bot_username and not step %}
+<script>
+// Telegram Login Widget — загружается только на шаге email
+window.onTelegramAuth = function(user) {
+  var btn = document.getElementById('tg-login-btn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Входим...'; }
+
+  fetch('/auth/telegram', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(user),
+    credentials: 'same-origin',
+  })
+  .then(function(r) { return r.json(); })
+  .then(function(data) {
+    if (data.ok) {
+      window.location.href = data.redirect || '/cabinet';
+    } else {
+      showToast(data.error || 'Ошибка входа через Telegram', '⚠️');
+      if (btn) { btn.disabled = false; btn.textContent = 'Войти через Telegram'; }
+    }
+  })
+  .catch(function() {
+    showToast('Ошибка соединения. Попробуйте позже.', '⚠️');
+    if (btn) { btn.disabled = false; btn.textContent = 'Войти через Telegram'; }
+  });
+};
+
+// Загружаем виджет Telegram
+(function() {
+  var wrap = document.getElementById('tg-widget-wrap');
+  if (!wrap) return;
+  var skeleton = document.getElementById('tg-skeleton');
+  var s = document.createElement('script');
+  s.async = true;
+  s.src = 'https://telegram.org/js/telegram-widget.js?22';
+  s.setAttribute('data-telegram-login', '{{ bot_username }}');
+  s.setAttribute('data-size', 'large');
+  s.setAttribute('data-onauth', 'onTelegramAuth(user)');
+  s.setAttribute('data-request-access', 'write');
+  s.setAttribute('data-radius', '12');
+  s.onload = function() {
+    if (skeleton) skeleton.style.display = 'none';
+  };
+  s.onerror = function() {
+    var divider = wrap.previousElementSibling;
+    var note = document.getElementById('tg-widget-note');
+    if (divider) divider.style.display = 'none';
+    if (note) note.style.display = 'none';
+    wrap.style.display = 'none';
+  };
+  wrap.appendChild(s);
+})();
+</script>
+{% endif %}
+
+{% if captcha_provider|default('') == 'ddg' and captcha_site_key %}
+<script src="https://captcha.ddos-guard.net/static/api.js" defer></script>
+{% elif captcha_site_key %}
+<script>
+// Yandex SmartCaptcha: theme light/dark — render + полный re-render при смене темы сайта
+(function() {
+  var SITE_KEY = {{ captcha_site_key | tojson }};
+  var widgetId = null;
+
+  function captchaTheme() {
+    return document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+  }
+
+  function destroyCaptcha() {
+    if (widgetId == null || !window.smartCaptcha) return;
+    try { window.smartCaptcha.destroy(widgetId); } catch (e) {}
+    widgetId = null;
+  }
+
+  window.initYandexCaptcha = function() {
+    var container = document.getElementById('yandex-captcha-container');
+    if (!container || !window.smartCaptcha) return;
+
+    destroyCaptcha();
+    container.innerHTML = '';
+    container.setAttribute('data-captcha-theme', captchaTheme());
+
+    widgetId = window.smartCaptcha.render(container, {
+      sitekey: SITE_KEY,
+      hl: 'ru',
+      theme: captchaTheme()
+    });
+
+    // theme в render + setTheme после монтирования iframe
+    var theme = captchaTheme();
+    var wid = widgetId;
+    [100, 400].forEach(function(ms) {
+      setTimeout(function() {
+        if (widgetId !== wid || !window.smartCaptcha) return;
+        try { window.smartCaptcha.setTheme(wid, theme); } catch (e) {}
+      }, ms);
+    });
+  };
+
+  function rerenderCaptcha() {
+    clearTimeout(window._captchaRerenderTimer);
+    window._captchaRerenderTimer = setTimeout(function() {
+      window.initYandexCaptcha();
+    }, 80);
+  }
+
+  window.addEventListener('site-theme-change', rerenderCaptcha);
+
+  // На случай если тема меняется не только через toggleTheme
+  try {
+    new MutationObserver(function() {
+      var el = document.getElementById('yandex-captcha-container');
+      if (!el) return;
+      var t = captchaTheme();
+      if (el.getAttribute('data-captcha-theme') !== t) rerenderCaptcha();
+    }).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+  } catch (e) {}
+
+  if (!document.querySelector('script[src*="smartcaptcha"]')) {
+    var s = document.createElement('script');
+    s.src = 'https://smartcaptcha.cloud.yandex.ru/captcha.js?render=onload&onload=initYandexCaptcha';
+    s.defer = true;
+    document.head.appendChild(s);
+  } else if (window.smartCaptcha) {
+    window.initYandexCaptcha();
+  }
+})();
+</script>
+{% endif %}
+<script>
+function setLoading(form, label) {
+  var btn = form.querySelector('button[type="submit"]');
+  if (btn) { btn.disabled = true; btn.textContent = label; }
+}
+</script>
+{% endblock %}

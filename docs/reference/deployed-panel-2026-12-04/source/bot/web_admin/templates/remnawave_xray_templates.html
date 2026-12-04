@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% from '_partials/page_title_icon.html' import page_title_icon %}
+{% block title %}Шаблоны Xray JSON — {{ super() }}{% endblock %}
+
+{% block content %}
+<div class="tw-anim space-y-4" id="rxtList">
+  <div class="flex items-end justify-between gap-3 flex-wrap pt-2">
+    <div class="min-w-0">
+      <h1 class="text-[22px] font-semibold tracking-tight tw-text-base2 flex items-center gap-2">
+        {{ page_title_icon('braces') }}
+        <span>Шаблоны Xray JSON</span>
+      </h1>
+      <p class="text-[13px] text-muted2 mt-1">Шаблоны подписки типа XRAY_JSON. Advanced — те, где в JSON есть injectHosts.</p>
+    </div>
+    <a href="{{ url_for('admin.remnawave_xray_template_new') }}" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5">
+      <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+      <span>Новый шаблон</span>
+    </a>
+  </div>
+
+  {% if error %}
+  <div class="tw-surface rounded-[var(--radius-card)] p-4 border-l-4"
+       style="border-left-color: #ef4444; background: rgb(239 68 68 / .06);">
+    <div class="text-[13px] text-muted2 break-words">{{ error }}</div>
+  </div>
+  {% endif %}
+
+  {% if templates %}
+  <div class="tw-surface rounded-[var(--radius-card)] p-3">
+    <div class="rw-filter-tabs-row">
+      <span class="rw-filter-tabs-lbl">Вид</span>
+      <div class="rw-provider-tabs-scroll">
+        <div id="rxtTabs" class="rw-provider-tabs" role="tablist"></div>
+      </div>
+    </div>
+  </div>
+  <div id="rxtGrid" class="rxt-cards">
+    {% for tpl in templates %}
+    <a class="rxt-card tw-card" href="{{ url_for('admin.remnawave_xray_template_edit', template_uuid=tpl.uuid) }}" data-advanced="{{ '1' if tpl.advanced else '0' }}">
+      <div class="rxt-card-head">
+        <h3 class="rxt-card-name" title="{{ tpl.name }}">{{ tpl.name }}</h3>
+        {% if tpl.advanced %}
+        <span class="rws-chip rws-chip-traffic">Advanced</span>
+        {% else %}
+        <span class="rws-chip rws-chip-renew">JSON</span>
+        {% endif %}
+      </div>
+      {% if tpl.outboundProxy %}
+      <div class="text-[12px] tw-text-muted2">Outbound proxy · addVirtualHostAsOutbound</div>
+      {% endif %}
+      {% if tpl.advanced %}
+      <div class="rxt-groups">
+        {% for group in tpl.groups[:3] %}
+        <span class="rws-tag">{{ group.type or 'selector' }}{% if group.tag %} · {{ group.tag }}{% endif %}</span>
+        {% endfor %}
+        {% if tpl.groups|length > 3 %}
+        <span class="rws-tag">+{{ tpl.groups|length - 3 }}</span>
+        {% endif %}
+      </div>
+      <div class="rxt-stats">
+        {% if tpl.uuidCount %}
+        <span>в панели <b>{{ tpl.boundCount }}</b></span>
+        {% if tpl.missingCount %}
+        <span class="rxt-miss">нет хоста <b>{{ tpl.missingCount }}</b></span>
+        {% else %}
+        <span>все UUID на месте</span>
+        {% endif %}
+        {% else %}
+        <span>списка UUID нет</span>
+        {% endif %}
+      </div>
+      {% else %}
+      <div class="text-[12px] tw-text-muted2">Обычный шаблон, без injectHosts.</div>
+      {% endif %}
+    </a>
+    {% endfor %}
+  </div>
+  <div id="rxtEmpty" class="hidden tw-surface rounded-[var(--radius-card)] px-4 py-8 text-center text-[13px] tw-text-muted2"></div>
+  {% elif not error %}
+  <div class="tw-surface rounded-[var(--radius-card)] px-4 py-8 text-center text-[13px] tw-text-muted2">Шаблонов XRAY_JSON пока нет.</div>
+  {% endif %}
+</div>
+<script type="application/json" id="rxtCounts">{{ {'plain': (templates|selectattr('advanced', 'equalto', false)|list|length), 'advanced': (templates|selectattr('advanced')|list|length)}|tojson }}</script>
+<script src="{{ url_for('admin.admin_static', filename='js/rw_xray_templates.js') }}?v={{ pwa_cache_version }}"></script>
+{% endblock %}

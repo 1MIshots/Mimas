@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Перенаправление...</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+            padding: 24px;
+            background: #1a1a1a;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        .container {
+            max-width: 500px;
+            width: 100%;
+            background: #2d2d2d;
+            border-radius: 16px;
+            padding: 40px 24px;
+            text-align: center;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+            border: 1px solid #3d3d3d;
+        }
+        
+        .icon {
+            font-size: 64px;
+            margin-bottom: 24px;
+            animation: pulse 2s ease-in-out infinite;
+        }
+        
+        @keyframes pulse {
+            0%, 100% {
+                transform: scale(1);
+                opacity: 1;
+            }
+            50% {
+                transform: scale(1.1);
+                opacity: 0.8;
+            }
+        }
+        
+        h1 {
+            color: #ffffff;
+            font-size: 24px;
+            font-weight: 600;
+            margin-bottom: 16px;
+        }
+        
+        .loading-text {
+            color: #b0b0b0;
+            font-size: 16px;
+            margin-bottom: 32px;
+        }
+        
+        .warning-box {
+            background: #3a2a1f;
+            border: 1px solid #ff9800;
+            border-radius: 12px;
+            padding: 16px;
+            margin-top: 24px;
+            text-align: left;
+        }
+        
+        .warning-box .warning-icon {
+            color: #ff9800;
+            font-size: 20px;
+            margin-right: 8px;
+            vertical-align: middle;
+        }
+        
+        .warning-box .warning-text {
+            color: #ffb74d;
+            font-size: 14px;
+            line-height: 1.5;
+        }
+        
+        .warning-box .support-link {
+            color: #4fc3f7;
+            text-decoration: none;
+            font-weight: 500;
+            margin-top: 8px;
+            display: inline-block;
+        }
+        
+        .warning-box .support-link:hover {
+            text-decoration: underline;
+        }
+        
+        #fallback {
+            display: none;
+            margin-top: 24px;
+            padding-top: 24px;
+            border-top: 1px solid #3d3d3d;
+        }
+        
+        #fallback p {
+            color: #b0b0b0;
+            font-size: 14px;
+            margin-bottom: 12px;
+        }
+        
+        #fallback a {
+            color: #4fc3f7;
+            text-decoration: none;
+            font-weight: 500;
+            padding: 10px 20px;
+            background: #3d3d3d;
+            border-radius: 8px;
+            display: inline-block;
+            transition: background 0.2s;
+        }
+        
+        #fallback a:hover {
+            background: #4d4d4d;
+        }
+        
+        .manual-instruction {
+            margin-top: 32px;
+            padding-top: 32px;
+            border-top: 1px solid #3d3d3d;
+        }
+        
+        .manual-instruction h2 {
+            color: #ffffff;
+            font-size: 18px;
+            font-weight: 600;
+            margin-bottom: 16px;
+            text-align: left;
+        }
+        
+        .copy-section {
+            background: #3d3d3d;
+            border-radius: 12px;
+            padding: 16px;
+            margin-bottom: 20px;
+            text-align: left;
+        }
+        
+        .copy-section p {
+            color: #b0b0b0;
+            font-size: 14px;
+            margin-bottom: 12px;
+        }
+        
+        .copy-button-wrapper {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        
+        .copy-btn {
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            padding: 12px 24px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.2s;
+            white-space: nowrap;
+        }
+        
+        .copy-btn:hover {
+            background: #5568d3;
+        }
+        
+        .copy-btn:active {
+            background: #4a5bc4;
+        }
+        
+        .copy-btn.copied {
+            background: #34c759;
+        }
+        
+        .copy-success-message {
+            color: #34c759;
+            font-size: 14px;
+            margin-top: 8px;
+            text-align: center;
+            display: none;
+        }
+        
+        .copy-success-message.show {
+            display: block;
+        }
+        
+        .instruction-text {
+            color: #b0b0b0;
+            font-size: 14px;
+            margin-bottom: 16px;
+            text-align: left;
+        }
+        
+        .instruction-image {
+            width: 100%;
+            max-width: 100%;
+            height: auto;
+            border-radius: 12px;
+            border: 1px solid #3d3d3d;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="icon">🚀</div>
+        <h1>Открываем приложение...</h1>
+        <p class="loading-text">Пожалуйста, подождите</p>
+        
+        {% if support_link %}
+        <div class="warning-box">
+            <span class="warning-icon">⚠️</span>
+            <span class="warning-text">
+                Если ничего не происходит, обратитесь в <a href="{{ support_link }}" class="support-link" target="_blank">поддержку</a>.
+            </span>
+        </div>
+        {% else %}
+        <div class="warning-box">
+            <span class="warning-icon">⚠️</span>
+            <span class="warning-text">
+                Если ничего не происходит, обратитесь в поддержку.
+            </span>
+        </div>
+        {% endif %}
+        
+        <div id="fallback">
+            <p>Если приложение не открылось автоматически:</p>
+            <a href="{{ target }}" id="fallback-link">Нажмите сюда для открытия</a>
+        </div>
+        
+        {% if REDACTED_CONFIG_VALUE_url %}
+        <div class="manual-instruction">
+            <h2>Не добавляется подписка?</h2>
+            <div class="copy-section">
+                <p>1) Скопируйте Вашу подписку:</p>
+                <div class="copy-button-wrapper">
+                    <button class="copy-btn" id="copy-REDACTED_CONFIG_VALUE-btn" onclick="copySubscription()">
+                        <span id="copy-btn-text">📋 Копировать</span>
+                    </button>
+                </div>
+                <div class="copy-success-message" id="copy-success-message">✅ Успешно скопирована</div>
+            </div>
+            <p class="instruction-text">2) Вставьте её вручную в {{ app_name }} как указано на изображении ниже:</p>
+            <img src="/static/apps.png" alt="Инструкция по добавлению подписки" class="instruction-image">
+        </div>
+        {% endif %}
+    </div>
+    
+    <script>
+        // Сохраняем URL подписки в переменной
+        var REDACTED_CONFIG_VALUEUrl = "{{ REDACTED_CONFIG_VALUE_url }}";
+        
+        function copySubscription() {
+            if (!REDACTED_CONFIG_VALUEUrl) {
+                alert('URL подписки не найден');
+                return;
+            }
+            
+            const copyBtn = document.getElementById('copy-REDACTED_CONFIG_VALUE-btn');
+            const copyBtnText = document.getElementById('copy-btn-text');
+            const successMessage = document.getElementById('copy-success-message');
+            
+            if (navigator.clipboard && window.isSecureContext) {
+                navigator.clipboard.writeText(REDACTED_CONFIG_VALUEUrl).then(function() {
+                    copyBtn.classList.add('copied');
+                    copyBtnText.textContent = '✅ Скопировано';
+                    successMessage.classList.add('show');
+                    setTimeout(function() {
+                        copyBtn.classList.remove('copied');
+                        copyBtnText.textContent = '📋 Копировать';
+                        successMessage.classList.remove('show');
+                    }, 2000);
+                }).catch(function(err) {
+                    console.error('Ошибка копирования:', err);
+                    fallbackCopy(REDACTED_CONFIG_VALUEUrl);
+                });
+            } else {
+                fallbackCopy(REDACTED_CONFIG_VALUEUrl);
+            }
+        }
+        
+        function fallbackCopy(text) {
+            const textArea = document.createElement('textarea');
+            textArea.value = text;
+            textArea.style.position = 'fixed';
+            textArea.style.left = '-9999px';
+            document.body.appendChild(textArea);
+            textArea.focus();
+            textArea.select();
+            try {
+                const successful = document.execCommand('copy');
+                if (successful) {
+                    const copyBtn = document.getElementById('copy-REDACTED_CONFIG_VALUE-btn');
+                    const copyBtnText = document.getElementById('copy-btn-text');
+                    const successMessage = document.getElementById('copy-success-message');
+                    copyBtn.classList.add('copied');
+                    copyBtnText.textContent = '✅ Скопировано';
+                    successMessage.classList.add('show');
+                    setTimeout(function() {
+                        copyBtn.classList.remove('copied');
+                        copyBtnText.textContent = '📋 Копировать';
+                        successMessage.classList.remove('show');
+                    }, 2000);
+                } else {
+                    alert('Не удалось скопировать. Пожалуйста, попробуйте еще раз.');
+                }
+            } catch (err) {
+                alert('Не удалось скопировать. Пожалуйста, попробуйте еще раз.');
+            }
+            document.body.removeChild(textArea);
+        }
+        
+        window.onload = function() {
+            var target = "{{ target }}";
+            var fallbackEl = document.getElementById('fallback');
+            var fallbackLink = document.getElementById('fallback-link');
+            
+            // Пытаемся открыть приложение
+            try {
+                window.location.href = target;
+            } catch(e) {
+                console.error('Ошибка редиректа:', e);
+            }
+            
+            // Показываем fallback ссылку через 1.5 секунды
+            setTimeout(function() {
+                fallbackEl.style.display = 'block';
+            }, 1500);
+        };
+    </script>
+</body>
+</html>
+

@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% from '_partials/page_title_icon.html' import page_title_icon %}
+{% block title %}Заметки — {{ super() }}{% endblock %}
+
+{% block content %}
+<div class="tw-anim space-y-4" id="notesRoot"
+     data-create-url="{{ url_for('admin.notes_create') }}"
+     data-item-url="{{ url_for('admin.notes_mutate', note_id=0) }}"
+     data-reorder-url="{{ url_for('admin.notes_reorder') }}">
+  <div class="flex items-end justify-between gap-3 flex-wrap pt-2">
+    <div class="min-w-0">
+      <h1 class="text-[22px] font-semibold tracking-tight tw-text-base2 flex items-center gap-2">
+        {{ page_title_icon('sticky-note') }}
+        <span>Заметки</span>
+      </h1>
+      <p class="text-[13px] tw-text-muted2 mt-1" id="notesLead">Общая доска. Закреплённые держатся сверху.</p>
+    </div>
+    <button type="button" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5" id="notesCreate">
+      <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+      <span>Новая заметка</span>
+    </button>
+  </div>
+
+  {% if error %}
+  <div class="tw-surface rounded-[var(--radius-card)] p-4 text-[13px] tw-text-muted2">{{ error }}</div>
+  {% endif %}
+
+  <div class="tw-surface rounded-[var(--radius-card)] p-3 flex flex-col gap-2.5">
+    <div class="relative max-w-sm">
+      <i data-lucide="search" class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 tw-text-muted2 pointer-events-none"></i>
+      <input type="search" id="notesSearch" class="tw-input tw-input-with-icon" placeholder="Заголовок, текст, тег" autocomplete="off">
+    </div>
+    <div class="rw-filter-tabs-row">
+      <span class="rw-filter-tabs-lbl">Дата</span>
+      <div class="rw-provider-tabs-scroll">
+        <div id="notesDateTabs" class="rw-provider-tabs" role="tablist"></div>
+      </div>
+    </div>
+    <div class="rw-filter-tabs-row">
+      <span class="rw-filter-tabs-lbl">Теги</span>
+      <div class="rw-provider-tabs-scroll">
+        <div id="notesTagTabs" class="rw-provider-tabs" role="tablist"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="notesBoard"></div>
+  <div id="notesEmpty" class="hidden tw-surface rounded-[var(--radius-card)] px-4 py-8 text-center text-[13px] tw-text-muted2">Заметок пока нет</div>
+</div>
+
+<div class="tw-modal" id="notesModal" role="dialog" aria-modal="true" aria-labelledby="notesTitle">
+  <div class="tw-modal-box notes-modal">
+    <div class="notes-modal-head">
+      <h3 class="notes-modal-title" id="notesTitle">Новая заметка</h3>
+      <button type="button" class="tw-btn tw-btn-ghost tw-btn-icon-sm shrink-0" id="notesClose" aria-label="Закрыть">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+    <div id="notesView" class="notes-view hidden">
+      <div class="notes-paper">
+        <div id="notesViewBody" class="notes-view-body"></div>
+      </div>
+      <div class="notes-view-meta">
+        <div id="notesViewTags" class="note-tags"></div>
+        <div id="notesViewWhen" class="notes-view-when"></div>
+      </div>
+      <div class="notes-view-actions">
+        <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5" id="notesCopy">
+          <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+          <span>Копировать</span>
+        </button>
+        <div class="flex gap-2 ml-auto">
+          <button type="button" class="tw-btn tw-btn-ghost tw-btn-sm" id="notesViewClose">Закрыть</button>
+          <button type="button" class="tw-btn tw-btn-primary tw-btn-sm" id="notesToEdit">Редактировать</button>
+        </div>
+      </div>
+    </div>
+    <form id="notesForm" class="px-5 py-4 flex flex-col gap-3">
+      <div id="notesError" class="notes-error hidden"></div>
+      <label>
+        <span class="tw-label">Заголовок</span>
+        <input class="tw-input" id="notesTitleInput" maxlength="120" required autocomplete="off">
+      </label>
+      <label>
+        <span class="tw-label">Текст</span>
+        <textarea class="notes-area" id="notesBody" maxlength="8000" rows="8" placeholder="Что нужно не забыть"></textarea>
+      </label>
+      <div>
+        <span class="tw-label">Цвет плитки</span>
+        <div class="notes-colors" id="notesColors"></div>
+      </div>
+      <div>
+        <span class="tw-label">Теги</span>
+        <input class="tw-input" id="notesTags" placeholder="через запятую, до 8" autocomplete="off">
+        <div class="notes-tag-pick" id="notesTagPick"></div>
+      </div>
+      <div class="notes-pin-row">
+        <label class="tw-switch">
+          <input type="checkbox" id="notesPinned">
+          <span class="track"></span>
+          <span class="thumb"></span>
+        </label>
+        <label for="notesPinned" class="text-[13px] font-medium tw-text-base2">Закрепить сверху</label>
+      </div>
+      <div class="text-[12px] tw-text-muted2 hidden" id="notesWhen"></div>
+      <div class="flex items-center justify-between gap-2 pt-1">
+        <button type="button" class="tw-btn tw-btn-danger tw-btn-sm hidden" id="notesDelete">Удалить</button>
+        <div class="flex gap-2 ml-auto">
+          <button type="button" class="tw-btn tw-btn-ghost tw-btn-sm" id="notesCancel">Отмена</button>
+          <button type="submit" class="tw-btn tw-btn-primary tw-btn-sm" id="notesSave">Сохранить</button>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script type="application/json" id="notesData">{{ {'notes': notes, 'colors': colors}|tojson }}</script>
+<script src="{{ url_for('admin.admin_static', filename='js/notes.js') }}?v={{ pwa_cache_version }}"></script>
+{% endblock %}

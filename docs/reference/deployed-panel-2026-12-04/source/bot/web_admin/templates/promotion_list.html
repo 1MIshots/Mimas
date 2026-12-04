@@ -1,0 +1,159 @@
+{% extends 'base.html' %}
+{% from '_partials/page_title_icon.html' import page_title_icon %}
+{% block title %}Продвижение — {{ super() }}{% endblock %}
+
+{% macro fmt_money(v) -%}
+  {%- if v is none -%}<span class="promo-dash">—</span>{%- else -%}{{ '%.0f'|format(v) }} ₽{%- endif -%}
+{%- endmacro %}
+
+{% macro source_badge_class(st) -%}
+  {%- if st in ['telegram_channel', 'telegram_ads'] -%}is-tg
+  {%- elif st in ['instagram', 'threads', 'tiktok'] -%}is-social
+  {%- elif st == 'youtube' -%}is-video
+  {%- elif st == 'outdoor' -%}is-outdoor
+  {%- elif st == 'yandex_ads' -%}is-yandex
+  {%- elif st == 'google_ads' -%}is-google
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro status_badge_class(st) -%}
+  {%- if st == 'active' -%}is-active{%- elif st == 'completed' -%}is-completed{%- elif st == 'archived' -%}is-archived{%- endif -%}
+{%- endmacro %}
+
+{% macro card_finance(c) %}
+<div class="promo-finance-strip">
+  <div class="promo-fin-cell">
+    <div class="promo-fin-val {% if c.cac is none %}is-muted{% endif %}">{% if c.cac is none %}—{% else %}{{ '%.0f'|format(c.cac) }} ₽{% endif %}</div>
+    <div class="promo-fin-lbl">CAC</div>
+  </div>
+  <div class="promo-fin-cell">
+    <div class="promo-fin-val {% if c.profit is not none %}{% if c.profit >= 0 %}is-pos{% else %}is-neg{% endif %}{% else %}is-muted{% endif %}">{{ fmt_money(c.profit) }}</div>
+    <div class="promo-fin-lbl">Прибыль</div>
+  </div>
+  <div class="promo-fin-cell">
+    <div class="promo-fin-val {% if c.romi is not none %}{% if c.romi >= 0 %}is-pos{% else %}is-neg{% endif %}{% else %}is-muted{% endif %}">
+      {% if c.romi is none %}—{% else %}{% if c.romi >= 0 %}+{% endif %}{{ '%.0f'|format(c.romi) }}%{% endif %}
+    </div>
+    <div class="promo-fin-lbl">ROMI</div>
+  </div>
+</div>
+{% if c.has_expense and c.romi is not none %}
+<div class="promo-romi-mini">
+  <div class="promo-romi-track"><div class="promo-romi-fill {{ c.romi_bar_class }}" style="width:{{ c.romi_bar_width }}%"></div></div>
+</div>
+{% else %}
+<p class="promo-no-expense">Расход не указан</p>
+{% endif %}
+{% endmacro %}
+
+{% block content %}
+<div class="tw-anim promo-page space-y-3">
+
+  <div class="flex items-center justify-between gap-3 flex-wrap pt-1">
+    <div>
+      <h1 class="text-[20px] font-semibold tracking-tight tw-text-base2 flex items-center gap-2">
+        {{ page_title_icon('megaphone') }}
+        <span>Продвижение</span>
+      </h1>
+      <p class="text-[12px] tw-text-muted2 mt-0.5">
+        Кампании с ROMI и прибылью
+        {% if not is_admin %}· только ваши{% endif %}
+      </p>
+    </div>
+    <a href="{{ url_for('admin.promotion_export_csv', period=filters.period, date_from=filters.date_from, date_to=filters.date_to, status=filter_status, source=filter_source, result=filter_result, sort=sort_key) }}"
+       class="tw-btn tw-btn-secondary tw-btn-sm">
+      <i data-lucide="download" class="w-3.5 h-3.5"></i> CSV
+    </a>
+  </div>
+
+  <div class="promo-kpi-strip">
+    <div class="promo-kpi"><div class="promo-kpi-label"><i data-lucide="megaphone"></i> Кампаний</div><div class="promo-kpi-value">{{ kpi.campaigns or 0 }}</div></div>
+    <div class="promo-kpi"><div class="promo-kpi-label"><i data-lucide="user-plus"></i> Привлечено</div><div class="promo-kpi-value">{{ kpi.invited or 0 }}</div></div>
+    <div class="promo-kpi"><div class="promo-kpi-label"><i data-lucide="credit-card"></i> Платных</div><div class="promo-kpi-value is-green">{{ kpi.paid_users or 0 }}</div></div>
+    <div class="promo-kpi"><div class="promo-kpi-label"><i data-lucide="trending-up"></i> Доход</div><div class="promo-kpi-value is-amber">{{ '%.0f'|format(kpi.revenue or 0) }} ₽</div></div>
+    <div class="promo-kpi"><div class="promo-kpi-label"><i data-lucide="wallet"></i> Расход</div><div class="promo-kpi-value">{% if kpi.expense is none %}—{% else %}{{ '%.0f'|format(kpi.expense) }} ₽{% endif %}</div></div>
+    <div class="promo-kpi"><div class="promo-kpi-label"><i data-lucide="piggy-bank"></i> Прибыль</div><div class="promo-kpi-value {% if kpi.profit is not none %}{% if kpi.profit >= 0 %}is-green{% else %}is-red{% endif %}{% endif %}">{% if kpi.profit is none %}—{% else %}{{ '%.0f'|format(kpi.profit) }} ₽{% endif %}</div></div>
+    <div class="promo-kpi"><div class="promo-kpi-label"><i data-lucide="target"></i> CAC</div><div class="promo-kpi-value">{% if kpi.avg_cac is none %}—{% else %}{{ '%.0f'|format(kpi.avg_cac) }} ₽{% endif %}</div></div>
+    <div class="promo-kpi"><div class="promo-kpi-label"><i data-lucide="percent"></i> CR</div><div class="promo-kpi-value">{% set _c = (kpi.paid_users / kpi.invited * 100) if kpi.invited else 0 %}{{ '%.1f'|format(_c) }}%</div></div>
+  </div>
+
+  <form method="get" action="{{ url_for('admin.promotion_list') }}" class="promo-toolbar">
+    <div class="promo-toolbar-field">
+      <label>Период</label>
+      <select name="period" class="tw-select" onchange="promoToggleCustom(this)">
+        <option value="all" {% if filters.period == 'all' %}selected{% endif %}>Всё время</option>
+        <option value="7d" {% if filters.period == '7d' %}selected{% endif %}>7 дней</option>
+        <option value="30d" {% if filters.period == '30d' %}selected{% endif %}>30 дней</option>
+        <option value="custom" {% if filters.period == 'custom' %}selected{% endif %}>Диапазон</option>
+      </select>
+    </div>
+    <div class="promo-toolbar-field promo-custom-dates" {% if filters.period != 'custom' %}style="display:none"{% endif %}><label>С</label><input type="date" name="date_from" value="{{ filters.date_from }}" class="tw-input"></div>
+    <div class="promo-toolbar-field promo-custom-dates" {% if filters.period != 'custom' %}style="display:none"{% endif %}><label>По</label><input type="date" name="date_to" value="{{ filters.date_to }}" class="tw-input"></div>
+    <div class="promo-toolbar-field"><label>Статус</label><select name="status" class="tw-select"><option value="">Все</option>{% for k, lbl in campaign_statuses.items() %}<option value="{{ k }}" {% if filter_status == k %}selected{% endif %}>{{ lbl }}</option>{% endfor %}</select></div>
+    <div class="promo-toolbar-field"><label>Источник</label><select name="source" class="tw-select"><option value="">Все</option>{% for k, lbl in source_types.items() %}<option value="{{ k }}" {% if filter_source == k %}selected{% endif %}>{{ lbl }}</option>{% endfor %}</select></div>
+    <div class="promo-toolbar-field"><label>Результат</label><select name="result" class="tw-select"><option value="">Все</option><option value="profitable" {% if filter_result == 'profitable' %}selected{% endif %}>Прибыльные</option><option value="unprofitable" {% if filter_result == 'unprofitable' %}selected{% endif %}>Убыточные</option></select></div>
+    <div class="promo-toolbar-field"><label>Сортировка</label><select name="sort" class="tw-select">{% for k, lbl in sort_options.items() %}<option value="{{ k }}" {% if sort_key == k %}selected{% endif %}>{{ lbl }}</option>{% endfor %}</select></div>
+    <button type="submit" class="tw-btn tw-btn-primary tw-btn-sm"><i data-lucide="filter" class="w-3.5 h-3.5"></i></button>
+  </form>
+
+  <div class="promo-add-panel">
+    <div class="text-[12px] font-semibold tw-text-base2 mb-2 flex items-center gap-2"><i data-lucide="plus-circle" class="w-3.5 h-3.5 tw-text-muted2"></i> Новая кампания</div>
+    <form method="post" action="{{ url_for('admin.promotion_add') }}" class="promo-add-grid">
+      <div><label class="text-[10px] tw-text-muted2 block mb-1">Telegram ID</label><input type="number" name="telegram_id" required min="1" class="tw-input" placeholder="ID"></div>
+      <div><label class="text-[10px] tw-text-muted2 block mb-1">Название</label><input type="text" name="name" required maxlength="120" class="tw-input" placeholder="TikTok март"></div>
+      <div><label class="text-[10px] tw-text-muted2 block mb-1">Источник</label><select name="source_type" class="tw-select w-full">{% for k, lbl in source_types.items() %}<option value="{{ k }}">{{ lbl }}</option>{% endfor %}</select></div>
+      <div><label class="text-[10px] tw-text-muted2 block mb-1">Расход ₽</label><input type="number" name="expense" min="0" step="0.01" class="tw-input" placeholder="0"></div>
+      <button type="submit" class="tw-btn tw-btn-primary tw-btn-sm promo-add-submit"><i data-lucide="plus" class="w-3.5 h-3.5"></i></button>
+    </form>
+  </div>
+
+  {% if not campaigns %}
+  <div class="tw-card p-8 text-center">
+    <i data-lucide="megaphone" class="w-7 h-7 mx-auto mb-2 tw-text-subtle2"></i>
+    <p class="text-[13px] tw-text-base2">Кампаний не найдено</p>
+  </div>
+  {% else %}
+  <div class="promo-cards-grid">
+    {% for c in campaigns %}
+    {% set card_tone = 'promo-card--neutral' %}
+    {% if c.has_expense %}
+      {% if c.profit > 0 %}{% set card_tone = 'promo-card--profit' %}
+      {% elif c.profit < 0 %}{% set card_tone = 'promo-card--loss' %}{% endif %}
+    {% endif %}
+    <a href="{{ url_for('admin.promotion_details', telegram_id=c.telegram_id) }}" class="promo-card {{ card_tone }}">
+      <div class="promo-card-top">
+        <div class="min-w-0 flex-1">
+          <div class="promo-card-title">{{ c.name }}</div>
+          <div class="promo-card-meta">
+            ID {{ c.telegram_id }}{% if c.username %} · {{ c.username }}{% endif %}
+            {% if c.expense is not none %} · {{ '%.0f'|format(c.expense) }} ₽{% endif %}
+          </div>
+          <div class="promo-card-badges">
+            <span class="promo-src-badge {{ source_badge_class(c.source_type) }}">{{ c.source_label }}</span>
+            <span class="promo-status-badge {{ status_badge_class(c.status) }}">{{ c.status_label }}</span>
+            {% if not c.user_exists %}<span class="promo-status-badge is-archived">Клиент удалён</span>{% elif c.is_blocked %}<span class="promo-status-badge is-archived">Блок</span>{% endif %}
+          </div>
+        </div>
+        <span class="promo-card-arrow"><i data-lucide="chevron-right" class="w-4 h-4"></i></span>
+      </div>
+      <div class="promo-metrics-inline">
+        <div class="promo-metric-pill"><div class="promo-metric-pill-val">{{ c.invited }}</div><div class="promo-metric-pill-lbl">Привл.</div></div>
+        <div class="promo-metric-pill"><div class="promo-metric-pill-val" style="color:#10b981">{{ c.paid_users }}</div><div class="promo-metric-pill-lbl">Платн.</div></div>
+        <div class="promo-metric-pill"><div class="promo-metric-pill-val">{{ '%.1f'|format(c.conv or 0) }}%</div><div class="promo-metric-pill-lbl">CR</div></div>
+        <div class="promo-metric-pill"><div class="promo-metric-pill-val" style="color:#f59e0b">{{ '%.0f'|format(c.revenue or 0) }}</div><div class="promo-metric-pill-lbl">₽</div></div>
+      </div>
+      {{ card_finance(c) }}
+    </a>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+
+<script>
+function promoToggleCustom(sel) {
+  var show = sel.value === 'custom';
+  document.querySelectorAll('.promo-custom-dates').forEach(function(el) { el.style.display = show ? '' : 'none'; });
+}
+if (window.lucide) try { window.lucide.createIcons(); } catch (_) {}
+</script>
+{% endblock %}

@@ -1,0 +1,567 @@
+{% extends "base.html" %}
+{% from '_partials/page_title_icon.html' import page_title_icon %}
+{% block title %}Веб-кабинет · {{ super() }}{% endblock %}
+{% block content %}
+<div class="tw-anim space-y-4 min-w-0 max-w-full wcab-page">
+  <div class="sp-card">
+    <div class="sp-card-head">
+      <div class="min-w-0">
+        <div class="text-base font-semibold text-[var(--admin-text-base)] flex items-center gap-2 mb-1">
+          {{ page_title_icon('globe') }}
+          Настройки веб-кабинет
+        </div>
+        <div class="text-xs text-[var(--admin-text-muted)] leading-relaxed">
+          Ограничения входа и регистрации на публичном сайте (<code class="font-mono">website</code>).
+          Изменения применяются сразу, без перезапуска.
+        </div>
+      </div>
+      <div class="flex flex-col items-end gap-1 shrink-0">
+        <button type="button" id="wcab-save-btn" class="tw-btn tw-btn-primary tw-btn-sm">
+          <i data-lucide="save" class="w-4 h-4"></i> Сохранить
+        </button>
+        <span id="wcab-save-status" class="text-[11px] text-[var(--admin-text-muted)]">Готово к сохранению</span>
+      </div>
+    </div>
+  </div>
+
+  {# ── Табы (как в Subpage) ─────────────────────────────────────── #}
+  <div class="sp-tabs-wrap">
+    <div class="sp-tabs" id="wcab-tabs">
+      <div class="sp-tab active" data-tab="email">
+        <i data-lucide="mail-check" class="w-4 h-4"></i> Белый список EMAIL
+      </div>
+      <div class="sp-tab" data-tab="apps">
+        <i data-lucide="smartphone" class="w-4 h-4"></i> Приложения
+      </div>
+    </div>
+  </div>
+
+  {# ── Таб 1: Белый список EMAIL ──────────────────────────────── #}
+  <div class="sp-pane active sp-card" data-pane="email">
+    <div class="sp-card-body space-y-5">
+      <div class="sp-field">
+        <label class="flex items-center gap-3 cursor-pointer select-none">
+          <input type="checkbox" id="wcab-whitelist-enabled" class="tw-checkbox"
+                 {% if cfg.email_whitelist_enabled %}checked{% endif %}>
+          <span>
+            <span class="font-semibold text-[var(--admin-text-base)]">Белый список доменов email</span>
+            <span class="block text-xs text-[var(--admin-text-muted)] mt-0.5">
+              Разрешать вход и регистрацию только с указанных почтовых доменов.
+            </span>
+          </span>
+        </label>
+      </div>
+
+      <div class="sp-field">
+        <label class="flex items-center gap-3 cursor-pointer select-none">
+          <input type="checkbox" id="wcab-allow-existing" class="tw-checkbox"
+                 {% if cfg.email_allow_existing_users %}checked{% endif %}>
+          <span>
+            <span class="font-semibold text-[var(--admin-text-base)]">Разрешить уже зарегистрированные email</span>
+            <span class="block text-xs text-[var(--admin-text-muted)] mt-0.5">
+              Если включено — пользователи, которые уже есть в базе с «неразрешённым» доменом,
+              по-прежнему получат код входа. Новые регистрации с таких доменов блокируются.
+            </span>
+          </span>
+        </label>
+      </div>
+
+      <div class="sp-field">
+        <label>Разрешённые домены</label>
+        <div class="hint mb-2">По одному домену на строку, без <code class="font-mono">@</code>. Пример: <code class="font-mono">gmail.com</code></div>
+        <textarea id="wcab-domains-text" class="sp-input wcab-domains-input" placeholder="gmail.com&#10;yandex.ru&#10;mail.ru">{{ cfg.email_allowed_domains | join('\n') }}</textarea>
+      </div>
+
+      <div class="sp-field">
+        <label>Текущий список</label>
+        <div id="wcab-domain-chips" class="wcab-domain-chips"></div>
+      </div>
+
+      <div class="sp-field">
+        <label>Быстрое добавление</label>
+        <div class="hint mb-2">Добавляет домены провайдера в список (без дубликатов).</div>
+        <div class="wcab-preset-grid">
+          {% for name, domains in domain_presets %}
+          <button type="button" class="wcab-preset-btn" data-preset="{{ domains | join(',') }}">{{ name }}</button>
+          {% endfor %}
+          <button type="button" class="wcab-preset-btn" id="wcab-add-all-presets">Все популярные</button>
+        </div>
+      </div>
+
+      <div class="sp-banner info">
+        <i data-lucide="info" class="w-4 h-4 mt-0.5 flex-shrink-0"></i>
+        <div class="text-xs leading-relaxed">
+          При отклонении пользователь увидит:
+          «Данная почта не подходит — возможно, она корпоративная или заблокирована.
+          Используйте популярные почтовые сервисы…»
+        </div>
+      </div>
+    </div>
+  </div>
+
+  {# ── Таб 2: Приложения ─────────────────────────────────────────── #}
+  <div class="sp-pane sp-card" data-pane="apps">
+    <div class="sp-card-body space-y-4">
+      <div class="sp-banner info">
+        <i data-lucide="info" class="w-4 h-4 mt-0.5 flex-shrink-0"></i>
+        <div class="text-xs leading-relaxed">
+          Раздел «Подключить VPN» на сайте: встроенные Happ/INCY и собственные приложения.
+          Для каждого — иконка (<code class="font-mono">website/static/</code>), ссылки скачивания,
+          deep-link автодобавления и необязательная заметка (красная цитата в шаге 3).
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <p class="text-xs text-[var(--admin-text-muted)]">Порядок карточек = порядок вкладок в кабинете. Скрытые не показываются.</p>
+        <button type="button" id="wcab-add-app-btn" class="tw-btn tw-btn-secondary tw-btn-sm">
+          <i data-lucide="plus" class="w-4 h-4"></i> Добавить приложение
+        </button>
+      </div>
+
+      <div id="wcab-apps-root" class="wcab-apps-root space-y-4"></div>
+    </div>
+  </div>
+</div>
+
+<script id="wcab-initial-cfg" type="application/json">{{ cfg | tojson }}</script>
+<script id="wcab-app-settings" type="application/json">{{ {
+  'builtin_ids': builtin_app_ids,
+  'max_apps': max_apps,
+  'website_static_base': website_static_base
+} | tojson }}</script>
+<script id="wcab-app-link-fields" type="application/json">{{ app_link_fields | tojson }}</script>
+<script id="wcab-app-meta" type="application/json">{{ {
+  'happ': {'title': 'Happ', 'icon': app_icon_happ},
+  'incy': {'title': 'INCY', 'icon': app_icon_incy}
+} | tojson }}</script>
+<script>
+(function() {
+  const SAVE_URL = {{ url_for('admin.settings_website_cabinet_save') | tojson }};
+
+  const $ = (sel, root) => (root || document).querySelector(sel);
+  const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+
+  function readJsonScript(id, fallback) {
+    const el = document.getElementById(id);
+    if (!el) return fallback;
+    try { return JSON.parse(el.textContent || ''); } catch (_) { return fallback; }
+  }
+
+  function sortAppsForEditor(apps) {
+    return (apps || []).slice().sort(function(a, b) {
+      const ae = !!a.enabled;
+      const be = !!b.enabled;
+      if (ae !== be) return ae ? -1 : 1;
+      const as = Number(a.sort);
+      const bs = Number(b.sort);
+      const sortA = Number.isFinite(as) ? as : 99;
+      const sortB = Number.isFinite(bs) ? bs : 99;
+      if (sortA !== sortB) return sortA - sortB;
+      return String(a.id || '').localeCompare(String(b.id || ''));
+    });
+  }
+
+  const INITIAL_CFG = readJsonScript('wcab-initial-cfg', {});
+  window.WCAB_APPS_CFG = sortAppsForEditor(Array.isArray(INITIAL_CFG.apps) ? INITIAL_CFG.apps : []);
+  window.WCAB_APP_LINK_FIELDS = readJsonScript('wcab-app-link-fields', []);
+
+  // ── Табы (как в Subpage: только wheel-scroll, без pointer-drag) ─
+  function bindHorizontalTabScroll(el) {
+    if (!el || el.dataset.tabWheelBound === '1') return;
+    el.dataset.tabWheelBound = '1';
+    el.addEventListener('wheel', function(e) {
+      if (el.scrollWidth <= el.clientWidth + 1) return;
+      let dx = e.deltaX;
+      const dy = e.deltaY;
+      if (Math.abs(dx) < Math.abs(dy)) dx = dy;
+      if (!dx) return;
+      const prev = el.scrollLeft;
+      el.scrollLeft += dx;
+      if (el.scrollLeft !== prev) e.preventDefault();
+    }, { passive: false });
+  }
+
+  bindHorizontalTabScroll($('#wcab-tabs'));
+
+  $$('.wcab-page .sp-tab').forEach(function(t) {
+    t.addEventListener('click', function() {
+      $$('.wcab-page .sp-tab').forEach(function(x) { x.classList.remove('active'); });
+      $$('.wcab-page .sp-pane').forEach(function(x) { x.classList.remove('active'); });
+      t.classList.add('active');
+      try {
+        t.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+      } catch (_) { t.scrollIntoView(false); }
+      var pane = $('.wcab-page .sp-pane[data-pane="' + t.dataset.tab + '"]');
+      if (pane) pane.classList.add('active');
+      if (window.lucide) window.lucide.createIcons();
+    });
+  });
+
+  const elEnabled = document.getElementById('wcab-whitelist-enabled');
+  const elAllowExisting = document.getElementById('wcab-allow-existing');
+  const elDomainsText = document.getElementById('wcab-domains-text');
+  const elChips = document.getElementById('wcab-domain-chips');
+  const elSave = document.getElementById('wcab-save-btn');
+  const elStatus = document.getElementById('wcab-save-status');
+  const elAppsRoot = document.getElementById('wcab-apps-root');
+
+  const APP_SETTINGS = readJsonScript('wcab-app-settings', { builtin_ids: ['happ', 'incy'], max_apps: 12, website_static_base: '/static/' });
+  const BUILTIN_APP_IDS = Array.isArray(APP_SETTINGS.builtin_ids) ? APP_SETTINGS.builtin_ids : ['happ', 'incy'];
+  const MAX_APPS = Number(APP_SETTINGS.max_apps) || 12;
+  const WEBSITE_STATIC_BASE = String(APP_SETTINGS.website_static_base || '/static/').replace(/\/?$/, '/');
+
+  const APP_META = readJsonScript('wcab-app-meta', {
+    happ: { title: 'Happ', icon: '' },
+    incy: { title: 'INCY', icon: '' },
+  });
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function emptyLinksObject() {
+    const out = {};
+    (window.WCAB_APP_LINK_FIELDS || []).forEach(function(pair) {
+      out[pair[0]] = '';
+    });
+    return out;
+  }
+
+  function normalizeAppId(raw) {
+    const id = String(raw || '').trim().toLowerCase();
+    if (!/^[a-z][a-z0-9_-]{0,31}$/.test(id)) return '';
+    return id;
+  }
+
+  function isBuiltinAppId(id) {
+    return BUILTIN_APP_IDS.indexOf(id) !== -1;
+  }
+
+  function resolveIconPreviewUrl(icon, appId) {
+    const val = String(icon || '').trim();
+    if (val.startsWith('http://') || val.startsWith('https://')) return val;
+    if (val.startsWith('/')) return val;
+    if (val) return WEBSITE_STATIC_BASE + val.replace(/^\/+/, '');
+    const meta = APP_META[appId] || {};
+    return meta.icon || '';
+  }
+
+  function setCardIconPreview(card, iconValue) {
+    if (!card) return;
+    const slot = card.querySelector('[data-icon-slot]');
+    if (!slot) return;
+    const img = slot.querySelector('.wcab-app-icon-preview');
+    const fallback = slot.querySelector('.wcab-app-card-icon-fallback');
+    const url = resolveIconPreviewUrl(iconValue, card.dataset.appId || '');
+    if (url && img) {
+      img.src = url;
+      img.style.display = '';
+      if (fallback) fallback.style.display = 'none';
+    } else {
+      if (img) img.style.display = 'none';
+      if (fallback) fallback.style.display = '';
+    }
+  }
+
+  function renderAppIconSlot(app) {
+    const url = resolveIconPreviewUrl(app.icon, app.id);
+    const imgStyle = url ? '' : ' style="display:none"';
+    const fbStyle = url ? ' style="display:none"' : '';
+    const src = url ? ' src="' + escapeHtml(url) + '"' : ' src=""';
+    return '<div class="wcab-app-icon-slot" data-icon-slot>'
+      + '<img alt="" class="wcab-app-card-icon wcab-app-icon-preview"' + src + imgStyle
+      + ' onerror="this.style.display=\'none\';var n=this.nextElementSibling;if(n)n.style.display=\'\';">'
+      + '<span class="wcab-app-card-icon wcab-app-card-icon-fallback"' + fbStyle + '><i data-lucide="smartphone" class="w-4 h-4"></i></span>'
+      + '</div>';
+  }
+
+  function renderAppsEditor() {
+    if (!elAppsRoot) return;
+    const apps = Array.isArray(window.WCAB_APPS_CFG) ? window.WCAB_APPS_CFG : [];
+    const fields = Array.isArray(window.WCAB_APP_LINK_FIELDS) ? window.WCAB_APP_LINK_FIELDS : [];
+    elAppsRoot.innerHTML = '';
+    apps.forEach(function(app, index) {
+      const id = String(app.id || '');
+      const meta = APP_META[id] || { title: id, icon: '' };
+      const card = document.createElement('div');
+      card.className = 'wcab-app-card';
+      card.dataset.appId = id;
+      card.dataset.builtin = isBuiltinAppId(id) ? '1' : '0';
+      const enabled = !!app.enabled;
+      const links = app.links || {};
+      let linksHtml = '';
+      fields.forEach(function(pair) {
+        const key = pair[0];
+        const label = pair[1];
+        const val = links[key] || '';
+        linksHtml += '<div class="sp-field">'
+          + '<label>' + escapeHtml(label) + ' <span class="lbl-key">' + escapeHtml(key) + '</span></label>'
+          + '<input type="url" class="sp-input wcab-app-link" data-link-key="' + escapeHtml(key) + '" value="' + escapeHtml(val) + '" placeholder="https://...">'
+          + '</div>';
+      });
+      card.innerHTML = ''
+        + '<div class="wcab-app-card-head">'
+        + '<div class="wcab-app-card-head-main">'
+        + renderAppIconSlot(app)
+        + '<span class="wcab-app-card-title">' + escapeHtml(app.label || meta.title) + '<span class="wcab-app-id-tag">' + escapeHtml(id) + '</span></span>'
+        + '</div>'
+        + '<div class="wcab-app-card-actions">'
+        + '<label class="wcab-app-enabled-wrap"><input type="checkbox" class="tw-checkbox wcab-app-enabled"' + (enabled ? ' checked' : '') + '><span>Показывать</span></label>'
+        + '<div class="wcab-app-move-btns">'
+        + '<button type="button" class="tw-btn tw-btn-ghost tw-btn-sm wcab-app-move-btn" data-move="up" title="Выше"' + (index === 0 ? ' disabled' : '') + '><i data-lucide="chevron-up" class="w-3.5 h-3.5"></i></button>'
+        + '<button type="button" class="tw-btn tw-btn-ghost tw-btn-sm wcab-app-move-btn" data-move="down" title="Ниже"' + (index === apps.length - 1 ? ' disabled' : '') + '><i data-lucide="chevron-down" class="w-3.5 h-3.5"></i></button>'
+        + '</div>'
+        + (!isBuiltinAppId(id) ? '<button type="button" class="tw-btn tw-btn-ghost tw-btn-sm wcab-app-delete-btn" title="Удалить"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>' : '')
+        + '</div>'
+        + '</div>'
+        + '<div class="wcab-app-card-body">'
+        + '<div class="sp-field"><label>Название в кабинете</label>'
+        + '<input type="text" class="sp-input wcab-app-label" value="' + escapeHtml(app.label || '') + '"></div>'
+        + '<div class="sp-field"><label>Иконка</label>'
+        + '<input type="text" class="sp-input wcab-app-icon" value="' + escapeHtml(app.icon || '') + '" placeholder="happ.svg">'
+        + '<div class="hint mt-1">Имя файла в <code class="font-mono">website/static/</code> (например <code class="font-mono">happ.svg</code>, <code class="font-mono">myapp.png</code>) или полный URL.</div></div>'
+        + '<div class="sp-field"><label>Deep-link автодобавления</label>'
+        + '<input type="text" class="sp-input wcab-app-deep" value="' + escapeHtml(app.deep_link || '') + '" placeholder="happ://add/">'
+        + '<div class="hint mt-1">К URL подписки добавляется этот префикс. Примеры: <code class="font-mono">happ://add/</code>, <code class="font-mono">brn-node://add?url=</code> (без слэша и без https в конце), <code class="font-mono">v2raytun://import/</code></div></div>'
+        + '<div class="sp-field"><label>Заметка (notes)</label>'
+        + '<textarea class="sp-input wcab-app-notes" rows="3" placeholder="Необязательно. Показывается в шаге 3 «Подключить VPN» красной цитатой.">' + escapeHtml(app.notes || '') + '</textarea></div>'
+        + '<div class="wcab-app-links-grid">' + linksHtml + '</div>'
+        + '</div>';
+      elAppsRoot.appendChild(card);
+    });
+    bindAppsEditorHandlers();
+    if (window.lucide) window.lucide.createIcons();
+  }
+
+  function bindAppsEditorHandlers() {
+    if (!elAppsRoot) return;
+
+    elAppsRoot.querySelectorAll('[data-move]').forEach(function(btn) {
+      if (btn.dataset.moveBound === '1') return;
+      btn.dataset.moveBound = '1';
+      btn.addEventListener('click', function() {
+        const card = btn.closest('.wcab-app-card');
+        if (!card || !elAppsRoot) return;
+        const dir = btn.getAttribute('data-move');
+        if (dir === 'up' && card.previousElementSibling) {
+          elAppsRoot.insertBefore(card, card.previousElementSibling);
+        } else if (dir === 'down' && card.nextElementSibling) {
+          elAppsRoot.insertBefore(card.nextElementSibling, card);
+        }
+        window.WCAB_APPS_CFG = collectAppsFromDom();
+        renderAppsEditor();
+      });
+    });
+
+    elAppsRoot.querySelectorAll('.wcab-app-delete-btn').forEach(function(btn) {
+      if (btn.dataset.deleteBound === '1') return;
+      btn.dataset.deleteBound = '1';
+      btn.addEventListener('click', function() {
+        const card = btn.closest('.wcab-app-card');
+        if (!card) return;
+        const id = card.dataset.appId || '';
+        if (isBuiltinAppId(id)) return;
+        if (!confirm('Удалить приложение «' + id + '»?')) return;
+        window.WCAB_APPS_CFG = collectAppsFromDom().filter(function(a) { return a.id !== id; });
+        renderAppsEditor();
+      });
+    });
+
+    elAppsRoot.querySelectorAll('.wcab-app-icon').forEach(function(inp) {
+      inp.addEventListener('input', function() {
+        setCardIconPreview(inp.closest('.wcab-app-card'), inp.value);
+      });
+    });
+  }
+
+  function collectAppsFromDom() {
+    if (!elAppsRoot) return window.WCAB_APPS_CFG || [];
+    let sortCounter = 0;
+    return Array.from(elAppsRoot.querySelectorAll('.wcab-app-card')).map(function(card) {
+      const id = card.dataset.appId;
+      const enabled = !!(card.querySelector('.wcab-app-enabled') || {}).checked;
+      const sort = enabled ? sortCounter++ : 99;
+      const links = {};
+      card.querySelectorAll('.wcab-app-link').forEach(function(inp) {
+        links[inp.dataset.linkKey] = String(inp.value || '').trim();
+      });
+      return {
+        id: id,
+        enabled: enabled,
+        sort: sort,
+        label: String((card.querySelector('.wcab-app-label') || {}).value || '').trim(),
+        icon: String((card.querySelector('.wcab-app-icon') || {}).value || '').trim() || 'app.svg',
+        deep_link: String((card.querySelector('.wcab-app-deep') || {}).value || '').trim(),
+        notes: String((card.querySelector('.wcab-app-notes') || {}).value || '').trim(),
+        links: links,
+      };
+    });
+  }
+
+  function addCustomApp() {
+    const current = collectAppsFromDom();
+    if (current.length >= MAX_APPS) {
+      alert('Максимум приложений: ' + MAX_APPS);
+      return;
+    }
+    const rawId = window.prompt('ID приложения (латиница, например v2raytun):');
+    if (rawId === null) return;
+    const id = normalizeAppId(rawId);
+    if (!id) {
+      alert('ID: только a-z, 0-9, _ и -, начинается с буквы, до 32 символов.');
+      return;
+    }
+    if (isBuiltinAppId(id)) {
+      alert('Этот ID зарезервирован для встроенного приложения.');
+      return;
+    }
+    if (current.some(function(a) { return a.id === id; })) {
+      alert('Приложение с таким ID уже есть.');
+      return;
+    }
+    current.push({
+      id: id,
+      enabled: true,
+      sort: current.filter(function(a) { return a.enabled; }).length,
+      label: rawId.trim(),
+      icon: 'app.svg',
+      deep_link: '',
+      notes: '',
+      links: emptyLinksObject(),
+    });
+    window.WCAB_APPS_CFG = current;
+    renderAppsEditor();
+  }
+
+  const elAddAppBtn = document.getElementById('wcab-add-app-btn');
+  if (elAddAppBtn) elAddAppBtn.addEventListener('click', addCustomApp);
+
+  function setStatus(text, color) {
+    if (!elStatus) return;
+    elStatus.textContent = text;
+    if (color) elStatus.style.color = color;
+  }
+
+  renderAppsEditor();
+
+  function normalizeDomain(raw) {
+    return String(raw || '').trim().toLowerCase().replace(/^@+/, '').replace(/\.+$/, '');
+  }
+
+  function parseDomains(text) {
+    const seen = new Set();
+    const out = [];
+    String(text || '').split(/[\s,;]+/).forEach(function(part) {
+      const d = normalizeDomain(part);
+      if (!d || seen.has(d)) return;
+      seen.add(d);
+      out.push(d);
+    });
+    return out;
+  }
+
+  function renderChips() {
+    const domains = parseDomains(elDomainsText.value);
+    elChips.innerHTML = '';
+    if (!domains.length) {
+      elChips.innerHTML = '<span class="text-xs text-[var(--admin-text-muted)]">Список пуст</span>';
+      return;
+    }
+    domains.forEach(function(dom) {
+      const chip = document.createElement('span');
+      chip.className = 'wcab-domain-chip';
+      chip.innerHTML = dom + '<button type="button" title="Удалить" aria-label="Удалить">&times;</button>';
+      chip.querySelector('button').addEventListener('click', function() {
+        const next = parseDomains(elDomainsText.value).filter(function(x) { return x !== dom; });
+        elDomainsText.value = next.join('\n');
+        renderChips();
+      });
+      elChips.appendChild(chip);
+    });
+  }
+
+  function addDomains(list) {
+    const merged = parseDomains(elDomainsText.value + '\n' + (list || []).join('\n'));
+    elDomainsText.value = merged.join('\n');
+    renderChips();
+  }
+
+  if (elDomainsText) elDomainsText.addEventListener('input', renderChips);
+
+  document.querySelectorAll('.wcab-preset-btn[data-preset]').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      addDomains(String(btn.getAttribute('data-preset') || '').split(',').filter(Boolean));
+    });
+  });
+
+  const addAllBtn = document.getElementById('wcab-add-all-presets');
+  if (addAllBtn) {
+    addAllBtn.addEventListener('click', function() {
+      const all = [];
+      document.querySelectorAll('.wcab-preset-btn[data-preset]').forEach(function(btn) {
+        String(btn.getAttribute('data-preset') || '').split(',').forEach(function(d) {
+          if (d) all.push(d);
+        });
+      });
+      addDomains(all);
+    });
+  }
+
+  async function saveConfig() {
+    if (!elSave) return;
+    elSave.disabled = true;
+    const prev = elSave.innerHTML;
+    elSave.innerHTML = '<span class="opacity-70">Сохраняем…</span>';
+    setStatus('Сохраняю…', 'var(--admin-text-muted)');
+    try {
+      const payload = {
+        email_whitelist_enabled: !!(elEnabled && elEnabled.checked),
+        email_allow_existing_users: !!(elAllowExisting && elAllowExisting.checked),
+        email_allowed_domains: parseDomains(elDomainsText ? elDomainsText.value : ''),
+        apps: collectAppsFromDom(),
+      };
+      const resp = await fetch(SAVE_URL, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+        body: JSON.stringify({ cfg: payload }),
+      });
+      const raw = await resp.text();
+      let data;
+      try { data = JSON.parse(raw); } catch (_) {
+        throw new Error('Сервер вернул не JSON (HTTP ' + resp.status + ')');
+      }
+      if (!resp.ok || !data.ok) throw new Error(data.error || ('HTTP ' + resp.status));
+      if (data.cfg && Array.isArray(data.cfg.email_allowed_domains) && elDomainsText) {
+        elDomainsText.value = data.cfg.email_allowed_domains.join('\n');
+        if (elEnabled) elEnabled.checked = !!data.cfg.email_whitelist_enabled;
+        if (elAllowExisting) elAllowExisting.checked = !!data.cfg.email_allow_existing_users;
+        renderChips();
+      }
+      if (data.cfg && Array.isArray(data.cfg.apps)) {
+        window.WCAB_APPS_CFG = sortAppsForEditor(data.cfg.apps);
+        renderAppsEditor();
+      }
+      setStatus('Сохранено. Изменения применяются на сайте сразу.', 'rgb(34 197 94)');
+      if (window.adminToast) window.adminToast('Настройки веб-кабинета сохранены', 'success');
+    } catch (e) {
+      const msg = (e && e.message) ? e.message : String(e);
+      setStatus('Ошибка: ' + msg, 'rgb(239 68 68)');
+      if (window.adminToast) window.adminToast('Ошибка: ' + msg, 'error');
+      else alert('Ошибка: ' + msg);
+    } finally {
+      elSave.disabled = false;
+      elSave.innerHTML = prev;
+      if (window.lucide) window.lucide.createIcons();
+    }
+  }
+
+  if (elSave) elSave.addEventListener('click', saveConfig);
+  if (elChips && elDomainsText) renderChips();
+})();
+</script>
+{% endblock %}

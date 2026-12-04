@@ -1,0 +1,577 @@
+{% extends "base.html" %}
+{% from '_partials/page_title_icon.html' import page_title_icon %}
+{% block title %}Профили Remnawave — {{ super() }}{% endblock %}
+
+{% block content %}
+<div class="tw-anim space-y-4" id="rwProfListRoot"
+     data-secret-path="{{ ('/' + admin_secret_path) if admin_secret_path else '' }}"
+     data-wildcard-url="{{ url_for('admin.remnawave_wildcard_certs') }}">
+
+  <div class="flex items-end justify-between gap-3 flex-wrap pt-2">
+    <div class="min-w-0">
+      <h1 class="text-[22px] font-semibold tracking-tight tw-text-base2 flex items-center gap-2">
+        {{ page_title_icon('layers') }}
+        <span>Config-профили</span>
+      </h1>
+      <p class="text-[13px] text-muted2 mt-1">Xray-конфигурации для нод: инбаунды, аутбаунды, маршрутизация, DNS.</p>
+    </div>
+    <div class="flex items-center gap-2">
+      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5" id="rwwcOpen">
+        <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+        <span>Wildcard-сертификат</span>
+      </button>
+      <a href="{{ url_for('admin.remnawave_profile_new') }}" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5">
+        <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+        <span>Новый профиль</span>
+      </a>
+    </div>
+  </div>
+
+  {% if error %}
+  <div class="tw-surface rounded-[var(--radius-card)] p-4 border-l-4"
+       style="border-left-color: #ef4444; background: rgb(239 68 68 / .06);">
+    <div class="flex items-start gap-2">
+      <i data-lucide="alert-triangle" class="w-4 h-4 mt-0.5" style="color:#ef4444;"></i>
+      <div class="text-[13px]">
+        <div class="font-semibold mb-1" style="color:#ef4444;">Ошибка</div>
+        <div class="text-muted2 break-words">{{ error }}</div>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  {% if profiles %}
+  <div class="tw-surface rounded-[var(--radius-card)] p-3">
+    <div class="rw-filter-tabs-row">
+      <span class="rw-filter-tabs-lbl">Группа</span>
+      <div class="rw-provider-tabs-scroll">
+        <div id="rwpGroupTabs" class="rw-provider-tabs" role="tablist"></div>
+      </div>
+    </div>
+  </div>
+  <div id="rwpGrid" class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+    {% for p in profiles %}
+    {% set inb_count = (p.config.inbounds|length) if p.config and p.config.inbounds else 0 %}
+    {% set out_count = (p.config.outbounds|length) if p.config and p.config.outbounds else 0 %}
+    {% set rules_count = (p.config.routing.rules|length) if p.config and p.config.routing and p.config.routing.rules else 0 %}
+    {% set node_count = p.nodes|length if p.nodes else 0 %}
+    {% set node_mod10 = node_count % 10 %}
+    {% set node_mod100 = node_count % 100 %}
+    <div class="rw-prof-card tw-surface rounded-[12px] p-3 flex flex-col gap-2" data-groups="{{ (p.group_ids or [])|join(' ') }}">
+      <div class="flex items-center justify-between gap-2 min-w-0">
+        <h3 class="text-[13.5px] font-semibold truncate leading-tight">{{ p.name }}</h3>
+        <span class="rw-prof-badge shrink-0">{{ inb_count }} in</span>
+      </div>
+      {% if p.group_ids %}
+      <div class="rws-chips">
+        {% for gid in p.group_ids %}
+          {% if gid == 'renew' %}<span class="rws-chip rws-chip-renew" title="Сквад при продлении">Продление</span>
+          {% elif gid == 'trial' %}<span class="rws-chip rws-chip-trial" title="Триал сквад при регистрации">Триал</span>
+          {% elif gid == 'traffic' %}<span class="rws-chip rws-chip-traffic" title="Squad при исчерпании трафика">Трафик</span>
+          {% endif %}
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      <div class="rw-prof-meta">
+        <span class="rw-prof-meta-item"><strong>{{ inb_count }}</strong> in</span>
+        <span class="rw-prof-meta-item"><strong>{{ out_count }}</strong> out</span>
+        <span class="rw-prof-meta-item"><strong>{{ rules_count }}</strong> rules</span>
+      </div>
+
+      {% if p.inbounds_meta %}
+      <div class="flex flex-wrap gap-1">
+        {% for ib in p.inbounds_meta[:3] %}
+        <span class="rw-prof-tag">{{ ib.tag or ib.type }}</span>
+        {% endfor %}
+        {% if p.inbounds_meta|length > 3 %}
+        <span class="rw-prof-tag is-muted">+{{ p.inbounds_meta|length - 3 }}</span>
+        {% endif %}
+      </div>
+      {% endif %}
+
+      {% if p.nodes %}
+      <div class="rw-prof-nodes" tabindex="0">
+        <i data-lucide="server" class="w-3 h-3 shrink-0"></i>
+        <span class="rw-prof-nodes-trigger">{{ node_count }}{% if node_mod10 == 1 and node_mod100 != 11 %} нода{% elif node_mod10 in [2, 3, 4] and node_mod100 not in [12, 13, 14] %} ноды{% else %} нод{% endif %}</span>
+        <div class="rw-prof-nodes-tip" role="tooltip">
+          {% for n in p.nodes %}
+          <div class="rw-prof-nodes-tip-item">{{ n.name }}</div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+
+      <div class="flex items-center gap-1.5 mt-auto pt-0.5">
+        <a href="{{ url_for('admin.remnawave_profile_edit', profile_uuid=p.uuid) }}"
+           class="tw-btn tw-btn-secondary tw-btn-sm flex-1 gap-1 h-7 text-[12px]">
+          <i data-lucide="pencil" class="w-3 h-3"></i>
+          Править
+        </a>
+        <button type="button" class="tw-btn tw-btn-sm rw-prof-del-btn h-7 w-7 p-0"
+                data-uuid="{{ p.uuid }}" data-name="{{ p.name|e }}"
+                title="Удалить профиль">
+          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+        </button>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  <div id="rwpEmpty" class="hidden tw-surface rounded-[var(--radius-card)] px-4 py-8 text-center text-[13px] tw-text-muted2">В этой группе профилей нет. Сквад задаётся в Remnawave → Настройки, профиль попадает сюда, если его инбаунд есть в этом скваде.</div>
+  {% elif not error %}
+  <div class="tw-surface rounded-[var(--radius-card)] p-8 text-center">
+    <i data-lucide="layers" class="w-10 h-10 mx-auto mb-3 text-muted2"></i>
+    <p class="text-[14px] font-medium mb-1">Профилей пока нет</p>
+    <p class="text-[13px] text-muted2 mb-4">Создайте config profile с инбаундами и маршрутизацией для установки нод.</p>
+    <a href="{{ url_for('admin.remnawave_profile_new') }}" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5">
+      <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+      Создать первый профиль
+    </a>
+  </div>
+  {% endif %}
+</div>
+
+<div class="tw-modal" id="rwwcModal" role="dialog" aria-modal="true" aria-labelledby="rwwcTitle">
+  <div class="tw-modal-box rwwc-modal">
+    <div class="px-5 py-3.5 border-b flex items-center justify-between gap-3" style="border-color: rgb(var(--admin-border));">
+      <div class="min-w-0">
+        <h3 class="text-[15px] font-semibold truncate" id="rwwcTitle">Wildcard-сертификаты</h3>
+        <p class="text-[12px] tw-text-muted2 mt-0.5">Локальная библиотека. В инбаунд подставляется по домену.</p>
+      </div>
+      <button type="button" class="tw-btn tw-btn-ghost tw-btn-icon-sm shrink-0" id="rwwcClose" aria-label="Закрыть">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+    <div class="rwwc-body">
+      <div id="rwwcError" class="rwwc-error hidden"></div>
+      <div id="rwwcUsage" class="rwwc-usage hidden">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[13px] font-semibold" id="rwwcUsageTitle">Обновить в профилях</span>
+          <button type="button" class="tw-btn tw-btn-ghost tw-btn-icon-sm" id="rwwcUsageClose" aria-label="Скрыть"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
+        </div>
+        <div id="rwwcUsageList" class="rwwc-usage-list"></div>
+        <div class="flex justify-end gap-2" id="rwwcUsageActions">
+          <button type="button" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5" id="rwwcUsageApply">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i><span>Обновить</span>
+          </button>
+        </div>
+      </div>
+      <form id="rwwcForm" class="flex flex-col gap-3">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[13px] font-semibold" id="rwwcFormTitle">Новый сертификат</span>
+        </div>
+        <label>
+          <span class="tw-label">Домен</span>
+          <input class="tw-input" id="rwwcDomain" placeholder="example.com" autocomplete="off" required>
+        </label>
+        <label>
+          <span class="tw-label">Содержимое сертификата</span>
+          <textarea class="rwwc-area" id="rwwcCert" rows="6" placeholder="-----BEGIN CERTIFICATE-----" required></textarea>
+        </label>
+        <label>
+          <span class="tw-label">Содержимое ключа</span>
+          <textarea class="rwwc-area" id="rwwcKey" rows="5" placeholder="-----BEGIN PRIVATE KEY-----" required></textarea>
+        </label>
+        <div class="flex items-center justify-end gap-2">
+          <button type="button" class="tw-btn tw-btn-ghost tw-btn-sm hidden" id="rwwcCancelEdit">Отмена</button>
+          <button type="submit" class="tw-btn tw-btn-primary tw-btn-sm" id="rwwcSave">Сохранить</button>
+        </div>
+      </form>
+      <div class="rwwc-list" id="rwwcList"></div>
+    </div>
+  </div>
+</div>
+
+<script type="application/json" id="rwpGroups">{{ (profile_groups or [])|tojson }}</script>
+<script>
+(function () {
+  const groups = (() => {
+    try { return JSON.parse(document.getElementById('rwpGroups')?.textContent || '[]'); }
+    catch (_) { return []; }
+  })();
+  const tabs = document.getElementById('rwpGroupTabs');
+  const grid = document.getElementById('rwpGrid');
+  const empty = document.getElementById('rwpEmpty');
+  let mode = 'all';
+
+  function apply() {
+    if (!grid) return;
+    let shown = 0;
+    grid.querySelectorAll('.rw-prof-card').forEach((card) => {
+      const ids = (card.dataset.groups || '').split(/\s+/).filter(Boolean);
+      const on = mode === 'all' || ids.includes(mode);
+      card.classList.toggle('hidden', !on);
+      if (on) shown += 1;
+    });
+    if (empty) empty.classList.toggle('hidden', shown > 0);
+  }
+
+  function renderTabs() {
+    if (!tabs) return;
+    tabs.innerHTML = '';
+    groups.forEach((item) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'rw-tab tw-btn tw-btn-sm' + (mode === item.id ? ' rw-tab-active' : '');
+      btn.textContent = `${item.label} · ${item.count}`;
+      btn.addEventListener('click', () => {
+        mode = item.id;
+        renderTabs();
+        apply();
+      });
+      tabs.appendChild(btn);
+    });
+  }
+
+  renderTabs();
+  apply();
+
+  const _r = document.getElementById('rwProfListRoot');
+  let secretPath = _r ? _r.dataset.secretPath : undefined;
+  if (secretPath === undefined) secretPath = (typeof SECRET_PATH !== 'undefined' && SECRET_PATH) ? SECRET_PATH : '';
+  const cleanPath = secretPath ? (secretPath.startsWith('/') ? secretPath : '/' + secretPath) : '';
+
+  document.querySelectorAll('.rw-prof-nodes').forEach(el => {
+    el.addEventListener('click', e => {
+      e.stopPropagation();
+      const open = el.classList.contains('is-open');
+      document.querySelectorAll('.rw-prof-nodes.is-open').forEach(x => x.classList.remove('is-open'));
+      if (!open) el.classList.add('is-open');
+    });
+  });
+  document.addEventListener('click', () => {
+    document.querySelectorAll('.rw-prof-nodes.is-open').forEach(x => x.classList.remove('is-open'));
+  });
+
+  document.querySelectorAll('.rw-prof-del-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const uuid = btn.dataset.uuid;
+      const name = btn.dataset.name || uuid;
+      if (!confirm(`Удалить профиль «${name}»? Это действие необратимо.`)) return;
+      btn.disabled = true;
+      try {
+        const resp = await fetch(`${cleanPath}/api/remnawave/profiles/${uuid}`, {
+          method: 'DELETE',
+          credentials: 'same-origin',
+        });
+        const data = await resp.json();
+        if (!data.ok) throw new Error(data.error || 'Ошибка удаления');
+        btn.closest('.rw-prof-card')?.remove();
+        if (!document.querySelector('.rw-prof-card')) location.reload();
+      } catch (e) {
+        alert(e.message || String(e));
+        btn.disabled = false;
+      }
+    });
+  });
+
+  const wcModal = document.getElementById('rwwcModal');
+  const wcUrl = _r ? _r.dataset.wildcardUrl : '';
+  let wcCerts = [];
+
+  function wcError(text) {
+    const box = document.getElementById('rwwcError');
+    box.textContent = text || '';
+    box.classList.toggle('hidden', !text);
+  }
+
+  function wcIcons() {
+    if (window.lucide && typeof lucide.createIcons === 'function') {
+      try { lucide.createIcons(); } catch (_) {}
+    }
+  }
+
+  async function wcCopy(text, okText) {
+    const value = String(text || '');
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value);
+      if (window.adminToast) window.adminToast(okText, 'success');
+    } catch (_) {
+      if (window.adminToast) window.adminToast('Не удалось скопировать', 'error');
+    }
+  }
+
+  let wcEditId = '';
+  let wcUsageId = '';
+
+  function wcLabel(item) {
+    const same = wcCerts.filter(c => c.domain === item.domain).length;
+    return '*.' + item.domain + (same > 1 ? ' · ' + String(item.id).slice(0, 8) : '');
+  }
+
+  function wcBtn(cls, html, title, onClick) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = cls;
+    b.innerHTML = html;
+    if (title) b.title = title;
+    b.addEventListener('click', onClick);
+    return b;
+  }
+
+  // Срок действия: красный — истёк, жёлтый — меньше 14 дней
+  function wcExpiry(item) {
+    if (!item.not_after) return null;
+    const end = new Date(item.not_after);
+    const days = Math.floor((end - Date.now()) / 86400000);
+    const el = document.createElement('div');
+    el.className = 'rwwc-meta' + (days < 0 ? ' is-bad' : days < 14 ? ' is-warn' : '');
+    el.textContent = (days < 0 ? 'истёк ' : 'до ') + end.toLocaleDateString('ru-RU')
+      + (days >= 0 ? ` · ${days} дн.` : '');
+    return el;
+  }
+
+  function paintWc() {
+    const list = document.getElementById('rwwcList');
+    list.replaceChildren();
+    if (!wcCerts.length) {
+      const empty = document.createElement('p');
+      empty.className = 'text-[13px] tw-text-muted2 m-0';
+      empty.textContent = 'Сертификатов пока нет';
+      list.appendChild(empty);
+      return;
+    }
+    wcCerts.forEach((item) => {
+      const row = document.createElement('div');
+      row.className = 'rwwc-item' + (item.id === wcEditId ? ' is-editing' : '');
+      const info = document.createElement('div');
+      info.className = 'min-w-0';
+      const name = document.createElement('div');
+      name.className = 'rwwc-domain';
+      name.textContent = wcLabel(item);
+      info.appendChild(name);
+      const exp = wcExpiry(item);
+      if (exp) info.appendChild(exp);
+      const actions = document.createElement('div');
+      actions.className = 'rwwc-actions';
+      const ghost = 'tw-btn tw-btn-ghost tw-btn-sm';
+      const icon = 'tw-btn tw-btn-ghost tw-btn-icon-sm';
+      actions.append(
+        wcBtn(icon, '<i data-lucide="pencil" class="w-3.5 h-3.5"></i>', 'Править', () => wcStartEdit(item)),
+        wcBtn(icon, '<i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>', 'Обновить в профилях', () => wcShowUsage(item.id)),
+        wcBtn(ghost, 'Сертификат', 'Скопировать сертификат', () => wcCopy(item.certificate, 'Сертификат скопирован')),
+        wcBtn(ghost, 'Ключ', 'Скопировать ключ', () => wcCopy(item.key, 'Ключ скопирован')),
+        wcBtn(icon, '<i data-lucide="trash-2" class="w-3.5 h-3.5"></i>', 'Удалить', async () => {
+          if (!confirm('Удалить сертификат ' + wcLabel(item) + '?')) return;
+          const resp = await fetch(wcUrl + '/' + encodeURIComponent(item.id), {
+            method: 'DELETE',
+            credentials: 'same-origin',
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok || !data.ok) {
+            wcError(data.error || 'Не удалось удалить');
+            return;
+          }
+          wcCerts = data.certs || [];
+          if (wcEditId === item.id) wcStopEdit();
+          if (wcUsageId === item.id) wcHideUsage();
+          paintWc();
+        }),
+      );
+      row.append(info, actions);
+      list.appendChild(row);
+    });
+    wcIcons();
+  }
+
+  function wcStartEdit(item) {
+    wcEditId = item.id;
+    document.getElementById('rwwcDomain').value = item.domain;
+    document.getElementById('rwwcCert').value = item.certificate;
+    document.getElementById('rwwcKey').value = item.key;
+    document.getElementById('rwwcFormTitle').textContent = 'Правка ' + wcLabel(item);
+    document.getElementById('rwwcSave').textContent = 'Сохранить изменения';
+    document.getElementById('rwwcCancelEdit').classList.remove('hidden');
+    wcError('');
+    paintWc();
+    document.getElementById('rwwcCert').focus();
+  }
+
+  function wcStopEdit() {
+    wcEditId = '';
+    document.getElementById('rwwcForm').reset();
+    document.getElementById('rwwcFormTitle').textContent = 'Новый сертификат';
+    document.getElementById('rwwcSave').textContent = 'Сохранить';
+    document.getElementById('rwwcCancelEdit').classList.add('hidden');
+    paintWc();
+  }
+
+  const WC_REASON = {
+    content: 'это содержимое',
+    san: 'выдан на *.домен',
+    sni: 'SNI под доменом',
+  };
+
+  function wcHideUsage() {
+    wcUsageId = '';
+    document.getElementById('rwwcUsage').classList.add('hidden');
+  }
+
+  // Список профилей, где сертификат вставлен содержимым; afterEdit — молча, если менять нечего
+  async function wcShowUsage(id, afterEdit) {
+    const item = wcCerts.find(c => c.id === id);
+    if (!item) return;
+    const box = document.getElementById('rwwcUsage');
+    const list = document.getElementById('rwwcUsageList');
+    const applyBtn = document.getElementById('rwwcUsageApply');
+    wcUsageId = id;
+    document.getElementById('rwwcUsageTitle').textContent = 'Обновить в профилях: ' + wcLabel(item);
+    list.replaceChildren();
+    const loading = document.createElement('p');
+    loading.className = 'text-[12px] tw-text-muted2 m-0';
+    loading.textContent = 'Ищу в профилях…';
+    list.appendChild(loading);
+    applyBtn.classList.add('hidden');
+    box.classList.remove('hidden');
+    let data = {};
+    try {
+      const resp = await fetch(wcUrl + '/' + encodeURIComponent(id) + '/usage', { credentials: 'same-origin' });
+      data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) throw new Error(data.error || 'Не удалось проверить профили');
+    } catch (e) {
+      wcHideUsage();
+      wcError(e.message || String(e));
+      return;
+    }
+    if (wcUsageId !== id) return;
+    const profiles = data.profiles || [];
+    const pending = profiles.filter(p => p.inbounds.some(ib => !ib.same));
+    if (afterEdit && !pending.length) {
+      wcHideUsage();
+      if (window.adminToast) window.adminToast(profiles.length ? 'Профили уже с актуальным сертификатом' : 'Сертификат сохранён', 'success');
+      return;
+    }
+    list.replaceChildren();
+    if (!profiles.length) {
+      const p = document.createElement('p');
+      p.className = 'text-[12px] tw-text-muted2 m-0';
+      p.textContent = 'Ни в одном профиле этот сертификат не вставлен содержимым. Пути к файлам (certificateFile) не меняются.';
+      list.appendChild(p);
+      return;
+    }
+    profiles.forEach(p => {
+      const changes = p.inbounds.some(ib => !ib.same);
+      const row = document.createElement('label');
+      row.className = 'rwwc-usage-row';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.value = p.uuid;
+      cb.checked = changes;
+      cb.disabled = !changes;
+      cb.dataset.wcProfile = '1';
+      const body = document.createElement('div');
+      body.className = 'min-w-0';
+      const title = document.createElement('div');
+      title.className = 'text-[12.5px] font-semibold truncate';
+      title.textContent = p.name || p.uuid;
+      const tags = document.createElement('div');
+      tags.className = 'flex flex-wrap gap-1 mt-1';
+      p.inbounds.forEach(ib => {
+        const t = document.createElement('span');
+        t.className = 'rwwc-tag' + (ib.same ? ' is-ok' : '');
+        t.textContent = (ib.tag || 'без тега') + ' · ' + (ib.same ? 'уже актуален' : WC_REASON[ib.reason] || ib.reason);
+        tags.appendChild(t);
+      });
+      body.append(title, tags);
+      row.append(cb, body);
+      list.appendChild(row);
+    });
+    const syncBtn = () => {
+      const n = list.querySelectorAll('[data-wc-profile]:checked').length;
+      applyBtn.querySelector('span').textContent = n ? `Обновить (${n})` : 'Обновить';
+      applyBtn.disabled = !n;
+    };
+    list.querySelectorAll('[data-wc-profile]').forEach(cb => cb.addEventListener('change', syncBtn));
+    applyBtn.classList.toggle('hidden', !pending.length);
+    syncBtn();
+    wcIcons();
+  }
+
+  async function wcApplyUsage() {
+    const id = wcUsageId;
+    const uuids = [...document.querySelectorAll('#rwwcUsageList [data-wc-profile]:checked')].map(cb => cb.value);
+    if (!id || !uuids.length) return;
+    const btn = document.getElementById('rwwcUsageApply');
+    btn.disabled = true;
+    wcError('');
+    try {
+      const resp = await fetch(wcUrl + '/' + encodeURIComponent(id) + '/usage', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ profiles: uuids }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      const n = (data.updated || []).length;
+      if (n && window.adminToast) window.adminToast(`Обновлено профилей: ${n}`, 'success');
+      if (!resp.ok || !data.ok) throw new Error(data.error || 'Не удалось обновить профили');
+      await wcShowUsage(id);
+    } catch (e) {
+      wcError(e.message || String(e));
+      btn.disabled = false;
+    }
+  }
+
+  async function loadWc() {
+    const resp = await fetch(wcUrl, { credentials: 'same-origin' });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data.ok) throw new Error(data.error || 'Не удалось загрузить');
+    wcCerts = data.certs || [];
+    paintWc();
+  }
+
+  function openWc() {
+    wcError('');
+    wcModal.classList.add('is-open');
+    wcModal.setAttribute('aria-hidden', 'false');
+    loadWc().catch((e) => wcError(e.message || String(e)));
+    wcIcons();
+  }
+
+  function closeWc() {
+    wcModal.classList.remove('is-open');
+    wcModal.setAttribute('aria-hidden', 'true');
+  }
+
+  document.getElementById('rwwcCancelEdit').addEventListener('click', wcStopEdit);
+  document.getElementById('rwwcUsageClose').addEventListener('click', wcHideUsage);
+  document.getElementById('rwwcUsageApply').addEventListener('click', wcApplyUsage);
+  document.getElementById('rwwcOpen').addEventListener('click', openWc);
+  document.getElementById('rwwcClose').addEventListener('click', closeWc);
+  wcModal.addEventListener('click', (e) => { if (e.target === wcModal) closeWc(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && wcModal.classList.contains('is-open')) closeWc();
+  });
+  document.getElementById('rwwcForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('rwwcSave');
+    btn.disabled = true;
+    wcError('');
+    const editId = wcEditId;
+    try {
+      const resp = await fetch(editId ? wcUrl + '/' + encodeURIComponent(editId) : wcUrl, {
+        method: editId ? 'PUT' : 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          domain: document.getElementById('rwwcDomain').value,
+          certificate: document.getElementById('rwwcCert').value,
+          key: document.getElementById('rwwcKey').value,
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.ok) throw new Error(data.error || 'Не удалось сохранить');
+      wcCerts = data.certs || [];
+      wcStopEdit();
+      if (editId) await wcShowUsage(editId, true);
+      else if (window.adminToast) window.adminToast('Сертификат сохранён', 'success');
+    } catch (err) {
+      wcError(err.message || String(err));
+    } finally {
+      btn.disabled = false;
+    }
+  });
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+{% from '_partials/page_title_icon.html' import page_title_icon %}
+{% block title %}Журнал действий - {{ super() }}{% endblock %}
+
+{% block content %}
+<div class="tw-anim space-y-4 pt-1">
+
+  <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+    <div class="min-w-0">
+      <h1 class="text-[22px] font-semibold tracking-tight tw-text-base2 flex items-center gap-2">
+        {{ page_title_icon('scroll-text') }}
+        <span>Журнал действий</span>
+      </h1>
+      <p class="text-[13px] tw-text-muted2 mt-1">История действий администратора и модератора в панели.</p>
+    </div>
+    {% if total %}
+    <div class="text-[12px] tw-text-muted2 shrink-0">Всего записей: <span class="font-semibold tabular-nums">{{ total }}</span></div>
+    {% endif %}
+  </div>
+
+  <form method="get" action="{{ url_for('admin.action_log_page') }}" class="tw-surface rounded-[var(--radius-card)] p-4">
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+      <div>
+        <label class="block text-[11px] font-semibold uppercase tracking-wide tw-text-subtle2 mb-1">Действие</label>
+        <select name="action_type" class="tw-input w-full text-[13px]">
+          <option value="">Все</option>
+          {% for key, label in action_labels.items() %}
+          <option value="{{ key }}" {% if action_type == key %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-[11px] font-semibold uppercase tracking-wide tw-text-subtle2 mb-1">Кто</label>
+        <select name="actor_role" class="tw-input w-full text-[13px]">
+          <option value="">Все</option>
+          {% for key, label in actor_role_labels.items() %}
+          <option value="{{ key }}" {% if actor_role == key %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-[11px] font-semibold uppercase tracking-wide tw-text-subtle2 mb-1">Telegram ID / код</label>
+        <input type="text" name="target_id" value="{{ target_id }}" placeholder="123456789" class="tw-input w-full text-[13px]">
+      </div>
+      <div class="flex gap-2">
+        <button type="submit" class="tw-btn tw-btn-primary tw-btn-sm flex-1">
+          <i data-lucide="filter" class="w-3.5 h-3.5"></i>
+          Фильтр
+        </button>
+        <a href="{{ url_for('admin.action_log_page') }}" class="tw-btn tw-btn-secondary tw-btn-sm">Сброс</a>
+      </div>
+    </div>
+  </form>
+
+  <div class="tw-surface rounded-[var(--radius-card)] overflow-hidden">
+    {% if items %}
+    <div class="overflow-x-auto">
+      <table class="w-full text-[13px]">
+        <thead>
+          <tr class="border-b border-[rgb(var(--admin-border))] bg-[rgb(var(--admin-bg-soft)/.35)]">
+            <th class="text-left px-4 py-2.5 font-semibold tw-text-subtle2 text-[11px] uppercase tracking-wide">Дата</th>
+            <th class="text-left px-4 py-2.5 font-semibold tw-text-subtle2 text-[11px] uppercase tracking-wide">Кто</th>
+            <th class="text-left px-4 py-2.5 font-semibold tw-text-subtle2 text-[11px] uppercase tracking-wide">Действие</th>
+            <th class="text-left px-4 py-2.5 font-semibold tw-text-subtle2 text-[11px] uppercase tracking-wide">Объект</th>
+            <th class="text-left px-4 py-2.5 font-semibold tw-text-subtle2 text-[11px] uppercase tracking-wide">Описание</th>
+            <th class="text-left px-4 py-2.5 font-semibold tw-text-subtle2 text-[11px] uppercase tracking-wide w-20">Статус</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in items %}
+          <tr class="border-b border-[rgb(var(--admin-border))] hover:bg-[rgb(var(--admin-bg-soft)/.25)] align-top">
+            <td class="px-4 py-3 whitespace-nowrap tw-text-muted2 text-[12px]">{{ row.created_at|msk_datetime }}</td>
+            <td class="px-4 py-3 whitespace-nowrap">
+              {% if row.actor_role == 'moderator' %}
+              <span class="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold bg-violet-500/15 text-violet-700 dark:text-violet-300 border border-violet-500/25">Модератор</span>
+              {% else %}
+              <span class="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/25">Админ</span>
+              {% endif %}
+            </td>
+            <td class="px-4 py-3 font-medium tw-text-base2">{{ row.action_label }}</td>
+            <td class="px-4 py-3">
+              {% if row.target_id %}
+              <code class="text-[12px]">{{ row.target_id }}</code>
+              {% else %}
+              <span class="tw-text-muted2">—</span>
+              {% endif %}
+            </td>
+            <td class="px-4 py-3 tw-text-base2 max-w-md">
+              <div>{{ row.summary }}</div>
+              {% if row.details %}
+              <details class="mt-1">
+                <summary class="text-[11px] tw-text-muted2 cursor-pointer select-none">Подробнее</summary>
+                <dl class="mt-1 text-[11px] tw-text-muted2 space-y-0.5 rounded-md border border-[rgb(var(--admin-border))] bg-[rgb(var(--admin-bg-soft)/.35)] p-2">
+                  {% for key, val in row.details.items() %}
+                  {% if val is not none and val != '' %}
+                  <div>
+                    <dt class="inline font-semibold">{{ detail_labels.get(key, key) }}:</dt>
+                    <dd class="inline break-all">
+                      {% if val is sameas true %}да{% elif val is sameas false %}нет{% else %}{{ val }}{% endif %}
+                    </dd>
+                  </div>
+                  {% endif %}
+                  {% endfor %}
+                </dl>
+              </details>
+              {% endif %}
+              {% if row.error_message %}
+              <div class="mt-1 text-[11px] text-rose-600 dark:text-rose-400">{{ row.error_message }}</div>
+              {% endif %}
+            </td>
+            <td class="px-4 py-3">
+              {% if row.success %}
+              <span class="inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">OK</span>
+              {% else %}
+              <span class="inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold bg-rose-500/15 text-rose-700 dark:text-rose-300">Ошибка</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if pages > 1 %}
+    <div class="px-4 py-3 border-t border-[rgb(var(--admin-border))] flex items-center justify-between gap-3 text-[13px]">
+      <span class="tw-text-muted2">Страница {{ page }} из {{ pages }}</span>
+      <div class="flex gap-2">
+        {% if page > 1 %}
+        <a href="{{ url_for('admin.action_log_page', page=page-1, action_type=action_type or none, actor_role=actor_role or none, target_id=target_id or none) }}" class="tw-btn tw-btn-secondary tw-btn-sm">← Назад</a>
+        {% endif %}
+        {% if page < pages %}
+        <a href="{{ url_for('admin.action_log_page', page=page+1, action_type=action_type or none, actor_role=actor_role or none, target_id=target_id or none) }}" class="tw-btn tw-btn-secondary tw-btn-sm">Вперёд →</a>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+
+    {% else %}
+    <div class="py-16 px-4 text-center">
+      <div class="text-3xl mb-2 opacity-40">📋</div>
+      <p class="text-[13px] tw-text-muted2">Записей пока нет</p>
+    </div>
+    {% endif %}
+  </div>
+
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  if (window.adminRenderLucide) window.adminRenderLucide();
+});
+</script>
+{% endblock %}

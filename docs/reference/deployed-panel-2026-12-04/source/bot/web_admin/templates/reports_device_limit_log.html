@@ -1,0 +1,428 @@
+{% extends "base.html" %}
+{% from '_partials/page_title_icon.html' import page_title_icon %}
+
+{% block title %}Лог лимита устройств — Отчёты{% endblock %}
+
+{% block content %}
+<div class="tw-anim space-y-4 pt-2" id="dllRoot">
+
+  <div class="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-3">
+    <div class="min-w-0">
+      <h1 class="text-[22px] font-semibold tracking-tight tw-text-base2 flex items-center gap-2 flex-wrap">
+        {{ page_title_icon('arrow-up-down') }}
+        <span>Лог лимита устройств</span>
+      </h1>
+      <p class="text-[13px] tw-text-muted2 mt-1">
+        Кто увеличивал и уменьшал <span class="tw-kbd">limit_ip</span> — агрегация по клиентам, 15 на страницу.
+      </p>
+    </div>
+    <a href="{{ url_for('admin.reports_index') }}" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5 shrink-0 self-start lg:self-auto">
+      <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+      Отчёты
+    </a>
+  </div>
+
+  <div class="tw-card p-4 space-y-3 dll-filters">
+    <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+      <div class="min-w-0">
+        <div class="text-[11px] font-semibold uppercase tracking-wider tw-text-subtle2 mb-1.5">Действие</div>
+        <div class="dll-seg-wrap">
+          <div class="tw-seg" id="dllActionSeg">
+            <button type="button" data-dll-action="" class="active"><i data-lucide="list" class="w-3.5 h-3.5"></i>Все</button>
+            <button type="button" data-dll-action="increase"><i data-lucide="arrow-up" class="w-3.5 h-3.5"></i>Увеличение</button>
+            <button type="button" data-dll-action="decrease"><i data-lucide="arrow-down" class="w-3.5 h-3.5"></i>Уменьшение</button>
+          </div>
+        </div>
+      </div>
+      <div class="min-w-0">
+        <div class="text-[11px] font-semibold uppercase tracking-wider tw-text-subtle2 mb-1.5">Источник</div>
+        <div class="dll-seg-wrap">
+          <div class="tw-seg" id="dllSourceSeg">
+            <button type="button" data-dll-source="" class="active">Все</button>
+            <button type="button" data-dll-source="user_purchase">Покупка</button>
+            <button type="button" data-dll-source="user_downgrade">Понижение</button>
+            <button type="button" data-dll-source="admin">Админ</button>
+            <button type="button" data-dll-source="other">Другое</button>
+          </div>
+        </div>
+      </div>
+      <div class="min-w-0 sm:col-span-2 xl:col-span-1">
+        <div class="text-[11px] font-semibold uppercase tracking-wider tw-text-subtle2 mb-1.5">Период</div>
+        <div class="dll-seg-wrap">
+          <div class="tw-seg" id="dllPeriodSeg">
+            <button type="button" data-dll-period="" class="active">Всё время</button>
+            <button type="button" data-dll-period="today">Сегодня</button>
+            <button type="button" data-dll-period="7d">7 дней</button>
+            <button type="button" data-dll-period="30d">30 дней</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="relative">
+      <i data-lucide="search" class="w-4 h-4 tw-text-subtle2 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+      <input type="search" id="dllSearch" class="tw-input tw-input-sm w-full !pl-9" placeholder="Имя, @username или Telegram ID…" autocomplete="off">
+    </div>
+  </div>
+
+  <div id="dllStats" class="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
+    <div class="tw-card p-3 sm:p-4">
+      <div class="text-[10px] uppercase tracking-wider font-semibold tw-text-subtle2">Клиентов</div>
+      <div class="text-[clamp(1.15rem,3vw,1.55rem)] font-bold tabular-nums tw-text-base2 mt-1" id="dllStatClients">—</div>
+    </div>
+    <div class="tw-card p-3 sm:p-4">
+      <div class="text-[10px] uppercase tracking-wider font-semibold tw-text-subtle2">Событий</div>
+      <div class="text-[clamp(1.15rem,3vw,1.55rem)] font-bold tabular-nums tw-text-base2 mt-1" id="dllStatEvents">—</div>
+    </div>
+    <div class="tw-card p-3 sm:p-4">
+      <div class="text-[10px] uppercase tracking-wider font-semibold tw-text-subtle2">Увеличений</div>
+      <div class="text-[clamp(1.15rem,3vw,1.55rem)] font-bold tabular-nums text-emerald-600 dark:text-emerald-400 mt-1" id="dllStatInc">—</div>
+    </div>
+    <div class="tw-card p-3 sm:p-4">
+      <div class="text-[10px] uppercase tracking-wider font-semibold tw-text-subtle2">Уменьшений</div>
+      <div class="text-[clamp(1.15rem,3vw,1.55rem)] font-bold tabular-nums text-amber-600 dark:text-amber-400 mt-1" id="dllStatDec">—</div>
+    </div>
+  </div>
+  <p class="text-[11px] tw-text-subtle2 -mt-2" id="dllStatsHint">По текущим фильтрам</p>
+
+  <div id="dllLoading" class="tw-card border-[var(--color-brand-500)]/25 bg-[var(--color-brand-500)]/[0.06] p-4 hidden" role="status">
+    <div class="flex items-center gap-3">
+      <span class="inline-block w-8 h-8 shrink-0 border-2 border-[rgb(var(--admin-border))] border-t-[var(--color-brand-500)] rounded-full animate-spin"></span>
+      <span class="text-[13px] tw-text-base2">Загружаем журнал…</span>
+    </div>
+  </div>
+
+  <div id="dllError" class="tw-card border-rose-500/35 bg-rose-500/[0.06] p-4 hidden">
+    <div class="flex gap-3">
+      <i data-lucide="alert-triangle" class="w-5 h-5 text-rose-500 shrink-0"></i>
+      <p class="text-[13px] text-rose-800 dark:text-rose-200 min-w-0" id="dllErrorText"></p>
+    </div>
+  </div>
+
+  <div id="dllEmpty" class="tw-card border-sky-500/30 bg-sky-500/[0.06] p-4 hidden">
+    <div class="flex gap-3">
+      <i data-lucide="info" class="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0"></i>
+      <p class="text-[13px] tw-text-base2 min-w-0">По выбранным фильтрам записей нет.</p>
+    </div>
+  </div>
+
+  <div id="dllResults" class="tw-card overflow-hidden hidden">
+    <div class="px-4 py-3 border-b border-[rgb(var(--admin-border))] flex flex-wrap items-center gap-2">
+      <i data-lucide="users" class="w-4 h-4 tw-text-muted2 shrink-0"></i>
+      <h2 class="text-[13px] font-semibold tw-text-base2">Клиенты</h2>
+      <span class="text-[12px] tw-text-muted2" id="dllResultsMeta"></span>
+    </div>
+    <div class="p-3 sm:p-4">
+      <div id="dllList" class="space-y-3"></div>
+      <div id="dllPagination" class="hidden"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var apiBase = {{ (('/' + admin_secret_path) if admin_secret_path else '') | tojson }};
+  var state = { action: '', source: '', period: '', q: '', page: 1 };
+  var searchTimer = null;
+
+  function esc(s) {
+    return String(s ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+  function escAttr(s) {
+    return esc(s).replace(/'/g, '&#39;');
+  }
+  function show(el, on) {
+    if (el) el.classList.toggle('hidden', !on);
+  }
+  function dllIcons() {
+    if (window.lucide && typeof lucide.createIcons === 'function') {
+      try { lucide.createIcons(); } catch (_) {}
+    }
+  }
+  function limitLabel(n) {
+    n = Number(n || 0);
+    return n > 0 ? String(n) : '∞';
+  }
+  function sourceLabel(src) {
+    if (src === 'user_purchase') return 'Покупка';
+    if (src === 'user_downgrade') return 'Понижение';
+    if (src === 'admin') return 'Админ';
+    if (src === 'tariff_renewal') return 'Продление';
+    if (src === 'trial') return 'Триал';
+    if (src === 'refund') return 'Возврат';
+    return src || '—';
+  }
+  function sourceChip(src) {
+    var cls = 'tw-chip text-[10px] border ';
+    if (src === 'user_purchase') cls += 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/20';
+    else if (src === 'user_downgrade') cls += 'bg-amber-500/12 text-amber-700 dark:text-amber-300 border-amber-500/20';
+    else if (src === 'admin') cls += 'bg-sky-500/12 text-sky-700 dark:text-sky-300 border-sky-500/20';
+    else cls += 'bg-[rgb(var(--admin-border)/0.35)] tw-text-base2 border-transparent';
+    return '<span class="' + cls + '">' + esc(sourceLabel(src)) + '</span>';
+  }
+  function actionChip(action) {
+    if (action === 'increase') {
+      return '<span class="tw-chip text-[10px] bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20"><i data-lucide="arrow-up" class="w-3 h-3"></i>Увеличение</span>';
+    }
+    if (action === 'decrease') {
+      return '<span class="tw-chip text-[10px] bg-amber-500/12 text-amber-700 dark:text-amber-300 border border-amber-500/20"><i data-lucide="arrow-down" class="w-3 h-3"></i>Уменьшение</span>';
+    }
+    return '<span class="tw-chip text-[10px] bg-[rgb(var(--admin-border)/0.35)] tw-text-base2">Без смены</span>';
+  }
+  function syncSeg(rootId, attr, value) {
+    var root = document.getElementById(rootId);
+    if (!root) return;
+    root.querySelectorAll('button[' + attr + ']').forEach(function (btn) {
+      btn.classList.toggle('active', (btn.getAttribute(attr) || '') === value);
+    });
+  }
+  function writeUrl() {
+    var u = new URL(window.location.href);
+    ['action', 'source', 'period', 'q', 'page'].forEach(function (k) {
+      if (state[k] && !(k === 'page' && Number(state[k]) === 1)) u.searchParams.set(k, state[k]);
+      else u.searchParams.delete(k);
+    });
+    window.history.replaceState({}, '', u.pathname + u.search);
+  }
+  function readUrl() {
+    var p = new URLSearchParams(window.location.search);
+    state.action = p.get('action') === 'increase' || p.get('action') === 'decrease' ? p.get('action') : '';
+    var src = p.get('source') || '';
+    state.source = (src === 'user_purchase' || src === 'user_downgrade' || src === 'admin' || src === 'other') ? src : '';
+    var per = p.get('period') || '';
+    state.period = (per === 'today' || per === '7d' || per === '30d') ? per : '';
+    state.q = (p.get('q') || '').trim();
+    var page = parseInt(p.get('page') || '1', 10);
+    state.page = page > 0 ? page : 1;
+    document.getElementById('dllSearch').value = state.q;
+    syncSeg('dllActionSeg', 'data-dll-action', state.action);
+    syncSeg('dllSourceSeg', 'data-dll-source', state.source);
+    syncSeg('dllPeriodSeg', 'data-dll-period', state.period);
+  }
+
+  function eventRow(ev) {
+    var dot = ev.action === 'increase' ? 'dll-dot-inc' : (ev.action === 'decrease' ? 'dll-dot-dec' : 'dll-dot-same');
+    var extra = '';
+    if (ev.payment_id) extra += '<code class="tw-kbd text-[10px]">' + esc(ev.payment_id) + '</code>';
+    if (ev.reason) extra += '<span class="tw-text-muted2">' + esc(ev.reason) + '</span>';
+    return (
+      '<div class="dll-event">' +
+        '<div class="dll-rail"><span class="dll-dot ' + dot + '"></span></div>' +
+        '<div class="min-w-0">' +
+          '<div class="flex flex-wrap items-center gap-1.5">' +
+            '<span class="text-[13px] font-semibold tw-text-base2 tabular-nums">' + esc(limitLabel(ev.old_limit)) + ' → ' + esc(limitLabel(ev.new_limit)) + '</span>' +
+            actionChip(ev.action) +
+            sourceChip(ev.source) +
+          '</div>' +
+          '<div class="text-[11px] tw-text-muted2 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">' +
+            '<span>' + esc(ev.changed_at || '—') + '</span>' + extra +
+          '</div>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function renderClients(data) {
+    var list = document.getElementById('dllList');
+    var pag = document.getElementById('dllPagination');
+    var clients = data.clients || [];
+    if (!clients.length) {
+      list.innerHTML = '';
+      pag.innerHTML = '';
+      show(pag, false);
+      return;
+    }
+
+    list.innerHTML = clients.map(function (c) {
+      var last = c.last || {};
+      var lastLine = last.changed_at
+        ? esc(limitLabel(last.old_limit)) + ' → ' + esc(limitLabel(last.new_limit))
+        : '—';
+      var hist = c.history || [];
+      var more = c.events > hist.length
+        ? '<p class="text-[11px] tw-text-subtle2 mt-2">Показаны последние ' + hist.length + ' из ' + c.events + '</p>'
+        : '';
+      return (
+        '<div class="tw-card border-[rgb(var(--admin-border))] p-3 sm:p-4 space-y-3">' +
+          '<div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">' +
+            '<div class="min-w-0">' +
+              '<div class="flex flex-wrap items-center gap-2">' +
+                '<span class="text-[15px] font-semibold tw-text-base2 truncate max-w-[220px] sm:max-w-none">' + esc(c.username || c.telegram_id) + '</span>' +
+                '<button type="button" class="tw-btn tw-btn-secondary tw-btn-sm gap-1" data-dll-tg="' + escAttr(String(c.telegram_id)) + '" title="Открыть карточку">' +
+                  '<i data-lucide="user-round" class="w-3.5 h-3.5"></i>' + esc(String(c.telegram_id)) +
+                '</button>' +
+                actionChip(c.last_action) +
+              '</div>' +
+              '<div class="text-[12px] tw-text-muted2 mt-1.5">Последнее: <span class="font-semibold tw-text-base2 tabular-nums">' + lastLine + '</span>' +
+                (last.changed_at ? ' · ' + esc(last.changed_at) : '') +
+              '</div>' +
+            '</div>' +
+            '<div class="flex flex-wrap gap-1.5 shrink-0">' +
+              '<span class="tw-chip bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20">+' + esc(String(c.increases || 0)) + ' увел.</span>' +
+              '<span class="tw-chip bg-amber-500/12 text-amber-700 dark:text-amber-300 border border-amber-500/20">−' + esc(String(c.decreases || 0)) + ' умен.</span>' +
+              '<span class="tw-chip bg-[rgb(var(--admin-border)/0.35)] tw-text-base2">' + esc(String(c.events || 0)) + ' всего</span>' +
+              '<span class="tw-chip bg-[var(--color-brand-500)]/12 text-[var(--color-brand-600)] dark:text-brand-300 border border-[var(--color-brand-500)]/20">сейчас ' + esc(limitLabel(c.current_limit)) + '</span>' +
+            '</div>' +
+          '</div>' +
+          (hist.length
+            ? '<details class="group">' +
+                '<summary class="cursor-pointer list-none text-[12px] font-medium tw-text-muted2 flex items-center gap-1.5 select-none">' +
+                  '<i data-lucide="history" class="w-3.5 h-3.5"></i>История изменений' +
+                  '<i data-lucide="chevron-down" class="w-3.5 h-3.5 ml-auto group-open:rotate-180 transition-transform"></i>' +
+                '</summary>' +
+                '<div class="mt-3 pl-0.5">' + hist.map(eventRow).join('') + more + '</div>' +
+              '</details>'
+            : '') +
+        '</div>'
+      );
+    }).join('');
+
+    var total = data.total_clients || 0;
+    var page = data.page || 1;
+    var pages = data.pages || 1;
+    var per = data.per_page || 15;
+    var start = total ? (page - 1) * per + 1 : 0;
+    var end = Math.min(page * per, total);
+    document.getElementById('dllResultsMeta').textContent = total
+      ? (start + '–' + end + ' из ' + total)
+      : '';
+
+    if (pages > 1) {
+      pag.innerHTML =
+        '<div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mt-4 pt-4 border-t border-[rgb(var(--admin-border))]">' +
+          '<div class="text-[12px] tw-text-muted2">Страница ' + page + ' из ' + pages + '</div>' +
+          '<div class="flex items-center gap-2">' +
+            '<button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" data-dll-page="' + (page - 1) + '"' + (page <= 1 ? ' disabled' : '') + '>' +
+              '<i data-lucide="chevron-left" class="w-4 h-4"></i></button>' +
+            '<span class="text-[12px] tw-text-muted2 tabular-nums px-2 min-w-[7rem] text-center">Стр. ' + page + ' / ' + pages + '</span>' +
+            '<button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" data-dll-page="' + (page + 1) + '"' + (page >= pages ? ' disabled' : '') + '>' +
+              '<i data-lucide="chevron-right" class="w-4 h-4"></i></button>' +
+          '</div>' +
+        '</div>';
+      show(pag, true);
+    } else {
+      pag.innerHTML = '';
+      show(pag, false);
+    }
+  }
+
+  async function loadLog() {
+    show(document.getElementById('dllError'), false);
+    show(document.getElementById('dllEmpty'), false);
+    show(document.getElementById('dllLoading'), true);
+    writeUrl();
+
+    var params = new URLSearchParams();
+    if (state.action) params.set('action', state.action);
+    if (state.source) params.set('source', state.source);
+    if (state.period) params.set('period', state.period);
+    if (state.q) params.set('q', state.q);
+    if (state.page > 1) params.set('page', String(state.page));
+
+    try {
+      var res = await fetch(apiBase + '/api/reports/device-limit-log?' + params.toString(), {
+        headers: { 'X-Requested-With': 'fetch', Accept: 'application/json' }
+      });
+      var data = await res.json().catch(function () { return null; });
+      show(document.getElementById('dllLoading'), false);
+      if (!res.ok || !data || !data.success) {
+        document.getElementById('dllErrorText').textContent =
+          (data && data.error) || ('Ошибка HTTP ' + res.status);
+        show(document.getElementById('dllError'), true);
+        show(document.getElementById('dllResults'), false);
+        dllIcons();
+        return;
+      }
+
+      var st = data.stats || {};
+      document.getElementById('dllStatClients').textContent = st.clients || 0;
+      document.getElementById('dllStatEvents').textContent = st.events || 0;
+      document.getElementById('dllStatInc').textContent = st.increases || 0;
+      document.getElementById('dllStatDec').textContent = st.decreases || 0;
+
+      if (!data.total_clients) {
+        show(document.getElementById('dllEmpty'), true);
+        show(document.getElementById('dllResults'), false);
+      } else {
+        renderClients(data);
+        show(document.getElementById('dllResults'), true);
+      }
+      dllIcons();
+    } catch (err) {
+      show(document.getElementById('dllLoading'), false);
+      document.getElementById('dllErrorText').textContent = err.message || 'Неизвестная ошибка';
+      show(document.getElementById('dllError'), true);
+      show(document.getElementById('dllResults'), false);
+      dllIcons();
+    }
+  }
+
+  function setFilter(key, value) {
+    if (state[key] === value) return;
+    state[key] = value;
+    state.page = 1;
+    loadLog();
+  }
+
+  document.getElementById('dllActionSeg').addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-dll-action]');
+    if (!btn) return;
+    syncSeg('dllActionSeg', 'data-dll-action', btn.getAttribute('data-dll-action') || '');
+    setFilter('action', btn.getAttribute('data-dll-action') || '');
+  });
+  document.getElementById('dllSourceSeg').addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-dll-source]');
+    if (!btn) return;
+    syncSeg('dllSourceSeg', 'data-dll-source', btn.getAttribute('data-dll-source') || '');
+    setFilter('source', btn.getAttribute('data-dll-source') || '');
+  });
+  document.getElementById('dllPeriodSeg').addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-dll-period]');
+    if (!btn) return;
+    syncSeg('dllPeriodSeg', 'data-dll-period', btn.getAttribute('data-dll-period') || '');
+    setFilter('period', btn.getAttribute('data-dll-period') || '');
+  });
+  document.getElementById('dllSearch').addEventListener('input', function () {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(function () {
+      var q = (document.getElementById('dllSearch').value || '').trim();
+      if (q === state.q) return;
+      state.q = q;
+      state.page = 1;
+      loadLog();
+    }, 280);
+  });
+
+  document.getElementById('dllRoot').addEventListener('click', function (e) {
+    var pg = e.target.closest('[data-dll-page]');
+    if (pg && !pg.disabled) {
+      var p = parseInt(pg.getAttribute('data-dll-page'), 10);
+      if (!Number.isNaN(p) && p >= 1) {
+        state.page = p;
+        loadLog();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      return;
+    }
+    var userBtn = e.target.closest('[data-dll-tg]');
+    if (userBtn && userBtn.dataset.dllTg) {
+      var tid = parseInt(userBtn.dataset.dllTg, 10);
+      if (Number.isNaN(tid)) return;
+      if (typeof window.openUserModal === 'function') window.openUserModal(tid);
+      else window.location.href = apiBase + '/users/' + tid;
+    }
+  });
+
+  document.addEventListener('DOMContentLoaded', function () {
+    readUrl();
+    dllIcons();
+    loadLog();
+  });
+})();
+</script>
+{% endblock %}

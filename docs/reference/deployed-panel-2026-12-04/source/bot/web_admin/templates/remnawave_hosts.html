@@ -1,0 +1,556 @@
+{% extends "base.html" %}
+{% from '_partials/page_title_icon.html' import page_title_icon %}
+{% block title %}Хосты Remnawave — {{ super() }}{% endblock %}
+
+{% block content %}
+<div class="tw-anim space-y-4" id="rwHostsRoot"
+     data-create-url="{{ url_for('admin.remnawave_hosts_create') }}"
+     data-item-url="{{ url_for('admin.remnawave_hosts_mutate', host_uuid='__UUID__') }}"
+     data-lookup-url="{{ url_for('api.api_ip_lookup') }}"
+     data-reorder-url="{{ url_for('admin.remnawave_hosts_reorder') }}"
+     data-dns-index-url="{{ url_for('admin.remnawave_hosts_dns_index') }}"
+     data-bulk-url="{{ url_for('admin.remnawave_hosts_bulk') }}">
+  <div class="flex items-end justify-between gap-3 flex-wrap pt-2">
+    <div class="min-w-0">
+      <h1 class="text-[22px] font-semibold tracking-tight tw-text-base2 flex items-center gap-2">
+        {{ page_title_icon('waypoints') }}
+        <span>Хосты</span>
+      </h1>
+      <p class="text-[13px] text-muted2 mt-1" id="rwhLead">Адреса, которые попадают в подписку.</p>
+    </div>
+    <button type="button" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5" id="rwhCreate">
+      <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+      <span>Новый хост</span>
+    </button>
+  </div>
+
+  {% if error %}
+  <div class="tw-surface rounded-[var(--radius-card)] p-4 border-l-4"
+       style="border-left-color: #ef4444; background: rgb(239 68 68 / .06);">
+    <div class="text-[13px] text-muted2 break-words">{{ error }}</div>
+  </div>
+  {% endif %}
+
+  <div class="tw-surface rounded-[var(--radius-card)] p-3 flex flex-col gap-2.5">
+    <div class="relative max-w-sm">
+      <i data-lucide="search" class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 tw-text-muted2 pointer-events-none"></i>
+      <input type="search" id="rwhSearch" class="tw-input tw-input-with-icon" placeholder="Название, адрес, профиль, нода" autocomplete="off">
+    </div>
+    <div class="rw-filter-tabs-row">
+      <span class="rw-filter-tabs-lbl">Вид</span>
+      <div class="rw-provider-tabs-scroll">
+        <div id="rwhViewTabs" class="rw-provider-tabs" role="tablist"></div>
+      </div>
+    </div>
+    <div class="rw-filter-tabs-row">
+      <span class="rw-filter-tabs-lbl">Сквады</span>
+      <div class="rw-provider-tabs-scroll">
+        <div id="rwhSquadTabs" class="rw-provider-tabs" role="tablist"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="rwhBulkBar" class="rwh-bulk-bar hidden">
+    <span id="rwhBulkCount">Выбрано 0</span>
+    <button type="button" class="tw-btn tw-btn-primary tw-btn-sm" id="rwhBulkOpen">Действие</button>
+    <button type="button" class="tw-btn tw-btn-ghost tw-btn-sm" id="rwhPickShown">Выбрать показанные</button>
+    <button type="button" class="tw-btn tw-btn-ghost tw-btn-sm" id="rwhBulkClear">Снять</button>
+  </div>
+
+  <div class="tw-surface rounded-[var(--radius-card)] overflow-hidden rwh-table-wrap">
+    <div class="overflow-x-auto tw-scroll">
+      <table class="tw-tbl">
+        <thead>
+          <tr>
+            <th class="rwh-pick-col">
+              <label class="rwh-pick" title="Выбрать показанные">
+                <input type="checkbox" id="rwhPickAll" aria-label="Выбрать показанные">
+              </label>
+            </th>
+            <th class="rwh-order-col">Порядок</th>
+            <th>Название</th>
+            <th>Адрес</th>
+            <th>Профиль</th>
+            <th>Ноды</th>
+            <th>Статус</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="rwhBody"></tbody>
+      </table>
+    </div>
+  </div>
+  <div id="rwhCards" class="rwh-cards"></div>
+  <div id="rwhEmpty" class="hidden tw-surface rounded-[var(--radius-card)] px-4 py-8 text-center text-[13px] tw-text-muted2">Хостов пока нет</div>
+</div>
+
+<div class="tw-modal" id="rwhModal" role="dialog" aria-modal="true" aria-labelledby="rwhTitle">
+  <div class="tw-modal-box xl rwh-modal">
+    <div class="px-5 py-3.5 border-b flex items-center justify-between gap-3" style="border-color: rgb(var(--admin-border));">
+      <div class="min-w-0">
+        <h3 class="text-[15px] font-semibold truncate" id="rwhTitle">Хост</h3>
+        <div class="rwh-uuid-row hidden" id="rwhUuidRow">
+          <code id="rwhUuid"></code>
+          <button type="button" class="tw-btn tw-btn-ghost tw-btn-icon-sm" id="rwhUuidCopy" title="Копировать UUID">
+            <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+      </div>
+      <button type="button" class="tw-btn tw-btn-ghost tw-btn-icon-sm shrink-0" id="rwhClose" aria-label="Закрыть">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+    <div class="rwh-tabs" role="tablist">
+      <button type="button" class="rwh-tab is-on" data-pane="main">Основное</button>
+      <button type="button" class="rwh-tab" data-pane="params">Параметры</button>
+      <button type="button" class="rwh-tab" data-pane="excl">Исключения</button>
+      <button type="button" class="rwh-tab" data-pane="json">JSON</button>
+    </div>
+    <form id="rwhForm" class="rwh-modal-body">
+      <div id="rwhError" class="rwh-error hidden"></div>
+
+      <div class="rwh-pane is-on" data-pane="main">
+        <div class="rwh-grid">
+          <div class="rwh-span">
+            <span class="tw-label">Название</span>
+            <div class="rwh-flags" role="tablist">
+              <button type="button" class="rwh-flag-btn is-on" data-name-mode="country">Страна</button>
+              <button type="button" class="rwh-flag-btn" data-name-mode="custom">Своё название</button>
+            </div>
+            <select class="tw-select w-full" id="rwhCountry"></select>
+            <div class="rwh-remark-row hidden" id="rwhRemarkRow">
+              <input class="tw-input" id="rwhRemark" maxlength="40" placeholder="Своё название, до 40 символов">
+              <button type="button" class="tw-btn tw-btn-ghost tw-btn-icon-sm shrink-0" id="rwhVarsOpen" title="Подстановки в название" aria-label="Подстановки в название">
+                <i data-lucide="info" class="w-4 h-4"></i>
+              </button>
+            </div>
+            <div class="rwh-hint hidden" id="rwhOsHint">Фильтрация хоста по OS: [PC] или [P], [MOBILE] или [M], [ROUTER] или [R], [TV] или [T].</div>
+            <div class="rwh-hint">Если название пустое, по адресу подставится флаг и страна на русском.</div>
+          </div>
+          <label>
+            <span class="tw-label">Адрес</span>
+            <select class="tw-select w-full" id="rwhAddrSource"></select>
+            <div class="rwh-hint">Свой адрес или IP ноды. При смене ноды предыдущая отметка снимается, новая ставится.</div>
+          </label>
+          <label>
+            <span class="tw-label">Значение адреса</span>
+            <input class="tw-input" id="rwhAddress" placeholder="192.0.2.1 или домен" autocomplete="off" required>
+          </label>
+          <label>
+            <span class="tw-label">Профиль</span>
+            <select class="tw-input" id="rwhProfile"></select>
+          </label>
+          <label>
+            <span class="tw-label">Инбаунд</span>
+            <select class="tw-input" id="rwhInbound"></select>
+          </label>
+          <label>
+            <span class="tw-label">Порт</span>
+            <input class="tw-input" id="rwhPort" type="number" min="1" max="65535" required>
+            <div class="rwh-hint" id="rwhPortHint"></div>
+          </label>
+          <label>
+            <span class="tw-label">Описание</span>
+            <input class="tw-input" id="rwhDesc" maxlength="30" placeholder="до 30 символов">
+          </label>
+          <label>
+            <span class="tw-label">SNI</span>
+            <input class="tw-input" id="rwhSni" placeholder="example.com" autocomplete="off">
+            <div class="rwh-dns-suggest hidden" data-dns-suggest="rwhSni"></div>
+          </label>
+          <label>
+            <span class="tw-label">Host</span>
+            <input class="tw-input" id="rwhHost" placeholder="заголовок Host" autocomplete="off">
+            <div class="rwh-dns-suggest hidden" data-dns-suggest="rwhHost"></div>
+          </label>
+          <label>
+            <span class="tw-label">Fingerprint</span>
+            <select class="tw-input" id="rwhFp">
+              <option value="">не задан</option>
+              <option value="chrome">chrome</option>
+              <option value="firefox">firefox</option>
+              <option value="safari">safari</option>
+              <option value="ios">ios</option>
+              <option value="android">android</option>
+              <option value="edge">edge</option>
+              <option value="qq">qq</option>
+              <option value="random">random</option>
+              <option value="randomized">randomized</option>
+            </select>
+          </label>
+          <div class="rwh-span">
+            <span class="tw-label">Шаблон Xray JSON</span>
+            <select class="tw-select w-full" id="rwhXray"></select>
+            <div class="rwh-hint" id="rwhXrayInject"></div>
+          </div>
+          <label class="rwh-span">
+            <span class="tw-label">Теги</span>
+            <input class="tw-input" id="rwhTags" placeholder="EU, WIFI — через запятую, A-Z 0-9 _ :">
+            <div class="rwh-tags" id="rwhTagList"></div>
+            <div class="rwh-hint">Нажмите тег, который уже есть у хостов. До 10, каждый не длиннее 36 символов.</div>
+          </label>
+          <div class="rwh-span">
+            <span class="tw-label">Ноды</span>
+            <div class="rwh-checks" id="rwhNodes"></div>
+            <div class="rwh-hint">Пустой список — хост не привязан к конкретным нодам.</div>
+          </div>
+          <div class="rwh-switch-row">
+            <label class="tw-switch">
+              <input type="checkbox" id="rwhDisabled">
+              <span class="track"></span>
+              <span class="thumb"></span>
+            </label>
+            <label for="rwhDisabled" class="rwh-switch-title">Выключен</label>
+          </div>
+          <div class="rwh-switch-row">
+            <label class="tw-switch">
+              <input type="checkbox" id="rwhHidden">
+              <span class="track"></span>
+              <span class="thumb"></span>
+            </label>
+            <label for="rwhHidden" class="rwh-switch-title">Скрыт из подписки</label>
+          </div>
+        </div>
+      </div>
+
+      <div class="rwh-pane" data-pane="params">
+        <div class="rwh-grid">
+          <label>
+            <span class="tw-label">Path</span>
+            <input class="tw-input" id="rwhPath" placeholder="/vless">
+          </label>
+          <label>
+            <span class="tw-label">ALPN</span>
+            <select class="tw-input" id="rwhAlpn">
+              <option value="">не задан</option>
+              <option value="h3">h3</option>
+              <option value="h2">h2</option>
+              <option value="http/1.1">http/1.1</option>
+              <option value="h2,http/1.1">h2,http/1.1</option>
+              <option value="h3,h2">h3,h2</option>
+              <option value="h3,h2,http/1.1">h3,h2,http/1.1</option>
+            </select>
+          </label>
+          <label>
+            <span class="tw-label">Security layer</span>
+            <select class="tw-input" id="rwhSecurity">
+              <option value="DEFAULT">DEFAULT — как в инбаунде</option>
+              <option value="TLS">TLS</option>
+              <option value="NONE">NONE — без проверки сертификата</option>
+            </select>
+          </label>
+          <label>
+            <span class="tw-label">VLESS route id</span>
+            <input class="tw-input" id="rwhVless" type="number" min="0" max="65535" placeholder="пусто">
+          </label>
+          <label>
+            <span class="tw-label">Mihomo IP</span>
+            <select class="tw-input" id="rwhMihomoIp">
+              <option value="">не задан</option>
+              <option value="dual">dual</option>
+              <option value="ipv4">ipv4</option>
+              <option value="ipv6">ipv6</option>
+              <option value="ipv4-prefer">ipv4-prefer</option>
+              <option value="ipv6-prefer">ipv6-prefer</option>
+            </select>
+          </label>
+          <label class="rwh-span">
+            <span class="tw-label">SHA256 пина сертификата</span>
+            <input class="tw-input" id="rwhPin" autocomplete="off">
+          </label>
+          <label>
+            <span class="tw-label">Проверка имени сертификата</span>
+            <input class="tw-input" id="rwhVerify" placeholder="имя из сертификата">
+          </label>
+          <div class="rwh-switch-row">
+            <label class="tw-switch">
+              <input type="checkbox" id="rwhOverrideSni">
+              <span class="track"></span>
+              <span class="thumb"></span>
+            </label>
+            <label for="rwhOverrideSni" class="rwh-switch-title">SNI из адреса</label>
+          </div>
+          <div class="rwh-switch-row">
+            <label class="tw-switch">
+              <input type="checkbox" id="rwhKeepBlank">
+              <span class="track"></span>
+              <span class="thumb"></span>
+            </label>
+            <label for="rwhKeepBlank" class="rwh-switch-title">Пустой SNI</label>
+          </div>
+          <div class="rwh-switch-row">
+            <label class="tw-switch">
+              <input type="checkbox" id="rwhShuffle">
+              <span class="track"></span>
+              <span class="thumb"></span>
+            </label>
+            <label for="rwhShuffle" class="rwh-switch-title">Перемешивать хост</label>
+          </div>
+          <div class="rwh-switch-row">
+            <label class="tw-switch">
+              <input type="checkbox" id="rwhMihomo">
+              <span class="track"></span>
+              <span class="thumb"></span>
+            </label>
+            <label for="rwhMihomo" class="rwh-switch-title">Mihomo X25519</label>
+          </div>
+        </div>
+      </div>
+
+      <div class="rwh-pane" data-pane="excl">
+        <div class="rwh-grid">
+          <div>
+            <span class="tw-label">Исключить сквады</span>
+            <div class="rwh-checks" id="rwhSquads"></div>
+          </div>
+          <div>
+            <span class="tw-label">Не отдавать в форматы</span>
+            <div class="rwh-checks" id="rwhSubs"></div>
+            <div class="rwh-hint">Отмеченный формат не получит этот хост.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="rwh-pane" data-pane="json">
+        <div class="rwh-grid">
+          <label>
+            <span class="tw-label">xhttpExtraParams</span>
+            <textarea class="rwh-area" id="rwhXhttp" spellcheck="false" placeholder="{}"></textarea>
+          </label>
+          <label>
+            <span class="tw-label">muxParams</span>
+            <textarea class="rwh-area" id="rwhMux" spellcheck="false" placeholder="{}"></textarea>
+          </label>
+          <label>
+            <span class="tw-label">sockoptParams</span>
+            <textarea class="rwh-area" id="rwhSock" spellcheck="false" placeholder="{}"></textarea>
+          </label>
+          <label>
+            <span class="tw-label">finalMask</span>
+            <textarea class="rwh-area" id="rwhMask" spellcheck="false" placeholder="{}"></textarea>
+          </label>
+        </div>
+      </div>
+    </form>
+    <div class="px-5 py-3 border-t flex items-center justify-between gap-2" style="border-color: rgb(var(--admin-border));">
+      <div class="flex items-center gap-2">
+        <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm hidden" id="rwhDuplicate">Дублировать</button>
+        <button type="button" class="tw-btn tw-btn-danger tw-btn-sm hidden" id="rwhDelete">Удалить</button>
+      </div>
+      <div class="flex items-center gap-2 ml-auto">
+        <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" id="rwhCancel">Отмена</button>
+        <button type="button" class="tw-btn tw-btn-primary tw-btn-sm" id="rwhSave">Сохранить</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="tw-modal" id="rwhBulkModal" role="dialog" aria-modal="true" aria-labelledby="rwhBulkTitle">
+  <div class="tw-modal-box rwh-bulk-modal">
+    <div class="px-5 py-3.5 border-b flex items-center justify-between gap-3" style="border-color: rgb(var(--admin-border));">
+      <div class="min-w-0">
+        <h3 class="text-[15px] font-semibold truncate" id="rwhBulkTitle">Действие над хостами</h3>
+        <p class="text-[12px] tw-text-muted2 mt-0.5" id="rwhBulkLead"></p>
+      </div>
+      <button type="button" class="tw-btn tw-btn-ghost tw-btn-icon-sm shrink-0" id="rwhBulkClose" aria-label="Закрыть">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+    <div class="rwh-modal-body flex flex-col gap-3">
+      <div id="rwhBulkError" class="rwh-error hidden"></div>
+      <label>
+        <span class="tw-label">Что изменить</span>
+        <select class="tw-select w-full" id="rwhBulkAction">
+          <option value="port">Сменить порт</option>
+          <option value="address">Указать адрес</option>
+          <option value="profile">Сменить профиль и инбаунд</option>
+          <option value="nodes">Назначить ноды</option>
+          <option value="tag">Добавить тег</option>
+          <option value="disable">Выключить</option>
+          <option value="hide">Скрыть из подписки</option>
+          <option value="formats">Не отдавать в форматы</option>
+          <option value="squads">Исключить сквады</option>
+          <option value="fingerprint">Изменить отпечаток</option>
+          <option value="alpn">Назначить ALPN</option>
+          <option value="xray">Назначить шаблон Xray JSON</option>
+          <option value="duplicate">Дублировать хосты</option>
+          <option value="delete">Удалить</option>
+        </select>
+      </label>
+      <div class="rwh-bulk-pane is-on" data-bulk="port">
+        <label>
+          <span class="tw-label">Порт</span>
+          <input class="tw-input" id="rwhBulkPort" type="number" min="1" max="65535" placeholder="443">
+        </label>
+      </div>
+      <div class="rwh-bulk-pane" data-bulk="address">
+        <label>
+          <span class="tw-label">Адрес</span>
+          <input class="tw-input" id="rwhBulkAddress" placeholder="192.0.2.1 или домен" autocomplete="off">
+        </label>
+        <div class="rwh-hint">Один адрес запишется всем выбранным. Привязка к нодам не меняется.</div>
+      </div>
+      <div class="rwh-bulk-pane" data-bulk="profile">
+        <div class="flex flex-col gap-3">
+          <label>
+            <span class="tw-label">Профиль</span>
+            <select class="tw-select w-full" id="rwhBulkProfile"></select>
+          </label>
+          <label>
+            <span class="tw-label">Инбаунд</span>
+            <select class="tw-select w-full" id="rwhBulkInbound"></select>
+          </label>
+          <div class="rwh-hint">Порт хоста не меняется. Его можно сменить отдельным действием.</div>
+        </div>
+      </div>
+      <div class="rwh-bulk-pane" data-bulk="nodes">
+        <span class="tw-label">Ноды</span>
+        <div class="rwh-checks" id="rwhBulkNodes"></div>
+        <div class="rwh-hint">Заменит список нод. Пустой список снимет привязку.</div>
+      </div>
+      <div class="rwh-bulk-pane" data-bulk="tag">
+        <label>
+          <span class="tw-label">Тег</span>
+          <input class="tw-input" id="rwhBulkTag" maxlength="36" placeholder="EU" autocomplete="off">
+        </label>
+        <div class="rwh-hint">Добавится к уже существующим. A-Z, 0-9, _ и :, до 36 символов. Не больше 10 тегов.</div>
+      </div>
+      <div class="rwh-bulk-pane" data-bulk="disable">
+        <label>
+          <span class="tw-label">Состояние</span>
+          <select class="tw-select w-full" id="rwhBulkDisable">
+            <option value="1">Выключить</option>
+            <option value="0">Включить</option>
+          </select>
+        </label>
+      </div>
+      <div class="rwh-bulk-pane" data-bulk="hide">
+        <label>
+          <span class="tw-label">Подписка</span>
+          <select class="tw-select w-full" id="rwhBulkHide">
+            <option value="1">Скрыть из подписки</option>
+            <option value="0">Показывать в подписке</option>
+          </select>
+        </label>
+      </div>
+      <div class="rwh-bulk-pane" data-bulk="formats">
+        <span class="tw-label">Не отдавать в форматы</span>
+        <div class="rwh-checks" id="rwhBulkSubs"></div>
+        <div class="rwh-hint">Заменит список. Пусто — хост снова отдаётся во все форматы.</div>
+      </div>
+      <div class="rwh-bulk-pane" data-bulk="squads">
+        <span class="tw-label">Исключить сквады</span>
+        <div class="rwh-checks" id="rwhBulkSquads"></div>
+        <div class="rwh-hint">Заменит список исключённых сквадов. Пусто — не исключать ни один.</div>
+      </div>
+      <div class="rwh-bulk-pane" data-bulk="fingerprint">
+        <label>
+          <span class="tw-label">Fingerprint</span>
+          <select class="tw-select w-full" id="rwhBulkFp">
+            <option value="">не задан</option>
+            <option value="chrome">chrome</option>
+            <option value="firefox">firefox</option>
+            <option value="safari">safari</option>
+            <option value="ios">ios</option>
+            <option value="android">android</option>
+            <option value="edge">edge</option>
+            <option value="qq">qq</option>
+            <option value="random">random</option>
+            <option value="randomized">randomized</option>
+          </select>
+        </label>
+      </div>
+      <div class="rwh-bulk-pane" data-bulk="alpn">
+        <label>
+          <span class="tw-label">ALPN</span>
+          <select class="tw-select w-full" id="rwhBulkAlpn">
+            <option value="">не задан</option>
+            <option value="h3">h3</option>
+            <option value="h2">h2</option>
+            <option value="http/1.1">http/1.1</option>
+            <option value="h2,http/1.1">h2,http/1.1</option>
+            <option value="h3,h2">h3,h2</option>
+            <option value="h3,h2,http/1.1">h3,h2,http/1.1</option>
+          </select>
+        </label>
+      </div>
+      <div class="rwh-bulk-pane" data-bulk="xray">
+        <label>
+          <span class="tw-label">Шаблон Xray JSON</span>
+          <select class="tw-select w-full" id="rwhBulkXray"></select>
+        </label>
+        <div class="rwh-hint" id="rwhBulkXrayHint">Один шаблон запишется всем выбранным. «Не назначен» снимет шаблон.</div>
+      </div>
+      <div class="rwh-bulk-pane" data-bulk="duplicate">
+        <label>
+          <span class="tw-label">Имя копий</span>
+          <input class="tw-input" id="rwhBulkDupName" maxlength="36" placeholder="Авто-Локация" autocomplete="off">
+        </label>
+        <div class="rwh-hint" id="rwhBulkDupHint">К каждому новому хосту добавится номер: «Авто-Локация 1», «Авто-Локация 2» и дальше по числу копий. Адрес, порт и остальные настройки копируются с исходного хоста.</div>
+      </div>
+      <div class="rwh-bulk-pane" data-bulk="delete">
+        <div class="rwh-error">Выбранные хосты будут удалены и пропадут из подписки.</div>
+      </div>
+    </div>
+    <div class="px-5 py-3 border-t flex items-center justify-end gap-2" style="border-color: rgb(var(--admin-border));">
+      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" id="rwhBulkCancel">Отмена</button>
+      <button type="button" class="tw-btn tw-btn-primary tw-btn-sm" id="rwhBulkApply">Применить</button>
+    </div>
+  </div>
+</div>
+
+<div class="tw-modal" id="rwhMoveModal" role="dialog" aria-modal="true" aria-labelledby="rwhMoveTitle">
+  <div class="tw-modal-box rwh-move-box">
+    <div class="px-4 py-3 border-b flex items-center justify-between gap-3" style="border-color: rgb(var(--admin-border));">
+      <div class="min-w-0">
+        <h3 class="text-[15px] font-semibold truncate" id="rwhMoveTitle">Переместить</h3>
+        <p class="text-[12px] tw-text-muted2 mt-0.5" id="rwhMoveLead"></p>
+      </div>
+      <button type="button" class="tw-btn tw-btn-ghost tw-btn-icon-sm shrink-0" id="rwhMoveClose" aria-label="Закрыть">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+    <div class="rwh-move-body">
+      <div class="rwh-move-grid">
+        <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" data-move="first">
+          <i data-lucide="chevrons-up" class="w-3.5 h-3.5"></i><span>В начало</span>
+        </button>
+        <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" data-move="up">
+          <i data-lucide="chevron-up" class="w-3.5 h-3.5"></i><span>Выше</span>
+        </button>
+        <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" data-move="down">
+          <i data-lucide="chevron-down" class="w-3.5 h-3.5"></i><span>Ниже</span>
+        </button>
+        <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" data-move="last">
+          <i data-lucide="chevrons-down" class="w-3.5 h-3.5"></i><span>В конец</span>
+        </button>
+      </div>
+      <form class="rwh-move-to" id="rwhMoveForm">
+        <label class="min-w-0 flex-1">
+          <span class="tw-label">На позицию</span>
+          <input class="tw-input" id="rwhMovePos" type="number" inputmode="numeric" min="1" step="1">
+        </label>
+        <button type="submit" class="tw-btn tw-btn-primary tw-btn-sm">Переместить</button>
+      </form>
+      <div class="rwh-hint" id="rwhMoveHint"></div>
+    </div>
+  </div>
+</div>
+
+<div class="tw-modal" id="rwhVarsModal" role="dialog" aria-modal="true" aria-labelledby="rwhVarsTitle">
+  <div class="tw-modal-box rwh-vars-box">
+    <div class="px-5 py-3.5 border-b flex items-center justify-between gap-3" style="border-color: rgb(var(--admin-border));">
+      <h3 class="text-[15px] font-semibold" id="rwhVarsTitle">Подстановки в название</h3>
+      <button type="button" class="tw-btn tw-btn-ghost tw-btn-icon-sm shrink-0" id="rwhVarsClose" aria-label="Закрыть">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+    <div class="rwh-vars-body" id="rwhVarsBody"></div>
+  </div>
+</div>
+
+<script type="application/json" id="rwHostsData">{{ catalog|tojson }}</script>
+<script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
+<script src="{{ url_for('admin.admin_static', filename='js/admin_countries.js') }}?v={{ pwa_cache_version }}"></script>
+<script src="{{ url_for('admin.admin_static', filename='js/rw_hosts.js') }}?v={{ pwa_cache_version }}"></script>
+{% endblock %}

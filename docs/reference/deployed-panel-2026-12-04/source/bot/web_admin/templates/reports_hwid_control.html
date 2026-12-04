@@ -1,0 +1,1811 @@
+{% extends "base.html" %}
+
+{% block title %}HWID Control — {{ super() }}{% endblock %}
+
+{% block content %}
+<div class="tw-anim space-y-4 min-w-0 max-w-full pt-2" id="hwcRoot">
+
+  <div class="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-3">
+    <div class="min-w-0">
+      <h1 class="text-[22px] font-semibold tracking-tight tw-text-base2 flex items-center gap-2.5 flex-wrap">
+        <span class="inline-flex items-center justify-center w-9 h-9 rounded-lg shrink-0"
+              style="background: rgba(124, 58, 237, 0.15); color: #7c3aed;">
+          <i data-lucide="shield-off" class="w-4 h-4"></i>
+        </span>
+        HWID Control
+      </h1>
+      <p class="text-[13px] tw-text-muted2 mt-1 leading-relaxed max-w-3xl" id="hwcDesc">
+        Поиск мультиаккаунтов по HWID и глобальная блокировка устройств с журналом аккаунтов.
+      </p>
+    </div>
+  </div>
+
+  <div class="sp-tabs-wrap">
+    <div class="sp-tabs" id="hwcTabs">
+      <div class="sp-tab active" data-tab="scan">
+        <i data-lucide="scan-search" class="w-4 h-4"></i> Проверка
+      </div>
+      <div class="sp-tab" data-tab="abuse">
+        <i data-lucide="user-x" class="w-4 h-4"></i> Абуз триала
+      </div>
+      <div class="sp-tab" data-tab="block">
+        <i data-lucide="ban" class="w-4 h-4"></i> Блокировка
+      </div>
+      <div class="sp-tab" data-tab="task">
+        <i data-lucide="clock" class="w-4 h-4"></i> Задача
+      </div>
+      <div class="sp-tab" data-tab="alerts">
+        <i data-lucide="scroll-text" class="w-4 h-4"></i> Алерты
+      </div>
+    </div>
+  </div>
+
+  <div id="hwcError" class="tw-card border-rose-500/35 bg-rose-500/[0.06] p-4 hidden">
+    <div class="flex gap-3 items-start">
+      <i data-lucide="alert-triangle" class="w-5 h-5 text-rose-500 shrink-0"></i>
+      <p class="text-[13px] text-rose-800 dark:text-rose-200 min-w-0" id="hwcErrorText"></p>
+    </div>
+  </div>
+
+  <div id="hwcInfo" class="tw-card border-emerald-500/30 bg-emerald-500/[0.06] p-4 hidden">
+    <div class="flex gap-3 items-start">
+      <i data-lucide="check-circle-2" class="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0"></i>
+      <p class="text-[13px] tw-text-base2 min-w-0" id="hwcInfoText"></p>
+    </div>
+  </div>
+
+  <div id="hwcLoading" class="tw-card border-[var(--color-brand-500)]/25 bg-[var(--color-brand-500)]/[0.06] p-4 hidden" role="status">
+    <div class="flex items-center gap-3">
+      <span class="inline-block w-8 h-8 border-2 border-[rgb(var(--admin-border))] border-t-[var(--color-brand-500)] rounded-full animate-spin"></span>
+      <span class="text-[13px] tw-text-base2" id="hwcLoadingText">Загрузка…</span>
+    </div>
+  </div>
+
+  <!-- ═══════ Tab: scan ═══════ -->
+  <div class="sp-pane active space-y-4" data-pane="scan" id="hwcPanelScan">
+
+    <div class="flex flex-wrap items-center gap-2 shrink-0">
+      <button type="button" id="hwcScanBtn" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5">
+        <i data-lucide="scan-search" class="w-4 h-4 hwc-scan-icon"></i>
+        <span class="inline-block w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin hwc-scan-spinner hidden" aria-hidden="true"></span>
+        <span class="hwc-scan-label">Сканировать</span>
+        <span class="hwc-scan-loading hidden">Сканирование…</span>
+      </button>
+    </div>
+
+    <div class="sp-card overflow-hidden">
+      <div class="sp-card-head">
+        <div class="min-w-0">
+          <div class="text-[13px] font-semibold text-[var(--admin-text-base)] flex items-center gap-2">
+            <i data-lucide="sliders-horizontal" class="w-4 h-4 text-[rgb(var(--admin-accent))]"></i>
+            Параметры проверки
+          </div>
+          <div class="text-[11px] text-[var(--admin-text-muted)] mt-1">Мин. аккаунтов, коэффициент допуска и фильтры.</div>
+        </div>
+      </div>
+      <div class="sp-card-body space-y-4">
+        <div class="sp-main-content">
+          <div class="sp-grid-2">
+            <div class="sp-field">
+              <label for="hwcMinAccounts">Мин. аккаунтов на HWID</label>
+              <input type="number" id="hwcMinAccounts" class="sp-input tabular-nums" min="2" max="50" value="2">
+            </div>
+            <div class="sp-field">
+              <label for="hwcPaymentFilter">Оплаты</label>
+              <select id="hwcPaymentFilter" class="sp-select">
+                <option value="all" selected>Не фильтровать</option>
+                <option value="no_payment">Без успешных оплат</option>
+                <option value="paid_only">Только с оплатами</option>
+              </select>
+            </div>
+            <div class="sp-field sp-grid-full hwc-tolerance-field">
+              <div class="hwc-field-head">
+                <label for="hwcScanTolerance">Коэффициент допуска</label>
+                {% with info_key='hwid_control_tolerance', info_label='коэффициент допуска HWID Control' %}
+                {% include '_partials/admin_info_icon.html' %}
+                {% endwith %}
+              </div>
+              <input type="range" id="hwcScanToleranceRange" min="1" max="3" step="0.1" value="1.5"
+                     class="w-full accent-[var(--color-brand-500)]">
+              <div class="hwc-tolerance-row">
+                <input type="number" id="hwcScanTolerance" min="1" max="10" step="0.1" value="1.5"
+                       class="sp-input hwc-tolerance-input tabular-nums">
+              </div>
+              <div class="hint">При коэфф. 1 — ≥ мин аккаунтов; при &gt;1 — строго больше мин × коэфф. Удалённые не считаются. Все истекли — не нарушение; есть живой — в порог входят и истёкшие.</div>
+            </div>
+          </div>
+        </div>
+        <div class="sp-system-settings">
+          <div class="sp-toggle-row">
+            <label class="tw-switch" title="Включать клиентов с is_blocked в подсчёт нарушений">
+              <input type="checkbox" id="hwcIncludeBlocked">
+              <span class="track"></span>
+              <span class="thumb"></span>
+            </label>
+            <div class="sp-toggle-text">
+              <label for="hwcIncludeBlocked" class="sp-toggle-title">Учитывать заблокированных клиентов</label>
+              <div class="sp-toggle-hint">Только <span class="tw-kbd text-[10px]">is_blocked</span> в БД. Удалённые uuid и HWID Blocklist не учитываются. По умолчанию выключено.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="hwcScanStats" class="hwc-stat-grid hidden">
+      <div class="tw-card hwc-stat-card">
+        <div class="text-[10px] uppercase tracking-wider font-semibold tw-text-subtle2">Нарушений HWID</div>
+        <div class="hwc-stat-val hwc-stat-val--rose" id="hwcStatCount">0</div>
+      </div>
+      <div class="tw-card hwc-stat-card">
+        <div class="text-[10px] uppercase tracking-wider font-semibold tw-text-subtle2">Аккаунтов</div>
+        <div class="hwc-stat-val hwc-stat-val--amber" id="hwcStatClients">0</div>
+      </div>
+      <div class="tw-card hwc-stat-card">
+        <div class="text-[10px] uppercase tracking-wider font-semibold tw-text-subtle2">Уже в blocklist</div>
+        <div class="hwc-stat-val hwc-stat-val--violet" id="hwcStatBlocked">0</div>
+      </div>
+    </div>
+
+    <div id="hwcScanLoading" class="tw-card border-[var(--color-brand-500)]/25 bg-[var(--color-brand-500)]/[0.06] p-4 hidden">
+      <div class="flex items-center gap-3">
+        <span class="inline-block w-8 h-8 border-2 border-[rgb(var(--admin-border))] border-t-[var(--color-brand-500)] rounded-full animate-spin"></span>
+        <span class="text-[13px] tw-text-base2">Проверка devices.db и основной БД…</span>
+      </div>
+    </div>
+
+    <div id="hwcScanResults" class="tw-card overflow-hidden hidden">
+      <div class="px-4 py-3 border-b border-[rgb(var(--admin-border))] flex items-center justify-between gap-3 flex-wrap">
+        <div class="min-w-0">
+          <h2 class="text-[13px] font-semibold tw-text-base2 flex items-center gap-2">
+            <i data-lucide="shield-alert" class="w-4 h-4 text-rose-500"></i>
+            Нарушители
+          </h2>
+          <p class="text-[12px] tw-text-muted2 mt-0.5">При коэфф. 1 — ≥ мин аккаунтов на HWID; при &gt;1 — больше мин × коэфф.</p>
+        </div>
+        <div class="relative w-full max-w-[220px]">
+          <input type="search" id="hwcScanFilter" class="tw-input tw-input-sm w-full" placeholder="Фильтр HWID / клиент…" autocomplete="off">
+        </div>
+      </div>
+      <div class="hwc-table-wrap">
+        <table class="hwc-table" id="hwcScanTable">
+          <thead>
+            <tr>
+              <th>HWID</th>
+              <th>Аккаунты</th>
+              <th>Оплаты</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="hwcScanBody"></tbody>
+        </table>
+        <div id="hwcScanEmpty" class="hwc-empty hidden">Ничего не найдено по заданным параметрам.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════ Tab: trial abuse ═══════ -->
+  <div class="sp-pane sp-card" data-pane="abuse" id="hwcPanelAbuse">
+    <div class="sp-card-head">
+      <div class="min-w-0">
+        <div class="text-[13px] font-semibold text-[var(--admin-text-base)] flex items-center gap-2">
+          <i data-lucide="user-x" class="w-4 h-4 text-[rgb(var(--admin-accent))]"></i>
+          Абуз триала по HWID
+          {% with info_key='trial_hwid_abuse', info_label='абуз триала по HWID' %}
+          {% include '_partials/admin_info_icon.html' %}
+          {% endwith %}
+        </div>
+        <div class="text-[11px] text-[var(--admin-text-muted)] mt-1 leading-relaxed max-w-2xl">
+          xuiweb смотрит только свежий запрос (окно <span class="tw-kbd text-[10px]">trial_days + 1</span>
+          от регистрации). На HWID уже есть оплата — ключи. Оплат нет и живых аккаунтов
+          ≥ порога — заглушка. Старых при обновлении не трогаем. В blocklist ничего не пишется.
+        </div>
+      </div>
+    </div>
+
+    <div class="sp-card-body space-y-4">
+      <div class="hwc-task-status" id="hwcAbuseStatusBox">
+        <div class="hwc-task-status-row">
+          <span class="hwc-task-status-dot {% if trial_abuse_settings.enabled %}is-on{% else %}is-off{% endif %}" id="hwcAbuseStatusDot"></span>
+          <span class="hwc-task-status-text" id="hwcAbuseStatusTitle">
+            {% if trial_abuse_settings.enabled %}Проверка включена{% else %}Проверка выключена{% endif %}
+            · порог {{ trial_abuse_settings.threshold }}
+            · окно {{ trial_abuse_settings.window_days }} дн.
+          </span>
+        </div>
+        <div class="hwc-task-status-meta" id="hwcAbuseStatusMeta">
+          Окно только для текущего запроса, от <span class="tw-kbd text-[10px]">users.created_at</span>:
+          {{ trial_abuse_settings.trial_days }} + 1 =
+          <strong>{{ trial_abuse_settings.window_days }}</strong> дней.
+          Старше окна — не проверяем.
+          <span class="tw-kbd text-[10px]">trial_days</span> берётся из Основных настроек.
+        </div>
+      </div>
+
+      <div class="sp-section-h">
+        <i data-lucide="toggle-right" class="w-4 h-4"></i>
+        Переключатели
+      </div>
+
+      <div class="sp-system-settings">
+        <div class="sp-toggle-row">
+          <label class="tw-switch" title="Включить runtime-проверку в xuiweb">
+            <input type="checkbox" id="hwcAbuseEnabled" {% if trial_abuse_settings.enabled %}checked{% endif %}>
+            <span class="track"></span>
+            <span class="thumb"></span>
+          </label>
+          <div class="sp-toggle-text">
+            <div class="flex items-center gap-1.5">
+              <label for="hwcAbuseEnabled" class="sp-toggle-title">Включить проверку</label>
+              {% with info_key='trial_hwid_abuse', info_label='абуз триала по HWID' %}
+              {% include '_partials/admin_info_icon.html' %}
+              {% endwith %}
+            </div>
+            <div class="sp-toggle-hint">
+              xuiweb сам смотрит HWID на запросе подписки. Если на этом HWID уже есть
+              <code class="tw-kbd text-[10px]">succeeded</code>, заглушки нет. HWID в blocklist не добавляется.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="sp-section-h">
+        <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+        Порог
+      </div>
+
+      <div class="sp-main-content">
+        <div class="sp-grid-2">
+          <div class="sp-field">
+            <label for="hwcAbuseThreshold">Неоплаченных аккаунтов на одном HWID</label>
+            <input type="number" id="hwcAbuseThreshold"
+                   min="{{ trial_abuse_settings.min_threshold }}"
+                   max="{{ trial_abuse_settings.max_threshold }}"
+                   value="{{ trial_abuse_settings.threshold }}"
+                   class="sp-input tabular-nums">
+            <div class="hint">От {{ trial_abuse_settings.min_threshold }} и больше. Срабатывает, только если на этом HWID нет ни одной оплаты.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pt-1 border-t border-[rgb(var(--admin-border))] flex flex-wrap items-center gap-2">
+        <button type="button" id="hwcAbuseSaveBtn" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5">
+          <i data-lucide="save" class="w-3.5 h-3.5"></i>
+          Сохранить
+        </button>
+        <span id="hwcAbuseSaveMsg" class="text-[12px] text-[var(--admin-text-muted)]"></span>
+      </div>
+
+      <div class="sp-section-h">
+        <i data-lucide="scroll-text" class="w-4 h-4"></i>
+        Журнал срабатываний
+        <span class="tw-chip text-[11px] ml-1" id="hwcAbuseLogCount">0</span>
+      </div>
+      <p class="text-[11px] text-[var(--admin-text-muted)] -mt-2">
+        Первое попадание по HWID: когда сработал порог (оплат на устройстве не было).
+        Повторные обновления подписки не пишутся.
+      </p>
+      <div class="flex flex-wrap items-center gap-2">
+        <input type="search" id="hwcAbuseLogSearch" class="tw-input tw-input-sm flex-1 min-w-[200px]"
+               placeholder="Поиск: HWID, UUID, telegram_id…" autocomplete="off">
+        <button type="button" id="hwcAbuseLogRefresh" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5">
+          <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+          Обновить
+        </button>
+        <button type="button" id="hwcAbuseLogClear" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5 text-rose-600 dark:text-rose-400">
+          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+          Очистить
+        </button>
+      </div>
+      <div class="hwc-table-wrap -mx-1">
+        <table class="hwc-table">
+          <thead>
+            <tr>
+              <th>Когда</th>
+              <th>HWID</th>
+              <th>Аккаунтов</th>
+              <th>Кто</th>
+            </tr>
+          </thead>
+          <tbody id="hwcAbuseLogBody"></tbody>
+        </table>
+        <div id="hwcAbuseLogEmpty" class="hwc-empty">Пока пусто — срабатывания появятся здесь.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════ Tab: block ═══════ -->
+  <div class="sp-pane space-y-4" data-pane="block" id="hwcPanelBlock">
+
+    <div class="tw-card p-4">
+      <div class="flex flex-col lg:flex-row lg:items-end gap-3">
+        <div class="flex-1 min-w-0">
+          <label for="hwcBlockHwid" class="text-[11px] font-semibold uppercase tracking-wider tw-text-subtle2">HWID</label>
+          <input type="text" id="hwcBlockHwid" class="tw-input tw-input-sm w-full mt-1 font-mono text-[13px]" placeholder="Вставьте HWID целиком" spellcheck="false" autocomplete="off">
+        </div>
+        <div class="flex-1 min-w-0">
+          <label for="hwcBlockReason" class="text-[11px] font-semibold uppercase tracking-wider tw-text-subtle2">Причина</label>
+          <input type="text" id="hwcBlockReason" class="tw-input tw-input-sm w-full mt-1" placeholder="Например: абуз триала, мультиаккаунт" autocomplete="off">
+        </div>
+        <div class="flex flex-wrap gap-2 shrink-0">
+          <button type="button" id="hwcPreviewBtn" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5">
+            <i data-lucide="eye" class="w-4 h-4"></i>
+            Найти аккаунты
+          </button>
+          <button type="button" id="hwcBlockBtn" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5">
+            <i data-lucide="ban" class="w-4 h-4"></i>
+            Заблокировать
+          </button>
+        </div>
+      </div>
+      <p class="text-[12px] tw-text-muted2 mt-2">
+        При блокировке в журнал сохраняется снимок всех аккаунтов с этим HWID.
+        Клиент получит заглушку <span class="tw-kbd text-[11px]">HWID_BLOCKED</span>
+        (настраивается в Настройки → Subpage).
+      </p>
+    </div>
+
+    <div id="hwcPreviewCard" class="tw-card overflow-hidden hidden">
+      <div class="px-4 py-3 border-b border-[rgb(var(--admin-border))] flex items-center gap-2">
+        <i data-lucide="users" class="w-4 h-4 tw-text-muted2"></i>
+        <h2 class="text-[13px] font-semibold tw-text-base2">Аккаунты на этом HWID</h2>
+        <span class="tw-chip text-[11px] ml-1" id="hwcPreviewCount">0</span>
+        <span id="hwcPreviewBlockedBadge" class="tw-chip bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/20 text-[10px] hidden">уже в blocklist</span>
+      </div>
+      <div class="p-4" id="hwcPreviewList"></div>
+    </div>
+
+    <div class="tw-card overflow-hidden">
+      <div class="px-4 py-3 border-b border-[rgb(var(--admin-border))] flex flex-col sm:flex-row sm:items-center gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <i data-lucide="shield" class="w-4 h-4 tw-text-muted2 shrink-0"></i>
+          <h2 class="text-[13px] font-semibold tw-text-base2">Blocklist</h2>
+          <span class="tw-chip text-[11px]" id="hwcBlockCount">0</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 sm:ml-auto w-full sm:w-auto">
+          <input type="search" id="hwcBlockSearch" class="tw-input tw-input-sm flex-1 sm:w-[240px]" placeholder="Поиск: HWID, username, telegram_id…" autocomplete="off">
+          <button type="button" id="hwcBlockRefresh" class="tw-btn tw-btn-secondary tw-btn-sm gap-1">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+            Обновить
+          </button>
+          <button type="button" id="hwcClearBlocklist" class="tw-btn tw-btn-secondary tw-btn-sm gap-1 text-rose-600 dark:text-rose-400" title="Удалить все записи blocklist">
+            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            Очистить
+          </button>
+        </div>
+      </div>
+      <p class="px-4 pt-2 text-[11px] tw-text-muted2">
+        Разблокировка удаляет HWID из списка; история остаётся в журнале ниже.
+      </p>
+      <div class="hwc-table-wrap">
+        <table class="hwc-table">
+          <thead>
+            <tr>
+              <th>HWID</th>
+              <th>Аккаунты</th>
+              <th>Причина</th>
+              <th>Когда</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="hwcBlockBody"></tbody>
+        </table>
+        <div id="hwcBlockEmpty" class="hwc-empty">Blocklist пуст.</div>
+      </div>
+    </div>
+
+    <div class="tw-card overflow-hidden">
+      <div class="px-4 py-3 border-b border-[rgb(var(--admin-border))] flex flex-col sm:flex-row sm:items-center gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <i data-lucide="history" class="w-4 h-4 tw-text-muted2 shrink-0"></i>
+          <h2 class="text-[13px] font-semibold tw-text-base2">Журнал</h2>
+          <span class="tw-chip text-[11px]" id="hwcLogCount">0</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 sm:ml-auto w-full sm:w-auto">
+          <input type="search" id="hwcLogSearch" class="tw-input tw-input-sm flex-1 sm:w-[260px]" placeholder="Поиск: HWID, клиент, telegram_id, причина…" autocomplete="off">
+          <button type="button" id="hwcLogRefresh" class="tw-btn tw-btn-secondary tw-btn-sm gap-1">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+            Обновить
+          </button>
+          <button type="button" id="hwcClearLog" class="tw-btn tw-btn-secondary tw-btn-sm gap-1 text-rose-600 dark:text-rose-400" title="Удалить весь журнал">
+            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            Очистить
+          </button>
+        </div>
+      </div>
+      <div class="hwc-table-wrap">
+        <table class="hwc-table">
+          <thead>
+            <tr>
+              <th>Действие</th>
+              <th>HWID</th>
+              <th>Аккаунты на момент действия</th>
+              <th>Причина / кто</th>
+              <th>Когда</th>
+            </tr>
+          </thead>
+          <tbody id="hwcLogBody"></tbody>
+        </table>
+        <div id="hwcLogEmpty" class="hwc-empty">Журнал пуст — заблокируйте HWID, чтобы появилась запись со снимком аккаунтов.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════ Tab: task ═══════ -->
+  <div class="sp-pane sp-card" data-pane="task" id="hwcPanelTask">
+    <div class="sp-card-head">
+      <div class="min-w-0">
+        <div class="text-[13px] font-semibold text-[var(--admin-text-base)] flex items-center gap-2">
+          <i data-lucide="bot" class="w-4 h-4 text-[rgb(var(--admin-accent))]"></i>
+          Фоновая задача
+        </div>
+        <div class="text-[11px] text-[var(--admin-text-muted)] mt-1 leading-relaxed max-w-2xl">
+          Периодически сканирует devices.db и отправляет уведомления в Telegram.
+          Удалённые uuid не считаются. Если все подписки на HWID истекли — не нарушение.
+          Если есть хотя бы одна живая — в порог входят и истёкшие (цепочка новых аккаунтов).
+          HWID из Blocklist, ignore-списка и журнала Алертов не проверяются повторно.
+        </div>
+      </div>
+    </div>
+
+    <div class="sp-card-body space-y-4">
+      <div class="hwc-task-status" id="hwcTaskStatusBox">
+        <div class="hwc-task-status-row">
+          <span class="hwc-task-status-dot {% if task_settings.enabled %}is-on{% else %}is-off{% endif %}" id="hwcTaskStatusDot"></span>
+          <span class="hwc-task-status-text" id="hwcTaskStatusTitle">
+            {% if task_settings.enabled %}Задача включена{% else %}Задача выключена{% endif %}
+            {% if task_status.last_run_at %} · последний запуск {{ task_status.last_run_at[:19].replace('T', ' ') }} UTC{% endif %}
+          </span>
+        </div>
+        <div class="hwc-task-status-meta" id="hwcTaskStatusMeta">
+          {% if task_status.last_run_ok is not none %}
+            Нарушений: {{ task_status.last_violators_count or 0 }}
+            · уведомлений: {{ task_status.last_notified_count or 0 }}
+            {% if task_status.last_duration_sec %} · {{ task_status.last_duration_sec }} с{% endif %}
+          {% else %}
+            Ещё не выполнялась после перезапуска админки.
+          {% endif %}
+          {% if task_status.last_error %}
+            <span class="text-rose-500"> · {{ task_status.last_error }}</span>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="sp-section-h">
+        <i data-lucide="toggle-right" class="w-4 h-4"></i>
+        Переключатели
+      </div>
+
+      <div class="sp-system-settings">
+        <div class="sp-toggle-row">
+          <label class="tw-switch" title="Включить фоновое сканирование">
+            <input type="checkbox" id="hwcTaskEnabled" {% if task_settings.enabled %}checked{% endif %}>
+            <span class="track"></span>
+            <span class="thumb"></span>
+          </label>
+          <div class="sp-toggle-text">
+            <label for="hwcTaskEnabled" class="sp-toggle-title">Включить задачу</label>
+            <div class="sp-toggle-hint">
+              Фоновое сканирование по интервалу с Telegram-алертами.
+              HWID, который уже есть в журнале Алертов, повторно не пишется и не уведомляется.
+            </div>
+          </div>
+        </div>
+
+        <div class="sp-toggle-row">
+          <label class="tw-switch" title="Только HWID без успешных оплат">
+            <input type="checkbox" id="hwcTaskTrialAbuse" {% if task_settings.trial_abuse_only %}checked{% endif %}>
+            <span class="track"></span>
+            <span class="thumb"></span>
+          </label>
+          <div class="sp-toggle-text">
+            <label for="hwcTaskTrialAbuse" class="sp-toggle-title">Триал абуз — только без успешных оплат</label>
+            <div class="sp-toggle-hint">HWID, где хотя бы один аккаунт оплачивал подписку, не попадут в алерты.</div>
+          </div>
+        </div>
+
+        <div class="sp-toggle-row">
+          <label class="tw-switch" title="Включать клиентов с is_blocked в подсчёт нарушений">
+            <input type="checkbox" id="hwcTaskIncludeBlocked" {% if task_settings.include_blocked %}checked{% endif %}>
+            <span class="track"></span>
+            <span class="thumb"></span>
+          </label>
+          <div class="sp-toggle-text">
+            <label for="hwcTaskIncludeBlocked" class="sp-toggle-title">Учитывать заблокированных клиентов</label>
+            <div class="sp-toggle-hint">Только <span class="tw-kbd text-[10px]">is_blocked</span> в БД. Удалённые uuid и HWID Blocklist не учитываются. По умолчанию выключено.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="sp-section-h">
+        <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+        Параметры сканирования
+      </div>
+
+      <div class="sp-main-content">
+        <div class="sp-grid-2">
+          <div class="sp-field sp-grid-full">
+            <label for="hwcTaskInterval">
+              Интервал сканирования
+              <span class="lbl-key">— <span id="hwcTaskIntervalLabel" class="tabular-nums">{{ task_settings.interval_min }}</span> мин</span>
+            </label>
+            <input type="range" id="hwcTaskInterval" min="5" max="20" step="1"
+                   value="{{ task_settings.interval_min }}"
+                   class="w-full accent-[var(--color-brand-500)]">
+            <div class="hint">От 5 до 20 минут между автоматическими проверками.</div>
+          </div>
+
+          <div class="sp-field">
+            <label for="hwcTaskMinAccounts">Мин. аккаунтов на HWID</label>
+            <input type="number" id="hwcTaskMinAccounts" min="2" max="50"
+                   value="{{ task_settings.min_accounts }}"
+                   class="sp-input tabular-nums">
+          </div>
+
+          <div class="sp-field hwc-tolerance-field">
+            <div class="hwc-field-head">
+              <label for="hwcTaskTolerance">Коэффициент допуска</label>
+              {% with info_key='hwid_control_tolerance', info_label='коэффициент допуска HWID Control' %}
+              {% include '_partials/admin_info_icon.html' %}
+              {% endwith %}
+            </div>
+            <input type="range" id="hwcTaskToleranceRange" min="1" max="3" step="0.1"
+                   value="{{ task_settings.tolerance }}" class="w-full accent-[var(--color-brand-500)]">
+            <div class="hwc-tolerance-row">
+              <input type="number" id="hwcTaskTolerance" min="1" max="10" step="0.1"
+                     value="{{ task_settings.tolerance }}"
+                     class="sp-input hwc-tolerance-input tabular-nums">
+            </div>
+            <div class="hint">При коэфф. 1 — ≥ мин аккаунтов; при &gt;1 — больше мин × коэфф.</div>
+          </div>
+
+          <div class="sp-field sp-grid-full">
+            <label for="hwcTaskIgnoreHwids">HWID — игнорировать</label>
+            <input type="text" id="hwcTaskIgnoreHwids" class="sp-input font-mono"
+                   value="{{ task_settings.ignore_hwids }}" placeholder="hwid1, hwid2">
+            <div class="hint">Через запятую. Не попадут в алерты.</div>
+          </div>
+
+          <div class="sp-field sp-grid-full">
+            <label for="hwcTaskNotifyTgIds">TG ID — уведомлять</label>
+            <input type="text" id="hwcTaskNotifyTgIds" class="sp-input font-mono"
+                   value="{{ task_settings.notify_tg_ids }}" placeholder="123456789, 987654321">
+            <div class="hint">Алерты идут в бот уведомлений (топик «HWID Control»), получатели — <code>admin_ids</code>. Это поле больше не используется.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="sp-section-h">
+        <i data-lucide="message-square" class="w-4 h-4"></i>
+        Пример уведомления в Telegram
+      </div>
+
+      <div class="hwc-task-preview">⚠️ <b>HWID Нарушение</b><br><br>
+👤 <b>TG ID:</b> <code>123456789</code><br>
+📱 <b>HWID устройства:</b> <code>abc123…</code><br>
+📅 <b>Дата регистрации:</b> 15.01.2025 14:30<br>
+🙎‍♂️ <b>Аккаунтов в нарушении:</b> 4<br>
+📊 <b>Трафик общий ALL:</b> 12.5 ГБ<br>
+🏷 <b>Триал абуз</b></div>
+
+      <div class="pt-1 border-t border-[rgb(var(--admin-border))] flex flex-wrap items-center gap-2">
+        <button type="button" id="hwcTaskSaveBtn" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5">
+          <i data-lucide="save" class="w-3.5 h-3.5"></i>
+          Сохранить задачу
+        </button>
+        <button type="button" id="hwcTaskRefreshBtn" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5">
+          <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+          Обновить статус
+        </button>
+        <span id="hwcTaskSaveMsg" class="text-[12px] text-[var(--admin-text-muted)]"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════ Tab: alerts journal ═══════ -->
+  <div class="sp-pane sp-card" data-pane="alerts" id="hwcPanelAlerts">
+    <div class="sp-card-head">
+      <div class="min-w-0">
+        <div class="text-[13px] font-semibold text-[var(--admin-text-base)] flex items-center gap-2">
+          <i data-lucide="scroll-text" class="w-4 h-4 text-[rgb(var(--admin-accent))]"></i>
+          Журнал алертов
+        </div>
+        <div class="text-[11px] text-[var(--admin-text-muted)] mt-1 leading-relaxed max-w-3xl">
+          История нарушений: кто, какой HWID, уведомления.
+          Пустые прогоны и повторные находки не сохраняются.
+          Если HWID уже в журнале — снова не пишем и не уведомляем, пока журнал не очистят.
+        </div>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button type="button" id="hwcAlertsPurge" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5">
+          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+          Очистить журнал
+        </button>
+        <button type="button" id="hwcAlertsRefresh" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5">
+          <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+          Обновить
+        </button>
+      </div>
+    </div>
+    <div class="sp-card-body space-y-4">
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="relative flex-1 min-w-[180px] max-w-xs">
+          <i data-lucide="search" class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--admin-text-muted)] pointer-events-none"></i>
+          <input type="search" id="hwcAlertsSearch" placeholder="HWID или Telegram ID"
+                 class="tw-input tw-input-with-icon w-full" autocomplete="off">
+        </div>
+        <button type="button" id="hwcAlertsSearchClear" class="tw-btn tw-btn-secondary tw-btn-sm">
+          Сброс
+        </button>
+      </div>
+      <div id="hwcAlertsLoading" class="text-[12px] text-[var(--admin-text-muted)] hidden">Загрузка журнала…</div>
+      <div id="hwcAlertsList" class="hwc-journal-list"></div>
+      <div id="hwcAlertsEmpty" class="hwc-empty hidden">Журнал пуст. Записи появляются только при новых нарушителях.</div>
+      <div id="hwcAlertsPager" class="flex flex-wrap items-center justify-between gap-2 hidden">
+        <span id="hwcAlertsPagerInfo" class="text-[11px] text-[var(--admin-text-muted)]"></span>
+        <div class="flex items-center gap-2">
+          <button type="button" id="hwcAlertsPrev" class="tw-btn tw-btn-secondary tw-btn-sm">Назад</button>
+          <button type="button" id="hwcAlertsNext" class="tw-btn tw-btn-secondary tw-btn-sm">Вперёд</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="tw-modal" id="hwcAlertsRunModal" data-close-on-backdrop>
+  <div class="tw-modal-box xl">
+    <div class="px-5 py-3.5 border-b flex items-center justify-between gap-3"
+         style="border-color: rgb(var(--admin-border));">
+      <h3 class="text-[14px] font-semibold tw-text-base2 flex items-center gap-2 min-w-0" id="hwcAlertsRunModalTitle">
+        <i data-lucide="alert-triangle" class="w-4 h-4 shrink-0"></i>
+        <span class="truncate">Нарушение</span>
+      </h3>
+      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm shrink-0" data-close>
+        <i data-lucide="x" class="w-3.5 h-3.5"></i>
+      </button>
+    </div>
+    <div class="px-5 py-3 border-b flex flex-wrap items-center gap-2"
+         style="border-color: rgb(var(--admin-border));">
+      <div class="relative flex-1 min-w-[180px] max-w-xs">
+        <i data-lucide="search" class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--admin-text-muted)] pointer-events-none"></i>
+        <input type="search" id="hwcAlertsModalSearch" placeholder="HWID или Telegram ID"
+               class="tw-input tw-input-with-icon w-full" autocomplete="off">
+      </div>
+      <button type="button" id="hwcAlertsModalSearchClear" class="tw-btn tw-btn-secondary tw-btn-sm">
+        Сброс
+      </button>
+    </div>
+    <div class="p-5 overflow-auto max-h-[75vh]" id="hwcAlertsRunModalBody"></div>
+  </div>
+</div>
+
+<div class="tw-modal" id="hwcAlertsPurgeModal" data-close-on-backdrop>
+  <div class="tw-modal-box" style="max-width: 420px;">
+    <div class="px-5 py-4 border-b flex items-center justify-between gap-3"
+         style="border-color: rgb(var(--admin-border));">
+      <h3 class="text-[15px] font-semibold tw-text-base2 flex items-center gap-2">
+        <i data-lucide="trash-2" class="w-4 h-4"></i>
+        Очистить журнал
+      </h3>
+      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" data-close>
+        <i data-lucide="x" class="w-3.5 h-3.5"></i>
+      </button>
+    </div>
+    <div class="p-5 space-y-3">
+      <p class="text-[12px] tw-text-muted2 m-0 leading-relaxed">
+        <strong>Оставить за сутки</strong> — журнал старше 24&nbsp;ч. По этим HWID снова можно слать алерты.<br>
+        <strong>Удалить весь журнал</strong> — всё. Повторные алерты снова возможны сразу.
+      </p>
+      <div id="hwcAlertsPurgeMsg" class="text-[12px] text-rose-500 hidden"></div>
+    </div>
+    <div class="px-5 py-4 border-t flex flex-col gap-2"
+         style="border-color: rgb(var(--admin-border));">
+      <button type="button" id="hwcAlertsPurgeKeep24h" class="tw-btn tw-btn-secondary tw-btn-sm w-full justify-center gap-1.5">
+        <i data-lucide="clock" class="w-3.5 h-3.5"></i>
+        Оставить за сутки
+      </button>
+      <button type="button" id="hwcAlertsPurgeAll" class="tw-btn tw-btn-sm w-full justify-center gap-1.5"
+              style="background: rgba(244, 63, 94, 0.12); color: #e11d48; border: 1px solid rgba(244, 63, 94, 0.25);">
+        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+        Удалить весь журнал
+      </button>
+      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm w-full justify-center" data-close>
+        Отмена
+      </button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var apiBase = {{ (('/' + admin_secret_path) if admin_secret_path else '') | tojson }};
+  var mode = 'scan';
+  var scanItems = [];
+  var previewAccounts = [];
+  var logSearchTimer = null;
+  var blockSearchTimer = null;
+  var abuseLogSearchTimer = null;
+  var alertsPage = 1;
+  var alertsPages = 1;
+  var alertsCurrentRun = null;
+  var alertsSearchTimer = null;
+
+  function esc(s) {
+    return String(s ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+  function escAttr(s) { return esc(s).replace(/'/g, '&#39;'); }
+
+  function show(id, on) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.classList.toggle('hidden', !on);
+    el.hidden = !on;
+  }
+
+  function icons() {
+    if (window.lucide && typeof lucide.createIcons === 'function') {
+      try { lucide.createIcons(); } catch (_) {}
+    }
+  }
+
+  function setError(msg) {
+    if (msg) {
+      document.getElementById('hwcErrorText').textContent = msg;
+      show('hwcError', true);
+    } else show('hwcError', false);
+  }
+
+  function setInfo(msg) {
+    if (msg) {
+      document.getElementById('hwcInfoText').textContent = msg;
+      show('hwcInfo', true);
+    } else show('hwcInfo', false);
+  }
+
+  function formatDt(raw) {
+    if (!raw) return '—';
+    try {
+      var d = new Date(String(raw).replace('Z', '+00:00'));
+      if (isNaN(d.getTime())) return String(raw).slice(0, 19);
+      return d.toLocaleString('ru-RU', {
+        day: '2-digit', month: '2-digit', year: 'numeric',
+        hour: '2-digit', minute: '2-digit'
+      });
+    } catch (_) {
+      return String(raw).slice(0, 19);
+    }
+  }
+
+  function shortHwid(h) {
+    h = String(h || '');
+    if (h.length <= 22) return h;
+    return h.slice(0, 12) + '…' + h.slice(-8);
+  }
+
+  function formatUserDisplay(a) {
+    if (!a) return '—';
+    if (a.in_users === false) return 'удалён';
+    var tid = a.telegram_id != null && a.telegram_id !== '' ? String(a.telegram_id) : '';
+    var uname = a.username ? String(a.username).replace(/^@/, '') : '';
+    if (tid && uname) return tid + ' · ' + uname;
+    if (tid) return tid;
+    if (uname) return uname;
+    return a.uuid ? String(a.uuid).slice(0, 8) + '…' : '—';
+  }
+
+  function userLinkHtml(a) {
+    var label = formatUserDisplay(a);
+    if (a && a.telegram_id != null && a.telegram_id !== '' && a.in_users !== false) {
+      return '<button type="button" class="hwc-user-link" data-hwc-tg="' + escAttr(String(a.telegram_id)) + '">' + esc(label) + '</button>';
+    }
+    return '<span class="tw-text-muted2">' + esc(label) + '</span>';
+  }
+
+  function openUserByTg(tid) {
+    tid = parseInt(tid, 10);
+    if (Number.isNaN(tid)) return;
+    if (typeof window.openUserModal === 'function') {
+      window.openUserModal(tid);
+    } else {
+      window.location.href = apiBase + '/users/' + tid;
+    }
+  }
+
+  function accountsHtml(accounts, maxShow) {
+    accounts = accounts || [];
+    maxShow = maxShow || 6;
+    if (!accounts.length) {
+      return '<span class="text-[12px] tw-text-muted2">аккаунты не найдены</span>';
+    }
+    var shown = accounts.slice(0, maxShow);
+    var chips = shown.map(function (a) {
+      var badges = [];
+      if (a.is_blocked) badges.push('<span class="text-rose-500">блок</span>');
+      if (a.is_trial) badges.push('<span class="text-amber-600 dark:text-amber-400">триал</span>');
+      if (!a.in_users) badges.push('<span class="text-rose-500">удалён</span>');
+      return '<span class="hwc-acc-chip">' + userLinkHtml(a) +
+        (badges.length ? ' · ' + badges.join(' · ') : '') +
+        '</span>';
+    }).join(' ');
+    var more = accounts.length > maxShow
+      ? ' <span class="text-[11px] tw-text-muted2">+' + (accounts.length - maxShow) + '</span>'
+      : '';
+    return '<div class="flex flex-wrap gap-1.5 items-center">' + chips + more + '</div>' +
+      '<div class="text-[11px] tw-text-muted2 mt-1 tabular-nums">' + accounts.length + ' акк.</div>';
+  }
+
+  function accountsDetailHtml(accounts) {
+    accounts = accounts || [];
+    if (!accounts.length) {
+      return '<p class="text-[12px] tw-text-muted2 pt-2">Нет данных об аккаунтах на момент записи.</p>';
+    }
+    return '<div class="pt-2 space-y-2">' + accounts.map(function (a, i) {
+      var badges = [];
+      if (a.has_payment) badges.push('<span class="tw-chip bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 text-[10px]">оплата</span>');
+      if (a.is_trial) badges.push('<span class="tw-chip bg-amber-500/12 text-amber-700 dark:text-amber-300 border border-amber-500/20 text-[10px]">триал</span>');
+      if (a.is_blocked) badges.push('<span class="tw-chip bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/20 text-[10px]">блок</span>');
+      if (!a.in_users) badges.push('<span class="tw-chip bg-slate-500/12 text-slate-700 dark:text-slate-300 border border-slate-500/20 text-[10px]">удалён</span>');
+      var title = userLinkHtml(a);
+      var meta = [];
+      if (a.email) meta.push(a.email);
+      if (a.uuid) meta.push('uuid: ' + a.uuid);
+      if (a.os || a.model) meta.push([a.os, a.model].filter(Boolean).join(' · '));
+      if (a.last_access) meta.push('last: ' + formatDt(a.last_access));
+      return '<div class="rounded-lg border border-[rgb(var(--admin-border))] bg-[rgb(var(--admin-bg))] px-3 py-2">' +
+        '<div class="flex flex-wrap items-center gap-2">' +
+        '<span class="tw-chip text-[10px]">#' + (i + 1) + '</span>' + title + badges.join('') +
+        '</div>' +
+        (meta.length ? '<div class="text-[11px] tw-text-muted2 mt-1 break-all">' + esc(meta.join(' · ')) + '</div>' : '') +
+        '</div>';
+    }).join('') + '</div>';
+  }
+
+  /* ── Scan ── */
+  function renderScan() {
+    var q = (document.getElementById('hwcScanFilter').value || '').trim().toLowerCase();
+    var filtered = scanItems.filter(function (it) {
+      if (!q) return true;
+      if (String(it.hwid || '').toLowerCase().indexOf(q) !== -1) return true;
+      return (it.clients || []).some(function (c) {
+        var blob = [c.username, c.telegram_id, c.uuid, c.email].join(' ').toLowerCase();
+        return blob.indexOf(q) !== -1;
+      });
+    });
+
+    var body = document.getElementById('hwcScanBody');
+    var empty = document.getElementById('hwcScanEmpty');
+    if (!filtered.length) {
+      body.innerHTML = '';
+      empty.classList.remove('hidden');
+      empty.textContent = scanItems.length
+        ? 'По фильтру ничего не найдено.'
+        : 'Ничего не найдено по заданным параметрам.';
+      return;
+    }
+    empty.classList.add('hidden');
+
+    body.innerHTML = filtered.map(function (it, idx) {
+      var clients = (it.clients || []).map(function (c) {
+        return {
+          uuid: c.uuid,
+          telegram_id: c.telegram_id,
+          username: c.username,
+          email: c.email,
+          is_trial: c.is_trial,
+          is_blocked: c.is_blocked,
+          in_users: c.in_users !== false,
+          has_payment: c.has_payment,
+          os: c.os,
+          model: c.model,
+          last_access: c.last_access,
+        };
+      });
+      var payLabel = it.has_any_payment
+        ? '<span class="text-emerald-600 dark:text-emerald-400 text-[12px]">есть</span>'
+        : '<span class="text-amber-600 dark:text-amber-400 text-[12px]">нет</span>';
+      var blockCell = it.is_hwid_blocked
+        ? '<span class="tw-chip bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/20 text-[10px]">blocklist</span>'
+        : '<button type="button" class="tw-btn tw-btn-secondary tw-btn-sm hwc-scan-block" data-idx="' + idx + '">Блокировать</button>';
+
+      return '<tr>' +
+        '<td><div class="hwc-mono" title="' + escAttr(it.hwid) + '">' + esc(shortHwid(it.hwid)) + '</div></td>' +
+        '<td>' + accountsHtml(clients, 8) + '</td>' +
+        '<td>' + payLabel + '<div class="text-[11px] tw-text-muted2 mt-0.5">без оплаты: ' + (it.unpaid_count || 0) + '</div></td>' +
+        '<td class="text-right whitespace-nowrap">' + blockCell + '</td>' +
+        '</tr>';
+    }).join('');
+
+    // Remap block buttons to filtered items
+    body.querySelectorAll('.hwc-scan-block').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var i = parseInt(btn.getAttribute('data-idx'), 10);
+        var it = filtered[i];
+        if (!it) return;
+        document.getElementById('hwcBlockHwid').value = it.hwid || '';
+        document.getElementById('hwcBlockSearch').value = '';
+        document.getElementById('hwcLogSearch').value = '';
+        switchMode('block');
+        runPreview().catch(function (e) { setError(e.message || String(e)); });
+      });
+    });
+    icons();
+  }
+
+  async function runScan() {
+    setError('');
+    setInfo('');
+    var btn = document.getElementById('hwcScanBtn');
+    btn.disabled = true;
+    btn.querySelector('.hwc-scan-spinner').classList.remove('hidden');
+    btn.querySelector('.hwc-scan-icon').classList.add('hidden');
+    btn.querySelector('.hwc-scan-label').classList.add('hidden');
+    btn.querySelector('.hwc-scan-loading').classList.remove('hidden');
+    show('hwcScanLoading', true);
+    show('hwcScanResults', false);
+    show('hwcScanStats', false);
+
+    try {
+      var resp = await fetch(apiBase + '/api/reports/hwid-control/scan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          min_accounts: parseInt(document.getElementById('hwcMinAccounts').value, 10) || 2,
+          tolerance: parseFloat(document.getElementById('hwcScanTolerance').value) || 1.5,
+          payment_filter: document.getElementById('hwcPaymentFilter').value,
+          include_blocked: document.getElementById('hwcIncludeBlocked').checked,
+        }),
+      });
+      var data = await resp.json();
+      if (!data.success) throw new Error(data.error || 'Ошибка проверки');
+
+      scanItems = data.items || [];
+      var clientTotal = scanItems.reduce(function (s, it) { return s + (it.client_count || 0); }, 0);
+      var blockedCount = scanItems.filter(function (it) { return it.is_hwid_blocked; }).length;
+      document.getElementById('hwcStatCount').textContent = String(scanItems.length);
+      document.getElementById('hwcStatClients').textContent = String(clientTotal);
+      document.getElementById('hwcStatBlocked').textContent = String(blockedCount);
+      show('hwcScanStats', true);
+      show('hwcScanResults', true);
+      renderScan();
+    } catch (e) {
+      setError(e.message || String(e));
+    } finally {
+      btn.disabled = false;
+      btn.querySelector('.hwc-scan-spinner').classList.add('hidden');
+      btn.querySelector('.hwc-scan-icon').classList.remove('hidden');
+      btn.querySelector('.hwc-scan-label').classList.remove('hidden');
+      btn.querySelector('.hwc-scan-loading').classList.add('hidden');
+      show('hwcScanLoading', false);
+    }
+  }
+
+  function syncPreviewBlockedBadge(items) {
+    var cur = document.getElementById('hwcBlockHwid').value.trim().toLowerCase();
+    if (!cur) {
+      show('hwcPreviewBlockedBadge', false);
+      return;
+    }
+    var inList = (items || []).some(function (it) {
+      return String(it.hwid || '').trim().toLowerCase() === cur;
+    });
+    show('hwcPreviewBlockedBadge', inList);
+  }
+
+  /* ── Preview / Block ── */
+  function renderPreview(hwid, accounts) {
+    previewAccounts = accounts || [];
+    document.getElementById('hwcPreviewCount').textContent = String(previewAccounts.length);
+    document.getElementById('hwcPreviewList').innerHTML = accountsDetailHtml(previewAccounts) ||
+      '<p class="text-[13px] tw-text-muted2">Аккаунты с этим HWID не найдены в devices.db.</p>';
+    show('hwcPreviewCard', true);
+    icons();
+  }
+
+  async function runPreview() {
+    setError('');
+    var hwid = document.getElementById('hwcBlockHwid').value.trim();
+    if (!hwid) { setError('Укажите HWID'); return; }
+    try {
+      var resp = await fetch(apiBase + '/api/reports/hwid-control/preview?hwid=' + encodeURIComponent(hwid), {
+        headers: { Accept: 'application/json' }, credentials: 'same-origin',
+      });
+      var data = await resp.json();
+      if (!data.success) throw new Error(data.error || 'Ошибка превью');
+      document.getElementById('hwcBlockSearch').value = '';
+      document.getElementById('hwcLogSearch').value = '';
+      renderPreview(data.hwid, data.accounts || []);
+      await Promise.all([loadBlocklist(), loadLog()]);
+    } catch (e) {
+      setError(e.message || String(e));
+    }
+  }
+
+  async function blockHwid() {
+    setError('');
+    setInfo('');
+    var hwid = document.getElementById('hwcBlockHwid').value.trim();
+    var reason = document.getElementById('hwcBlockReason').value.trim();
+    if (!hwid) { setError('Укажите HWID для блокировки'); return; }
+
+    var btn = document.getElementById('hwcBlockBtn');
+    btn.disabled = true;
+    try {
+      var resp = await fetch(apiBase + '/api/reports/hwid-control/block', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ hwid: hwid, reason: reason, accounts: previewAccounts }),
+      });
+      var data = await resp.json();
+      if (!data.success) throw new Error(data.error || 'Ошибка блокировки');
+
+      var n = data.accounts_count || 0;
+      setInfo('HWID заблокирован. В журнал записано аккаунтов: ' + n + '. Клиент получит заглушку при обновлении подписки.');
+      document.getElementById('hwcBlockReason').value = '';
+      // Сброс поиска — иначе список может казаться пустым при активной записи
+      document.getElementById('hwcBlockSearch').value = '';
+      document.getElementById('hwcLogSearch').value = '';
+      renderPreview(hwid, data.accounts || previewAccounts);
+      await Promise.all([loadBlocklist(), loadLog()]);
+    } catch (e) {
+      setError(e.message || String(e));
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function unblockHwid(hwid) {
+    if (!hwid || !confirm('Разблокировать HWID?\n\n' + hwid)) return;
+    setError('');
+    setInfo('');
+    try {
+      var resp = await fetch(apiBase + '/api/reports/hwid-control/unblock', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ hwid: hwid }),
+      });
+      var data = await resp.json();
+      if (!data.success) throw new Error(data.error || 'Ошибка разблокировки');
+      setInfo('HWID разблокирован и удалён из blocklist. Запись осталась в журнале.');
+      document.getElementById('hwcBlockSearch').value = '';
+      var cur = document.getElementById('hwcBlockHwid').value.trim();
+      if (cur && cur === hwid) {
+        show('hwcPreviewBlockedBadge', false);
+      }
+      await Promise.all([loadBlocklist(), loadLog()]);
+    } catch (e) {
+      setError(e.message || String(e));
+    }
+  }
+
+  /* ── Blocklist table ── */
+  function renderBlocklist(items) {
+    var body = document.getElementById('hwcBlockBody');
+    var empty = document.getElementById('hwcBlockEmpty');
+    document.getElementById('hwcBlockCount').textContent = String((items || []).length);
+
+    if (!items || !items.length) {
+      body.innerHTML = '';
+      empty.classList.remove('hidden');
+      empty.textContent = 'Blocklist пуст или ничего не найдено по поиску.';
+      return;
+    }
+    empty.classList.add('hidden');
+
+    body.innerHTML = items.map(function (it) {
+      return '<tr>' +
+        '<td><div class="hwc-mono" title="' + escAttr(it.hwid) + '">' + esc(shortHwid(it.hwid)) + '</div></td>' +
+        '<td>' + accountsHtml(it.accounts || [], 6) + '</td>' +
+        '<td><div class="text-[12px] tw-text-base2">' + esc(it.reason || '—') + '</div>' +
+        '<div class="text-[11px] tw-text-muted2 mt-0.5">' + esc(it.blocked_by || '') + '</div></td>' +
+        '<td class="text-[12px] tw-text-muted2 whitespace-nowrap">' + formatDt(it.blocked_at) + '</td>' +
+        '<td class="text-right"><button type="button" class="tw-btn tw-btn-secondary tw-btn-sm hwc-unblock" data-hwid="' + escAttr(it.hwid) + '">Разблок.</button></td>' +
+        '</tr>';
+    }).join('');
+
+    body.querySelectorAll('.hwc-unblock').forEach(function (btn) {
+      btn.addEventListener('click', function () { unblockHwid(btn.getAttribute('data-hwid')); });
+    });
+    icons();
+  }
+
+  async function loadBlocklist() {
+    var search = document.getElementById('hwcBlockSearch').value.trim();
+    var url = apiBase + '/api/reports/hwid-control/blocklist?limit=300';
+    if (search) url += '&search=' + encodeURIComponent(search);
+    var resp = await fetch(url, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+    var data = await resp.json();
+    if (!data.success) throw new Error(data.error || 'Ошибка загрузки blocklist');
+    renderBlocklist(data.items || []);
+    syncPreviewBlockedBadge(data.items || []);
+  }
+
+  /* ── Journal ── */
+  function renderLog(items) {
+    var body = document.getElementById('hwcLogBody');
+    var empty = document.getElementById('hwcLogEmpty');
+    document.getElementById('hwcLogCount').textContent = String((items || []).length);
+
+    if (!items || !items.length) {
+      body.innerHTML = '';
+      empty.classList.remove('hidden');
+      empty.textContent = document.getElementById('hwcLogSearch').value.trim()
+        ? 'По поиску записей нет.'
+        : 'Журнал пуст — заблокируйте HWID, чтобы появилась запись со снимком аккаунтов.';
+      return;
+    }
+    empty.classList.add('hidden');
+
+    body.innerHTML = items.map(function (it) {
+      var isBlock = it.action === 'block';
+      var actionCls = isBlock ? 'hwc-action-block' : 'hwc-action-unblock';
+      var actionLabel = isBlock ? 'Блокировка' : 'Разблокировка';
+      return '<tr>' +
+        '<td><span class="font-semibold text-[12px] ' + actionCls + '">' + actionLabel + '</span></td>' +
+        '<td><div class="hwc-mono" title="' + escAttr(it.hwid) + '">' + esc(shortHwid(it.hwid)) + '</div></td>' +
+        '<td>' + accountsHtml(it.accounts || [], 6) + '</td>' +
+        '<td><div class="text-[12px] tw-text-base2">' + esc(it.reason || '—') + '</div>' +
+        '<div class="text-[11px] tw-text-muted2 mt-0.5">' + esc(it.actor || '') + '</div></td>' +
+        '<td class="text-[12px] tw-text-muted2 whitespace-nowrap">' + formatDt(it.created_at) + '</td>' +
+        '</tr>';
+    }).join('');
+
+    icons();
+  }
+
+  async function loadLog() {
+    var search = document.getElementById('hwcLogSearch').value.trim();
+    var url = apiBase + '/api/reports/hwid-control/blocklist/log?limit=200';
+    if (search) url += '&search=' + encodeURIComponent(search);
+    var resp = await fetch(url, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+    var data = await resp.json();
+    if (!data.success) throw new Error(data.error || 'Ошибка загрузки журнала');
+    renderLog(data.items || []);
+  }
+
+  function switchMode(next) {
+    mode = next;
+    document.querySelectorAll('#hwcTabs .sp-tab').forEach(function (tab) {
+      tab.classList.toggle('active', tab.dataset.tab === mode);
+    });
+    document.querySelectorAll('#hwcRoot .sp-pane').forEach(function (pane) {
+      pane.classList.toggle('active', pane.dataset.pane === mode);
+    });
+    var desc = {
+      scan: 'Поиск мультиаккаунтов по HWID с фильтрами по оплате и коэффициентом допуска.',
+      abuse: 'Runtime-проверка в xuiweb: один HWID на нескольких неоплаченных аккаунтах в окне trial_days+1 — заглушка без blocklist.',
+      block: 'Блокировка HWID, снимок аккаунтов в журнале, поиск по клиентам и разблокировка.',
+      task: 'Фоновое сканирование devices.db и Telegram-алерты при превышении лимита аккаунтов на HWID.',
+      alerts: 'История новых нарушений фоновой задачи. Повтор по HWID из журнала не пишется и не уведомляется.',
+    };
+    document.getElementById('hwcDesc').textContent = desc[mode] || desc.scan;
+    setError('');
+    if (mode === 'block') {
+      Promise.all([loadBlocklist(), loadLog()]).catch(function (e) { setError(e.message); });
+    } else if (mode === 'alerts') {
+      loadAlertsJournal().catch(function (e) { setError(e.message); });
+    } else if (mode === 'task') {
+      refreshTaskStatus().catch(function () {});
+    } else if (mode === 'abuse') {
+      loadAbuseJournal().catch(function (e) { setError(e.message); });
+    }
+    icons();
+  }
+
+  function setAbuseStatus(settings) {
+    var enabled = !!(settings && settings.enabled);
+    var threshold = (settings && settings.threshold) || 3;
+    var windowDays = (settings && settings.window_days) || 4;
+    var trialDays = (settings && settings.trial_days);
+    var dot = document.getElementById('hwcAbuseStatusDot');
+    if (dot) {
+      dot.classList.remove('is-on', 'is-off', 'is-running');
+      dot.classList.add(enabled ? 'is-on' : 'is-off');
+    }
+    var title = document.getElementById('hwcAbuseStatusTitle');
+    if (title) {
+      title.textContent = (enabled ? 'Проверка включена' : 'Проверка выключена')
+        + ' · порог ' + threshold
+        + ' · окно ' + windowDays + ' дн.';
+    }
+    var meta = document.getElementById('hwcAbuseStatusMeta');
+    if (meta && trialDays != null) {
+      meta.innerHTML = 'Окно только для текущего запроса, от <span class="tw-kbd text-[10px]">users.created_at</span>: '
+        + esc(String(trialDays)) + ' + 1 = <strong>' + esc(String(windowDays)) + '</strong> дней. '
+        + 'Старше окна — не проверяем. '
+        + '<span class="tw-kbd text-[10px]">trial_days</span> берётся из Основных настроек.';
+    }
+  }
+
+  async function saveAbuseSettings() {
+    setError('');
+    var msg = document.getElementById('hwcAbuseSaveMsg');
+    if (msg) msg.textContent = '';
+    var btn = document.getElementById('hwcAbuseSaveBtn');
+    btn.disabled = true;
+    try {
+      var resp = await fetch(apiBase + '/api/reports/hwid-control/trial-abuse', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          enabled: document.getElementById('hwcAbuseEnabled').checked,
+          threshold: parseInt(document.getElementById('hwcAbuseThreshold').value, 10) || 3,
+        }),
+      });
+      var data = await resp.json();
+      if (!data.success) throw new Error(data.error || 'Ошибка сохранения');
+      var settings = data.settings || {};
+      setAbuseStatus(settings);
+      if (settings.threshold != null) {
+        document.getElementById('hwcAbuseThreshold').value = settings.threshold;
+      }
+      document.getElementById('hwcAbuseEnabled').checked = !!settings.enabled;
+      if (msg) msg.textContent = 'Сохранено';
+      setTimeout(function () { if (msg) msg.textContent = ''; }, 2000);
+    } catch (e) {
+      setError(e.message || String(e));
+    } finally {
+      btn.disabled = false;
+      icons();
+    }
+  }
+
+  async function loadAbuseJournal() {
+    var q = (document.getElementById('hwcAbuseLogSearch').value || '').trim();
+    var url = apiBase + '/api/reports/hwid-control/trial-abuse/journal?limit=80';
+    if (q) url += '&q=' + encodeURIComponent(q);
+    var resp = await fetch(url, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+    var data = await resp.json();
+    if (!data.success) throw new Error(data.error || 'Ошибка загрузки журнала');
+    var items = data.items || [];
+    document.getElementById('hwcAbuseLogCount').textContent = String(data.total || items.length);
+    var body = document.getElementById('hwcAbuseLogBody');
+    var empty = document.getElementById('hwcAbuseLogEmpty');
+    if (!items.length) {
+      body.innerHTML = '';
+      empty.classList.remove('hidden');
+      return;
+    }
+    empty.classList.add('hidden');
+    body.innerHTML = items.map(function (it) {
+      var accounts = it.accounts || [];
+      var who = accounts.map(function (a) { return userLinkHtml(a); }).join(', ') || '—';
+      return '<tr>' +
+        '<td class="whitespace-nowrap text-[12px]">' + esc(formatDt(it.created_at)) + '</td>' +
+        '<td class="font-mono text-[12px] break-all" title="' + escAttr(it.hwid || '') + '">' + esc(shortHwid(it.hwid)) + '</td>' +
+        '<td class="tabular-nums"><strong>' + esc(String(it.account_count || 0)) + '</strong>' +
+        (it.threshold ? '<span class="tw-text-muted2 text-[11px]"> / ' + esc(String(it.threshold)) + '</span>' : '') +
+        '</td>' +
+        '<td class="text-[12px]">' + who + '</td>' +
+        '</tr>';
+    }).join('');
+    icons();
+  }
+
+  async function clearAbuseJournal() {
+    if (!confirm('Очистить журнал срабатываний абуза триала?\nЭто действие необратимо.')) return;
+    setError('');
+    var resp = await fetch(apiBase + '/api/reports/hwid-control/trial-abuse/journal/purge', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      credentials: 'same-origin',
+      body: '{}',
+    });
+    var data = await resp.json();
+    if (!data.success) throw new Error(data.error || 'Ошибка очистки');
+    setInfo('Журнал очищен. Удалено записей: ' + (data.deleted || 0));
+    await loadAbuseJournal();
+  }
+
+  async function refreshTaskStatus() {
+    var resp = await fetch(apiBase + '/api/reports/hwid-control/task-status', {
+      headers: { Accept: 'application/json' }, credentials: 'same-origin',
+    });
+    var data = await resp.json();
+    if (!data.success) return;
+    var st = data.status || {};
+    var settings = data.settings || {};
+    var dot = document.getElementById('hwcTaskStatusDot');
+    if (dot) {
+      dot.classList.remove('is-on', 'is-off', 'is-running');
+      if (st.running) dot.classList.add('is-running');
+      else dot.classList.add(settings.enabled ? 'is-on' : 'is-off');
+    }
+    var title = document.getElementById('hwcTaskStatusTitle');
+    if (title) {
+      var line = settings.enabled ? 'Задача включена' : 'Задача выключена';
+      if (st.last_run_at) line += ' · последний запуск ' + String(st.last_run_at).slice(0, 19).replace('T', ' ') + ' UTC';
+      if (st.running) line += ' · выполняется…';
+      title.textContent = line;
+    }
+    var meta = document.getElementById('hwcTaskStatusMeta');
+    if (meta) {
+      if (!st.last_run_at) {
+        meta.textContent = 'Ещё не выполнялась после перезапуска админки.';
+      } else {
+        var parts = ['Нарушений: ' + (st.last_violators_count || 0), 'уведомлений: ' + (st.last_notified_count || 0)];
+        if (st.last_duration_sec) parts.push(st.last_duration_sec + ' с');
+        if (st.last_error) parts.push(st.last_error);
+        meta.textContent = parts.join(' · ');
+        meta.classList.toggle('text-rose-500', !!st.last_error);
+      }
+    }
+  }
+
+  async function saveTaskSettings() {
+    setError('');
+    document.getElementById('hwcTaskSaveMsg').textContent = '';
+    var btn = document.getElementById('hwcTaskSaveBtn');
+    btn.disabled = true;
+    try {
+      var resp = await fetch(apiBase + '/api/reports/hwid-control/task-settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          enabled: document.getElementById('hwcTaskEnabled').checked,
+          interval_min: parseInt(document.getElementById('hwcTaskInterval').value, 10) || 10,
+          min_accounts: parseInt(document.getElementById('hwcTaskMinAccounts').value, 10) || 2,
+          tolerance: parseFloat(document.getElementById('hwcTaskTolerance').value) || 1.5,
+          trial_abuse_only: document.getElementById('hwcTaskTrialAbuse').checked,
+          include_blocked: document.getElementById('hwcTaskIncludeBlocked').checked,
+          ignore_hwids: document.getElementById('hwcTaskIgnoreHwids').value.trim(),
+          notify_tg_ids: document.getElementById('hwcTaskNotifyTgIds').value.trim(),
+        }),
+      });
+      var data = await resp.json();
+      if (!data.success) throw new Error(data.error || 'Ошибка сохранения');
+      document.getElementById('hwcTaskSaveMsg').textContent = 'Сохранено';
+      await refreshTaskStatus();
+    } catch (e) {
+      setError(e.message || String(e));
+    } finally {
+      btn.disabled = false;
+      icons();
+    }
+  }
+
+  function formatBytes(n) {
+    n = parseInt(n, 10) || 0;
+    if (n <= 0) return '0 Б';
+    var units = ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ'];
+    var i = 0, val = n;
+    while (val >= 1024 && i < units.length - 1) { val /= 1024; i++; }
+    return (i >= 3 ? val.toFixed(2) : i >= 2 ? val.toFixed(1) : String(Math.round(val))) + ' ' + units[i];
+  }
+
+  async function loadAlertsJournal() {
+    var search = alertsSearchValue();
+    var loading = document.getElementById('hwcAlertsLoading');
+    var list = document.getElementById('hwcAlertsList');
+    var empty = document.getElementById('hwcAlertsEmpty');
+    var pager = document.getElementById('hwcAlertsPager');
+    if (loading) loading.classList.remove('hidden');
+    var url = apiBase + '/api/reports/hwid-control/task-journal?page=' + alertsPage + '&limit=20';
+    if (search) url += '&hwid=' + encodeURIComponent(search);
+    try {
+      var resp = await fetch(url, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+      var data = await resp.json();
+      if (!data.success) throw new Error(data.error || 'Ошибка загрузки журнала алертов');
+      alertsPages = data.pages || 1;
+      var items = data.items || [];
+      if (!items.length) {
+        list.innerHTML = '';
+        empty.classList.remove('hidden');
+        empty.textContent = search
+          ? ('По запросу «' + search + '» записей нет.')
+          : 'Журнал пуст. Записи появляются только при новых нарушителях.';
+      } else {
+        empty.classList.add('hidden');
+        list.innerHTML = items.map(renderAlertRunRow).join('');
+        list.querySelectorAll('.hwc-journal-run').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            openAlertRun(btn.getAttribute('data-run-id'));
+          });
+        });
+      }
+      if (pager) {
+        pager.classList.toggle('hidden', !items.length && alertsPage === 1);
+        var info = document.getElementById('hwcAlertsPagerInfo');
+        if (info) info.textContent = 'Стр. ' + (data.page || 1) + ' из ' + alertsPages + ' · всего ' + (data.total || 0);
+        var prev = document.getElementById('hwcAlertsPrev');
+        var next = document.getElementById('hwcAlertsNext');
+        if (prev) prev.disabled = (data.page || 1) <= 1;
+        if (next) next.disabled = (data.page || 1) >= alertsPages;
+      }
+    } finally {
+      if (loading) loading.classList.add('hidden');
+      icons();
+    }
+  }
+
+  function alertsSearchValue() {
+    var el = document.getElementById('hwcAlertsSearch');
+    return el ? String(el.value || '').trim() : '';
+  }
+
+  function alertsModalSearchValue() {
+    var el = document.getElementById('hwcAlertsModalSearch');
+    return el ? String(el.value || '').trim() : '';
+  }
+
+  function hwcOpenModal(id) {
+    var m = document.getElementById(id);
+    if (!m) return;
+    m.classList.add('is-open');
+    document.body.style.overflow = 'hidden';
+    icons();
+  }
+
+  function hwcCloseModal(id) {
+    var m = document.getElementById(id);
+    if (!m) return;
+    m.classList.remove('is-open');
+    if (!document.querySelector('.tw-modal.is-open')) document.body.style.overflow = '';
+    if (id === 'hwcAlertsRunModal') {
+      document.querySelectorAll('.hwc-journal-run.is-active').forEach(function (x) { x.classList.remove('is-active'); });
+      var body = document.getElementById('hwcAlertsRunModalBody');
+      if (body) body.innerHTML = '';
+      alertsCurrentRun = null;
+      var modalSearch = document.getElementById('hwcAlertsModalSearch');
+      if (modalSearch) modalSearch.value = '';
+    }
+  }
+
+  function hwcStatusBadge(ok) {
+    return ok
+      ? '<span class="hwc-journal-badge hwc-journal-badge--ok">OK</span>'
+      : '<span class="hwc-journal-badge hwc-journal-badge--err">Ошибка</span>';
+  }
+
+  function hwcViolatorStatusBadge(v) {
+    if (v && v.notified) {
+      return '<span class="hwc-journal-badge hwc-journal-badge--notify">Алерт</span>';
+    }
+    return '<span class="hwc-journal-badge hwc-journal-badge--new">Новый</span>';
+  }
+
+  function renderAlertRunRow(item) {
+    var err = item.error_message
+      ? '<span class="text-rose-500 text-[11px] ml-2">' + esc(item.error_message) + '</span>'
+      : '';
+    return '<button type="button" class="hwc-journal-run" data-run-id="' + escAttr(item.run_id) + '">' +
+      '<div class="hwc-journal-run-top">' +
+      '<span class="text-[12px] font-semibold text-rose-600">Нарушение</span>' +
+      '<span class="text-[12px] font-semibold tabular-nums">' + formatDt(item.started_at) + '</span>' +
+      hwcStatusBadge(item.ok) +
+      '<span class="text-[11px] text-[var(--admin-text-muted)] ml-auto tabular-nums">' +
+      (item.duration_sec || '—') + ' с</span>' +
+      '</div>' +
+      '<div class="hwc-journal-run-meta text-[11px] text-[var(--admin-text-muted)]">' +
+      'HWID проверено ' + (item.hwids_checked || 0) + ' · ' +
+      'найдено <strong class="text-[var(--admin-text-base)]">' + (item.violators_found || 0) + '</strong> · ' +
+      'алертов ' + (item.notified_count || 0) +
+      err +
+      '</div></button>';
+  }
+
+  function filterAlertViolators(violators) {
+    var q = (alertsModalSearchValue() || alertsSearchValue()).toLowerCase();
+    if (!q) return violators || [];
+    return (violators || []).filter(function (v) {
+      if (String(v.hwid || '').toLowerCase().indexOf(q) !== -1) return true;
+      return (v.accounts || []).some(function (a) {
+        return String(a.telegram_id || '').indexOf(q) !== -1 ||
+          String(a.username || '').toLowerCase().indexOf(q) !== -1;
+      });
+    });
+  }
+
+  function renderAlertRunDetail(run) {
+    if (!run) return '';
+    var violators = filterAlertViolators(run.violators);
+    var rows = violators.map(function (v) {
+      var accounts = v.accounts || [];
+      var tgHtml = accounts.filter(function (a) { return a.telegram_id; }).map(function (a) {
+        return userLinkHtml(a);
+      }).join(' ') || '—';
+      return '<tr>' +
+        '<td>' + hwcViolatorStatusBadge(v) + '</td>' +
+        '<td class="font-mono text-[12px] break-all">' + esc(v.hwid || '—') + '</td>' +
+        '<td class="tabular-nums text-center font-semibold text-rose-600">' + (v.account_count || 0) + '</td>' +
+        '<td>' + tgHtml + '</td>' +
+        '<td class="tabular-nums">' + formatBytes(v.total_bytes_all) + '</td>' +
+        '<td class="tabular-nums text-[11px] tw-text-muted2">' + formatDt(v.earliest_created_at) + '</td>' +
+        '</tr>';
+    }).join('');
+    var q = alertsModalSearchValue() || alertsSearchValue();
+    var table = rows
+      ? '<div class="hwc-table-wrap"><table class="hwc-table hwc-table--journal">' +
+        '<thead><tr><th>Статус</th><th>HWID</th><th class="is-center">Акк.</th><th>TG</th><th>Трафик ALL</th><th>Регистрация</th></tr></thead>' +
+        '<tbody>' + rows + '</tbody></table></div>'
+      : '<div class="hwc-empty">' + (q ? 'По этому запросу записей нет.' : 'Нарушителей в этой записи нет.') + '</div>';
+    return '<div class="text-[11px] text-[var(--admin-text-muted)] mb-3">' +
+      'ID: <code class="text-[10px]">' + esc(run.run_id) + '</code> · ' +
+      (run.duration_sec || '—') + ' с · HWID проверено ' + (run.hwids_checked || 0) + ' · ' +
+      'найдено ' + (run.violators_found || 0) + ', алертов ' + (run.notified_count || 0) +
+      (run.error_message ? ' · <span class="text-rose-500">' + esc(run.error_message) + '</span>' : '') +
+      '</div>' + table;
+  }
+
+  function renderAlertCurrentRun() {
+    if (!alertsCurrentRun) return;
+    var body = document.getElementById('hwcAlertsRunModalBody');
+    if (body) body.innerHTML = renderAlertRunDetail(alertsCurrentRun);
+    icons();
+  }
+
+  async function openAlertRun(runId) {
+    if (!runId) return;
+    var search = alertsSearchValue();
+    var url = apiBase + '/api/reports/hwid-control/task-journal/' + encodeURIComponent(runId);
+    if (search) url += '?hwid=' + encodeURIComponent(search);
+    var resp = await fetch(url, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+    var data = await resp.json();
+    if (!data.success || !data.run) throw new Error(data.error || 'Не найдено');
+    alertsCurrentRun = data.run;
+    var title = document.getElementById('hwcAlertsRunModalTitle');
+    var modalSearch = document.getElementById('hwcAlertsModalSearch');
+    var listSearch = document.getElementById('hwcAlertsSearch');
+    if (modalSearch && listSearch && !modalSearch.value && listSearch.value) {
+      modalSearch.value = listSearch.value;
+    }
+    if (title) {
+      title.innerHTML = '<i data-lucide="alert-triangle" class="w-4 h-4 shrink-0"></i>' +
+        '<span class="truncate">Нарушение ' + formatDt(data.run.started_at) + ' ' + hwcStatusBadge(data.run.ok) + '</span>';
+    }
+    renderAlertCurrentRun();
+    document.querySelectorAll('.hwc-journal-run').forEach(function (btn) {
+      btn.classList.toggle('is-active', btn.getAttribute('data-run-id') === runId);
+    });
+    hwcOpenModal('hwcAlertsRunModal');
+  }
+
+  async function purgeAlertsJournal(mode) {
+    var msg = document.getElementById('hwcAlertsPurgeMsg');
+    if (msg) {
+      msg.textContent = 'Очистка…';
+      msg.classList.remove('hidden');
+      msg.classList.remove('text-emerald-600');
+      msg.classList.add('text-rose-500');
+    }
+    try {
+      var resp = await fetch(apiBase + '/api/reports/hwid-control/task-journal/purge', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ mode: mode }),
+      });
+      var data = await resp.json();
+      if (!data.success) throw new Error(data.error || 'Ошибка очистки');
+      hwcCloseModal('hwcAlertsPurgeModal');
+      hwcCloseModal('hwcAlertsRunModal');
+      alertsPage = 1;
+      await loadAlertsJournal();
+      setInfo('Журнал алертов очищен (' + mode + ')');
+    } catch (e) {
+      if (msg) {
+        msg.textContent = e.message || String(e);
+        msg.classList.remove('hidden');
+      }
+    }
+  }
+
+  document.querySelectorAll('#hwcTabs .sp-tab').forEach(function (tab) {
+    tab.addEventListener('click', function () { switchMode(tab.dataset.tab); });
+  });
+
+  document.addEventListener('click', function (e) {
+    var userBtn = e.target.closest('[data-hwc-tg]');
+    if (!userBtn || !userBtn.dataset.hwcTg) return;
+    if (!userBtn.closest('#hwcRoot, #hwcAlertsRunModal')) return;
+    e.preventDefault();
+    openUserByTg(userBtn.dataset.hwcTg);
+  });
+
+  function bindToleranceSync(rangeId, inputId) {
+    var range = document.getElementById(rangeId);
+    var input = document.getElementById(inputId);
+    if (!range || !input) return;
+    range.addEventListener('input', function () { input.value = range.value; });
+    input.addEventListener('input', function () {
+      var v = parseFloat(input.value);
+      if (!isNaN(v)) range.value = String(Math.min(3, Math.max(1, v)));
+    });
+  }
+
+  bindToleranceSync('hwcScanToleranceRange', 'hwcScanTolerance');
+  bindToleranceSync('hwcTaskToleranceRange', 'hwcTaskTolerance');
+
+  document.getElementById('hwcScanBtn').addEventListener('click', runScan);
+  document.getElementById('hwcScanFilter').addEventListener('input', renderScan);
+  document.getElementById('hwcPreviewBtn').addEventListener('click', runPreview);
+  document.getElementById('hwcBlockBtn').addEventListener('click', blockHwid);
+  document.getElementById('hwcBlockRefresh').addEventListener('click', function () {
+    loadBlocklist().catch(function (e) { setError(e.message); });
+  });
+  document.getElementById('hwcLogRefresh').addEventListener('click', function () {
+    loadLog().catch(function (e) { setError(e.message); });
+  });
+
+  async function clearTable(kind) {
+    var isLog = kind === 'log';
+    var msg = isLog
+      ? 'Очистить весь журнал hwid_blocklist_log?\nЭто действие необратимо.'
+      : 'Очистить весь blocklist (hwid_blocklist)?\nВсе заблокированные HWID снова смогут подключаться.\nЖурнал не трогается.';
+    if (!confirm(msg)) return;
+    setError('');
+    setInfo('');
+    show('hwcLoading', true);
+    document.getElementById('hwcLoadingText').textContent = isLog ? 'Очистка журнала…' : 'Очистка blocklist…';
+    try {
+      var url = apiBase + (isLog
+        ? '/api/reports/hwid-control/clear-log'
+        : '/api/reports/hwid-control/clear-blocklist');
+      var resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        credentials: 'same-origin',
+        body: '{}',
+      });
+      var data = await resp.json();
+      if (!data.success) throw new Error(data.error || 'Ошибка очистки');
+      setInfo((isLog ? 'Журнал очищен' : 'Blocklist очищен') + '. Удалено записей: ' + (data.deleted || 0));
+      if (isLog) {
+        await loadLog();
+      } else {
+        show('hwcPreviewBlockedBadge', false);
+        await loadBlocklist();
+      }
+    } catch (e) {
+      setError(e.message || String(e));
+    } finally {
+      show('hwcLoading', false);
+    }
+  }
+
+  document.getElementById('hwcClearBlocklist').addEventListener('click', function () {
+    clearTable('blocklist');
+  });
+  document.getElementById('hwcClearLog').addEventListener('click', function () {
+    clearTable('log');
+  });
+
+  document.getElementById('hwcBlockSearch').addEventListener('input', function () {
+    clearTimeout(blockSearchTimer);
+    blockSearchTimer = setTimeout(function () {
+      loadBlocklist().catch(function (e) { setError(e.message); });
+    }, 280);
+  });
+  document.getElementById('hwcLogSearch').addEventListener('input', function () {
+    clearTimeout(logSearchTimer);
+    logSearchTimer = setTimeout(function () {
+      loadLog().catch(function (e) { setError(e.message); });
+    }, 280);
+  });
+
+  document.getElementById('hwcTaskInterval').addEventListener('input', function () {
+    document.getElementById('hwcTaskIntervalLabel').textContent = this.value;
+  });
+  document.getElementById('hwcTaskSaveBtn').addEventListener('click', function () {
+    saveTaskSettings().catch(function (e) { setError(e.message); });
+  });
+  document.getElementById('hwcTaskRefreshBtn').addEventListener('click', function () {
+    refreshTaskStatus().then(function () {
+      document.getElementById('hwcTaskSaveMsg').textContent = 'Статус обновлён';
+      setTimeout(function () { document.getElementById('hwcTaskSaveMsg').textContent = ''; }, 2000);
+    }).catch(function (e) { setError(e.message); });
+  });
+  document.getElementById('hwcTaskEnabled').addEventListener('change', function () {
+    var dot = document.getElementById('hwcTaskStatusDot');
+    if (dot) {
+      dot.classList.remove('is-on', 'is-off', 'is-running');
+      dot.classList.add(this.checked ? 'is-on' : 'is-off');
+    }
+  });
+  document.getElementById('hwcAbuseEnabled').addEventListener('change', function () {
+    var dot = document.getElementById('hwcAbuseStatusDot');
+    if (dot) {
+      dot.classList.remove('is-on', 'is-off', 'is-running');
+      dot.classList.add(this.checked ? 'is-on' : 'is-off');
+    }
+  });
+  document.getElementById('hwcAbuseSaveBtn').addEventListener('click', function () {
+    saveAbuseSettings().catch(function (e) { setError(e.message); });
+  });
+  document.getElementById('hwcAbuseLogRefresh').addEventListener('click', function () {
+    loadAbuseJournal().catch(function (e) { setError(e.message); });
+  });
+  document.getElementById('hwcAbuseLogSearch').addEventListener('input', function () {
+    clearTimeout(abuseLogSearchTimer);
+    abuseLogSearchTimer = setTimeout(function () {
+      loadAbuseJournal().catch(function (e) { setError(e.message); });
+    }, 280);
+  });
+  document.getElementById('hwcAbuseLogClear').addEventListener('click', function () {
+    clearAbuseJournal().catch(function (e) { setError(e.message); });
+  });
+  document.getElementById('hwcAlertsRefresh').addEventListener('click', function () {
+    loadAlertsJournal().catch(function (e) { setError(e.message); });
+  });
+  document.getElementById('hwcAlertsSearch').addEventListener('input', function () {
+    clearTimeout(alertsSearchTimer);
+    alertsSearchTimer = setTimeout(function () {
+      alertsPage = 1;
+      loadAlertsJournal().catch(function (e) { setError(e.message); });
+    }, 300);
+  });
+  document.getElementById('hwcAlertsSearchClear').addEventListener('click', function () {
+    var el = document.getElementById('hwcAlertsSearch');
+    if (el) el.value = '';
+    alertsPage = 1;
+    loadAlertsJournal().catch(function (e) { setError(e.message); });
+  });
+  document.getElementById('hwcAlertsPrev').addEventListener('click', function () {
+    alertsPage = Math.max(1, alertsPage - 1);
+    loadAlertsJournal().catch(function (e) { setError(e.message); });
+  });
+  document.getElementById('hwcAlertsNext').addEventListener('click', function () {
+    alertsPage = Math.min(alertsPages, alertsPage + 1);
+    loadAlertsJournal().catch(function (e) { setError(e.message); });
+  });
+  document.getElementById('hwcAlertsPurge').addEventListener('click', function () {
+    var msg = document.getElementById('hwcAlertsPurgeMsg');
+    if (msg) { msg.textContent = ''; msg.classList.add('hidden'); }
+    hwcOpenModal('hwcAlertsPurgeModal');
+  });
+  document.getElementById('hwcAlertsPurgeKeep24h').addEventListener('click', function () {
+    purgeAlertsJournal('keep_24h').catch(function (e) { setError(e.message); });
+  });
+  document.getElementById('hwcAlertsPurgeAll').addEventListener('click', function () {
+    purgeAlertsJournal('all').catch(function (e) { setError(e.message); });
+  });
+  document.getElementById('hwcAlertsModalSearch').addEventListener('input', function () {
+    renderAlertCurrentRun();
+  });
+  document.getElementById('hwcAlertsModalSearchClear').addEventListener('click', function () {
+    var el = document.getElementById('hwcAlertsModalSearch');
+    if (el) el.value = '';
+    renderAlertCurrentRun();
+  });
+  document.querySelectorAll('.tw-modal').forEach(function (m) {
+    m.querySelectorAll('[data-close]').forEach(function (btn) {
+      btn.addEventListener('click', function () { hwcCloseModal(m.id); });
+    });
+    if (m.dataset.closeOnBackdrop !== undefined) {
+      m.addEventListener('click', function (e) {
+        if (e.target === m) hwcCloseModal(m.id);
+      });
+    }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    document.querySelectorAll('.tw-modal.is-open').forEach(function (m) { hwcCloseModal(m.id); });
+  });
+
+  document.addEventListener('DOMContentLoaded', function () {
+    icons();
+    var hash = (window.location.hash || '').replace('#', '');
+    if (hash === 'block' || hash === 'task' || hash === 'alerts' || hash === 'abuse') {
+      switchMode(hash);
+    }
+  });
+})();
+</script>
+<script src="{{ url_for('admin.admin_static', filename='js/admin_info.js') }}?v={{ pwa_cache_version }}"></script>
+<script src="{{ url_for('admin.admin_static', filename='info/hwid_control_tolerance.js') }}?v={{ pwa_cache_version }}"></script>
+<script src="{{ url_for('admin.admin_static', filename='info/trial_hwid_abuse.js') }}?v={{ pwa_cache_version }}"></script>
+<script>
+  if (window.AdminInfo && typeof AdminInfo.init === 'function') {
+    AdminInfo.init(document.getElementById('hwcRoot') || document);
+  }
+</script>
+{% endblock %}

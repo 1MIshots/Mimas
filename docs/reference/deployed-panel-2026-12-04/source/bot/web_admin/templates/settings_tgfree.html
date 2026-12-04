@@ -1,0 +1,319 @@
+{% extends "base.html" %}
+{% from '_partials/page_title_icon.html' import page_title_icon %}
+{% block title %}Telegram Free · {{ super() }}{% endblock %}
+{% block content %}
+<div class="tw-anim space-y-4 min-w-0 max-w-full" id="tgfRoot"
+     data-secret-path="{{ ('/' + admin_secret_path) if admin_secret_path else '' }}"
+     data-connected="{{ '1' if node.host else '0' }}">
+
+  <div class="sp-card">
+    <div class="sp-card-head flex-wrap gap-3">
+      <div class="min-w-[min(100%,280px)] flex-1">
+        <div class="text-base font-semibold text-[var(--admin-text-base)] flex items-center gap-2 mb-1">
+          {{ page_title_icon('send') }}
+          Telegram Free
+        </div>
+        <div class="text-xs text-[var(--admin-text-muted)] leading-relaxed">
+          Отдельная Xray-нода MPX для клиентов <b>с истёкшей подпиской</b>, чтобы они не потеряли доступ к Telegram.
+          На ноде только истёкшие: не больше заданного числа дней после окончания, без блокировки и в пределах лимита трафика.
+          Продлил подписку — уходит с ноды в течение минуты, израсходованный трафик обнуляется.
+        </div>
+        <p class="tgf-warn flex items-start gap-1.5">
+          <i data-lucide="alert-triangle" class="w-3.5 h-3.5 shrink-0 mt-0.5" style="color:#d97706;"></i>
+          <span>Рекомендуются простые конфигурации <b>VLESS</b>. Клиент получает ключи только в формате <b>base64</b> (список ссылок), JSON-конфиги Xray не выдаются.</span>
+        </p>
+      </div>
+      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5" id="tgfSyncNow">
+        <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Синхронизировать
+      </button>
+    </div>
+    <div class="sp-card-body">
+      <div class="tgf-stats" id="tgfSummary">
+        <div class="tgf-stat"><span class="tgf-stat-val" data-sum="eligible">—</span><span class="tgf-stat-lbl">на ноде сейчас</span></div>
+        <div class="tgf-stat"><span class="tgf-stat-val" data-sum="window">—</span><span class="tgf-stat-lbl">истекли в окне</span></div>
+        <div class="tgf-stat"><span class="tgf-stat-val" data-sum="over_limit">—</span><span class="tgf-stat-lbl">выбрали лимит</span></div>
+        <div class="tgf-stat"><span class="tgf-stat-val" data-sum="last_sync">—</span><span class="tgf-stat-lbl">синхронизация</span></div>
+      </div>
+      <div class="tgf-traffic" id="tgfTraffic">
+        <div class="tgf-traffic-head">
+          <span class="inline-flex items-center gap-1.5"><i data-lucide="arrow-down-up" class="w-3.5 h-3.5"></i> Трафик ноды</span>
+          <span class="tgf-traffic-since" data-traf="since"></span>
+        </div>
+        <div class="tgf-stats">
+          <div class="tgf-stat"><span class="tgf-stat-val" data-traf="today">—</span><span class="tgf-stat-lbl">сегодня (UTC)</span></div>
+          <div class="tgf-stat"><span class="tgf-stat-val" data-traf="week">—</span><span class="tgf-stat-lbl">за 7 дней</span></div>
+          <div class="tgf-stat"><span class="tgf-stat-val" data-traf="month">—</span><span class="tgf-stat-lbl">за 30 дней</span></div>
+          <div class="tgf-stat"><span class="tgf-stat-val" data-traf="total">—</span><span class="tgf-stat-lbl" data-traf="split">всего</span></div>
+        </div>
+        <div class="tgf-traffic-bars" id="tgfTrafficBars" aria-label="Трафик по дням за 14 дней"></div>
+      </div>
+      <p class="tgf-error" id="tgfLastError" hidden></p>
+    </div>
+  </div>
+
+  <div class="sp-tabs-wrap">
+    <div class="sp-tabs" role="tablist">
+      <div class="sp-tab active" role="tab" tabindex="0" data-tab="node"><i data-lucide="server" class="w-4 h-4"></i> Нода</div>
+      <div class="sp-tab" role="tab" tabindex="0" data-tab="profile"><i data-lucide="layers" class="w-4 h-4"></i> Профиль</div>
+      <div class="sp-tab" role="tab" tabindex="0" data-tab="limits"><i data-lucide="gauge" class="w-4 h-4"></i> Ограничения</div>
+      <div class="sp-tab" role="tab" tabindex="0" data-tab="firewall"><i data-lucide="shield" class="w-4 h-4"></i> Фаервол</div>
+      <div class="sp-tab" role="tab" tabindex="0" data-tab="monitor"><i data-lucide="activity" class="w-4 h-4"></i> Мониторинг</div>
+    </div>
+  </div>
+
+  {# ── Нода ─────────────────────────────────────────────────────── #}
+  <div class="sp-pane active sp-card" data-pane="node">
+    <div class="sp-card-body space-y-5">
+      {% if node.host %}
+      <section class="space-y-3">
+        <div class="flex items-start justify-between gap-3 flex-wrap">
+          <div class="min-w-0">
+            <div class="text-[14px] font-semibold tw-text-base2">{{ node.name }}</div>
+            <div class="text-[12px] tw-text-muted2 flex flex-wrap gap-x-3 gap-y-0.5">
+              <span class="whitespace-nowrap">API <code>{{ node.host }}:{{ node.port }}</code></span>
+              {% if node.ssh %}<span class="whitespace-nowrap">SSH <code>{{ node.ssh.user }}@{{ node.ssh.host }}:{{ node.ssh.port }}</code></span>{% endif %}
+              {% if node.added_at %}<span class="whitespace-nowrap">добавлена {{ node.added_at[:10] }}</span>{% endif %}
+            </div>
+          </div>
+          <div class="tgf-actions">
+            <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5" id="tgfNodeCheck">
+              <i data-lucide="plug-zap" class="w-3.5 h-3.5"></i> Проверить
+            </button>
+            <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5" id="tgfCoreUpdate">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i> Обновить Xray
+            </button>
+            <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5" id="tgfGeoUpdate">
+              <i data-lucide="globe" class="w-3.5 h-3.5"></i> Обновить geo
+            </button>
+            <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5" id="tgfNodeRestart">
+              <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i> Перезагрузить
+            </button>
+            <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5" id="tgfNodeStop">
+              <i data-lucide="square" class="w-3.5 h-3.5"></i> Стоп
+            </button>
+            <button type="button" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5" id="tgfNodeStart" hidden>
+              <i data-lucide="play" class="w-3.5 h-3.5"></i> Запустить
+            </button>
+            <button type="button" class="tw-btn tw-btn-danger tw-btn-sm gap-1.5" id="tgfNodeForget">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Удалить
+            </button>
+          </div>
+        </div>
+        <div class="tgf-kv" id="tgfNodeInfo"><span class="tw-text-muted2 text-[12px]">Загрузка состояния ноды…</span></div>
+        {% if not has_profile %}
+        <p class="tgf-warn">Профиль Xray не задан — клиенты не попадут на ноду. Заполните вкладку «Профиль».</p>
+        {% endif %}
+      </section>
+      {% endif %}
+
+      <details class="tgf-details" {% if not node.host %}open{% endif %}>
+        <summary>{% if node.host %}Обновить или переустановить по SSH{% else %}Установить ноду по SSH{% endif %}</summary>
+        <form class="tgf-form" id="tgfInstallForm" autocomplete="off">
+          <p class="text-[12px] tw-text-muted2">
+            Админка подключится к серверу и поставит ноду <b>tgfree</b>: Docker, Xray и полные geoip/geosite уже в образе,
+            инбаунды VLESS REALITY (443) и XHTTP + REALITY (8443). Затем заберёт ключ подключения и конфиг Xray как профиль.
+            Нужен Ubuntu 22.04+ или Debian 12+, root или пользователь с sudo.
+            Домен необязателен: если указать, добавится XHTTP + TLS (2083) — тогда нужна A-запись на этот сервер
+            и свободный порт 80 для Let's Encrypt. При переустановке пустое поле сохраняет прежний домен.
+          </p>
+          {% if node.host %}
+          <p class="text-[12px] tw-text-muted2">
+            Повторная установка на тот же сервер — это обновление: xray.json, пользователи, сертификаты и ключ подключения сохраняются.
+            На самом сервере то же делает <code>tgfree update</code>.
+          </p>
+          {% endif %}
+          <p class="text-[12px] tw-text-muted2">
+            Профиль при установке вставлять не нужно: если своего профиля нет, им станет конфиг установщика.
+            Свой JSON вставляется на вкладке «Профиль» — до установки (тогда снимите галочку «Заменить профиль») или после, он сразу применится на ноде.
+          </p>
+          <div class="tgf-grid">
+            <label class="tgf-field"><span>IP или хост</span><input class="tw-input" name="host" required placeholder="203.0.113.10"></label>
+            <label class="tgf-field"><span>Порт SSH</span><input class="tw-input" name="port" type="number" value="22" min="1" max="65535"></label>
+            <label class="tgf-field"><span>Пользователь</span><input class="tw-input" name="user" value="root"></label>
+            <label class="tgf-field"><span>Пароль SSH</span><input class="tw-input" name="password" type="password" autocomplete="new-password"></label>
+          </div>
+          <label class="tgf-field"><span>Приватный ключ SSH (вместо пароля)</span>
+            <textarea class="tw-input tgf-mono" name="private_key" rows="3" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea></label>
+          <div class="tgf-grid">
+            <label class="tgf-field"><span>Пароль ключа</span><input class="tw-input" name="key_passphrase" type="password" autocomplete="new-password"></label>
+            <label class="tgf-field"><span>Домен ноды</span><input class="tw-input" name="domain" placeholder="необязательно — tg.example.com"></label>
+            <label class="tgf-field"><span>Email для Let's Encrypt</span><input class="tw-input" name="email" type="email" placeholder="необязательно"></label>
+            <label class="tgf-field"><span>Сертификат</span>
+              <select class="tw-input" name="cert_mode">
+                <option value="le" selected>Let's Encrypt (порт 80)</option>
+                <option value="none">Без сертификата — только REALITY</option>
+              </select></label>
+            <label class="tgf-field"><span>IP админки для порта API</span><input class="tw-input" name="panel_ip" placeholder="пусто — открыт для всех"></label>
+            <label class="tgf-field"><span>Версия tgfree</span><input class="tw-input" name="version" placeholder="пусто — последняя"></label>
+            <label class="tgf-field"><span>Название</span><input class="tw-input" name="name" placeholder="например: TG Free DE"></label>
+          </div>
+          <label class="tgf-check"><input type="checkbox" name="mirror"> Всегда заливать файлы через админку по SSH (~60 МБ, медленно). Без галочки сервер качает сам, а заливка включается, только если он не достучался до update.3xstore.org</label>
+          {% if has_profile %}
+          <label class="tgf-check"><input type="checkbox" name="replace_profile" checked> Заменить профиль конфигом с ноды (новые ключи REALITY)</label>
+          {% endif %}
+          <div class="flex gap-2 items-center flex-wrap">
+            <button type="submit" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5" id="tgfInstallBtn">
+              <i data-lucide="terminal" class="w-3.5 h-3.5"></i> Установить
+            </button>
+            <span class="text-[12px] tw-text-muted2" id="tgfInstallStage"></span>
+          </div>
+          <pre class="tgf-log" id="tgfInstallLog" hidden></pre>
+        </form>
+      </details>
+
+      <details class="tgf-details">
+        <summary>{% if node.host %}Заменить ноду по ключу{% else %}Добавить готовую ноду по ключу{% endif %}</summary>
+        <form class="tgf-form" id="tgfKeyForm" autocomplete="off">
+          <p class="text-[12px] tw-text-muted2">
+            Нода ставится на сервере вручную:
+            <code>bash &lt;(curl -fsSL https://update.3xstore.org/tgfree/install.sh)</code> (с доменом — добавьте <code>--domain tg.example.com</code>).
+            Вставьте строку после «КЛЮЧ ПОДКЛЮЧЕНИЯ ДЛЯ ПАНЕЛИ» (повторно: <code>tgfree key</code>).
+            Адрес, порт API и сертификаты mTLS уже внутри ключа — отдельно их вводить не нужно.
+            Принимается только нода с ядром Xray; рассчитано на сборку tgfree.
+          </p>
+          <label class="tgf-field"><span>Ключ подключения</span>
+            <textarea class="tw-input tgf-mono" name="key" rows="3" required id="tgfKeyInput"
+                      placeholder="REDACTED_SECRET_VALUE…"></textarea></label>
+          <div class="tgf-kv" id="tgfKeyPreview"></div>
+          <label class="tgf-field"><span>Название</span><input class="tw-input" name="name"></label>
+          <button type="submit" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5"><i data-lucide="plug" class="w-3.5 h-3.5"></i> Подключить</button>
+        </form>
+      </details>
+    </div>
+  </div>
+
+  {# ── Профиль ──────────────────────────────────────────────────── #}
+  <div class="sp-pane sp-card" data-pane="profile">
+    <div class="sp-card-body space-y-3">
+      <div class="flex items-start justify-between gap-3 flex-wrap">
+        <p class="text-[12px] tw-text-muted2 min-w-0 flex-1">
+          Полный конфиг Xray ноды. Маршрутизацию, DNS и аутбаунды задаёт профиль — админка их не меняет.
+          Список <code>clients</code> в инбаундах оставьте пустым: туда подставляются истёкшие клиенты
+          (<code>email</code> — Telegram ID). Блоки <code>api</code> и <code>stats</code> нода добавляет сама.
+          После сохранения профиль сразу применяется на ноде, ядро перезапускается.
+          <span class="block mt-1" style="color:#d97706;">Рекомендуются простые инбаунды <b>VLESS</b>. Ключи клиент получает только в формате base64, без JSON-конфигов.</span>
+        </p>
+        <div class="tgf-actions">
+          <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5" id="tgfProfileFormat">
+            <i data-lucide="align-left" class="w-3.5 h-3.5"></i> Форматировать
+          </button>
+          <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5" id="tgfProfileReset" disabled>
+            <i data-lucide="undo-2" class="w-3.5 h-3.5"></i> Отменить
+          </button>
+          <a href="{{ url_for('admin.settings_tgfree_profile') }}" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5">
+            <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i> Визуальный редактор
+          </a>
+          <button type="button" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5" id="tgfProfileSave" disabled>
+            <i data-lucide="save" class="w-3.5 h-3.5"></i> Сохранить и применить
+          </button>
+        </div>
+      </div>
+      <div class="tgf-inbounds" id="tgfProfileInbounds"></div>
+      <textarea class="tw-input tgf-mono tgf-json" id="tgfProfileJson" spellcheck="false"
+                placeholder='{"log": {...}, "inbounds": [...], "outbounds": [...], "routing": {...}}'>{{ profile_json }}</textarea>
+      <p class="text-[12px]" id="tgfProfileStatus"></p>
+    </div>
+  </div>
+
+  {# ── Ограничения ──────────────────────────────────────────────── #}
+  <div class="sp-pane sp-card" data-pane="limits">
+    <form class="sp-card-body tgf-form" id="tgfLimitsForm" autocomplete="off">
+      <div class="sp-toggle-row">
+        <label class="tw-switch">
+          <input type="checkbox" name="enabled" id="tgfEnabled" value="1" {% if cfg.tgfree_enabled == '1' %}checked{% endif %}>
+          <span class="track"></span><span class="thumb"></span>
+        </label>
+        <div class="sp-toggle-text">
+          <span class="sp-toggle-title" onclick="document.getElementById('tgfEnabled').click()">Выдавать ноду истёкшим клиентам</span>
+          <div class="sp-toggle-hint">Выключено — на ноде никого нет, ссылка в подписке не появляется.</div>
+        </div>
+      </div>
+      <div class="tgf-grid">
+        <label class="tgf-field"><span>Дней после окончания подписки</span>
+          <input class="tw-input" name="days" type="number" min="1" max="365" value="{{ cfg.tgfree_days }}"></label>
+        <label class="tgf-field"><span>Лимит трафика на клиента, ГБ (0 — без лимита)</span>
+          <input class="tw-input" name="traffic_gb" type="number" min="0" step="0.1" value="{{ cfg.tgfree_traffic_gb }}"></label>
+        <label class="tgf-field"><span>Скорость на IP, Мбит/с (0 — без ограничения)</span>
+          <input class="tw-input" name="speed_mbit" type="number" min="0" step="0.1" value="{{ cfg.tgfree_speed_mbit }}"></label>
+      </div>
+      <p class="text-[12px] tw-text-muted2">
+        Смена лимита трафика перезаписывает лимит у всех клиентов ноды. Израсходованное обнуляется, когда клиент продлевает подписку и она снова истекает.
+        Ограничение скорости на ноде экспериментальное: общее на каждый IP клиента.
+      </p>
+      <div class="tgf-grid">
+        <label class="tgf-field"><span>Адрес ноды в ссылке</span>
+          <input class="tw-input" name="link_host" value="{{ cfg.tgfree_link_host }}" placeholder="{{ node.host or 'по умолчанию — адрес из ключа' }}"></label>
+        <label class="tgf-field"><span>Название в ссылке</span>
+          <input class="tw-input" name="link_name" maxlength="60" value="{{ cfg.tgfree_link_name }}"></label>
+      </div>
+      <div>
+        <div class="text-[12px] font-semibold tw-text-base2 mb-1">Ссылка клиента <span class="font-normal tw-text-muted2">— <code>{uuid}</code> заменяется на UUID клиента для ноды</span></div>
+        <div class="tgf-links" id="tgfLinks"><span class="tw-text-muted2 text-[12px]">Загрузка…</span></div>
+        <p class="tgf-warn">Рекомендуются простые ссылки <code>REDACTED_SUBSCRIPTION_URI</code>. Клиенту ключи уходят только в формате base64, JSON-конфиги не выдаются.</p>
+      </div>
+      <button type="submit" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5"><i data-lucide="save" class="w-3.5 h-3.5"></i> Сохранить</button>
+    </form>
+  </div>
+
+  {# ── Фаервол ──────────────────────────────────────────────────── #}
+  <div class="sp-pane sp-card" data-pane="firewall">
+    <form class="sp-card-body tgf-form" id="tgfFirewallForm" autocomplete="off">
+      <p class="text-[12px] tw-text-muted2">
+        Нода ведёт свою таблицу nftables: открыты только порты инбаундов профиля, порт API — только для админки.
+        Если в профиле есть TLS-инбаунд на сертификате домена, админка сама добавит порт 80 — без него certbot не продлит сертификат.
+        Правила применяются на пробу: если админка не подтвердит их новым соединением за 90 секунд, нода вернёт прежнее состояние.
+        Сторожевой таймер снимает ограничения, если админка долго не выходит на связь.
+      </p>
+      <div class="sp-toggle-row">
+        <label class="tw-switch">
+          <input type="checkbox" name="enabled" id="tgfFwEnabled" value="1" {% if firewall.enabled %}checked{% endif %}>
+          <span class="track"></span><span class="thumb"></span>
+        </label>
+        <div class="sp-toggle-text">
+          <span class="sp-toggle-title" onclick="document.getElementById('tgfFwEnabled').click()">Фаервол ноды</span>
+          <div class="sp-toggle-hint">Выключено — таблица ноды удаляется сразу.</div>
+        </div>
+      </div>
+      <div class="tgf-grid">
+        <label class="tgf-field"><span>IP админки (порт API), через запятую</span>
+          <input class="tw-input" name="panel_ips" value="{{ (firewall.panel_ips or [])|join(', ') }}" placeholder="203.0.113.5"></label>
+        <label class="tgf-field"><span>SSH</span>
+          <select class="tw-input" name="ssh_mode">
+            <option value="open" {% if (firewall.ssh_mode or 'open') == 'open' %}selected{% endif %}>Открыт для всех</option>
+            <option value="allowlist" {% if firewall.ssh_mode == 'allowlist' %}selected{% endif %}>Только с адресов</option>
+            <option value="closed" {% if firewall.ssh_mode == 'closed' %}selected{% endif %}>Закрыт</option>
+          </select></label>
+        <label class="tgf-field"><span>Порт SSH</span>
+          <input class="tw-input" name="ssh_port" type="number" min="1" max="65535" value="{{ firewall.ssh_port or 22 }}"></label>
+        <label class="tgf-field"><span>Адреса для SSH, через запятую</span>
+          <input class="tw-input" name="ssh_ips" value="{{ (firewall.ssh_ips or [])|join(', ') }}"></label>
+        <label class="tgf-field"><span>Сторожевой таймер, с (0 — выкл.)</span>
+          <input class="tw-input" name="watchdog_seconds" type="number" min="0" value="{{ firewall.watchdog_seconds if firewall.watchdog_seconds is not none else 3600 }}"></label>
+      </div>
+      <div class="tgf-kv" id="tgfFwStatus"></div>
+      <button type="submit" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5"><i data-lucide="shield-check" class="w-3.5 h-3.5"></i> Применить</button>
+    </form>
+  </div>
+
+  {# ── Мониторинг ───────────────────────────────────────────────── #}
+  <div class="sp-pane sp-card" data-pane="monitor">
+    <div class="sp-card-body space-y-4">
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <div class="text-[12px] tw-text-muted2">Обновляется каждые 10 секунд, пока вкладка открыта.</div>
+        <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5" id="tgfMonRefresh"><i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Обновить</button>
+      </div>
+      <div class="tgf-stats" id="tgfSystem"></div>
+      <div>
+        <div class="text-[13px] font-semibold tw-text-base2 mb-2">Онлайн <span class="font-normal tw-text-muted2 text-[12px]" id="tgfOnlineCount"></span></div>
+        <div class="overflow-x-auto tw-scroll">
+          <table class="tw-tbl tgf-online-tbl">
+            <thead><tr><th>Клиент</th><th>IP</th><th>Трафик ноды</th><th>Подписка истекла</th></tr></thead>
+            <tbody id="tgfOnline"><tr><td colspan="4" class="tw-text-muted2">—</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="{{ url_for('admin.admin_static', filename='js/tgfree.js') }}?v={{ pwa_cache_version }}"></script>
+{% endblock %}

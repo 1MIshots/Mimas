@@ -1,0 +1,1289 @@
+{% extends "base.html" %}
+{% block title %}IP Control — {{ super() }}{% endblock %}
+
+{% block content %}
+<div class="tw-anim space-y-4 min-w-0 max-w-full" id="ipcRoot">
+
+  <div class="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-3 pt-2">
+    <div class="min-w-0">
+      <h1 class="text-[22px] font-semibold tracking-tight tw-text-base2 flex items-center gap-2.5 flex-wrap">
+        <span class="inline-flex items-center justify-center w-9 h-9 rounded-lg shrink-0"
+              style="background: rgba(16, 185, 129, 0.15); color: #10b981;">
+          <i data-lucide="globe" class="w-4 h-4"></i>
+        </span>
+        IP Control
+      </h1>
+      <p class="text-[13px] tw-text-muted2 mt-1 leading-relaxed max-w-3xl">
+        Опрос нод Remnawave и сопоставление <span class="tw-kbd text-[11px]">userId</span> с
+        <span class="tw-kbd text-[11px]">remnawave_user_id</span> в БД бота →
+        в отчёт попадают <strong>только нарушители</strong> (без запроса всех пользователей панели).
+      </p>
+    </div>
+  </div>
+
+  <div class="sp-tabs-wrap">
+    <div class="sp-tabs" id="ipcTabs">
+      <div class="sp-tab active" data-tab="scan">
+        <i data-lucide="scan-search" class="w-4 h-4"></i> Проверка
+      </div>
+      <div class="sp-tab" data-tab="task">
+        <i data-lucide="clock" class="w-4 h-4"></i> Задача
+      </div>
+      <div class="sp-tab" data-tab="journal">
+        <i data-lucide="scroll-text" class="w-4 h-4"></i> Журнал
+      </div>
+    </div>
+  </div>
+
+  {# ── Таб: Проверка (ручное сканирование) ── #}
+  <div class="sp-pane active space-y-4" data-pane="scan">
+
+    <div class="flex flex-wrap items-center gap-2 shrink-0">
+      <button type="button" id="ipcScanBtn" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5" onclick="ipcScan(false)">
+        <i data-lucide="scan-search" class="w-4 h-4 ipc-run-icon"></i>
+        <span class="inline-block w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin ipc-run-spinner hidden" aria-hidden="true"></span>
+        <span class="ipc-run-label">Сканировать</span>
+        <span class="ipc-run-loading hidden">Сканирование…</span>
+      </button>
+      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5" onclick="ipcScan(true)" title="Игнорировать кэш">
+        <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+        Принудительно
+      </button>
+    </div>
+
+    <div class="ipc-toolbar">
+      <div class="ipc-status">
+        <span id="ipcStatusDot" class="ipc-status-dot is-idle" aria-hidden="true"></span>
+        <span id="ipcStatus" class="text-[12px] tw-text-muted2 min-w-0 leading-snug">Нажмите «Сканировать» — результат появится после завершения.</span>
+      </div>
+      <div class="text-[11px] tw-text-subtle2 shrink-0 hidden sm:block">
+        Кэш · окно активности · коэффициент — в параметрах ниже
+      </div>
+    </div>
+
+    <div class="sp-card overflow-hidden">
+      <div class="sp-card-head">
+        <div class="min-w-0">
+          <div class="text-[13px] font-semibold text-[var(--admin-text-base)] flex items-center gap-2">
+            <i data-lucide="sliders-horizontal" class="w-4 h-4 text-[rgb(var(--admin-accent))]"></i>
+            Параметры проверки
+          </div>
+          <div class="text-[11px] text-[var(--admin-text-muted)] mt-1">Окно lastSeen, допуск к лимиту и TTL кэша ручного сканирования.</div>
+        </div>
+      </div>
+      <div class="sp-card-body space-y-4">
+        <div class="sp-main-content">
+          <div class="sp-grid-2">
+            <div class="sp-field">
+              <div class="ipc-field-head">
+                <label for="ipcWindow">Активное окно <span class="lbl-key">— сек</span></label>
+                {% with info_key='ip_control_active_window', info_label='активное окно IP Control' %}
+                {% include '_partials/admin_info_icon.html' %}
+                {% endwith %}
+              </div>
+              <input type="number" id="ipcWindow" min="60" max="3600" step="60"
+                     value="{{ settings.active_window_sec }}"
+                     class="sp-input tabular-nums">
+            </div>
+
+            <div class="sp-field">
+              <label for="ipcCacheTtl">TTL кэша <span class="lbl-key">— сек</span></label>
+              <input type="number" id="ipcCacheTtl" min="30" max="600" step="30"
+                     value="{{ settings.cache_ttl_sec }}"
+                     class="sp-input tabular-nums">
+              <div class="hint">Повторный запрос без «Принудительно» вернёт кэш.</div>
+            </div>
+
+            <div class="sp-field sp-grid-full">
+              <div class="ipc-field-head">
+                <label for="ipcTolerance">Коэффициент допуска</label>
+                {% with info_key='ip_control_tolerance', info_label='коэффициент допуска IP Control' %}
+                {% include '_partials/admin_info_icon.html' %}
+                {% endwith %}
+              </div>
+              <input type="range" id="ipcToleranceRange" min="1" max="3" step="0.1"
+                     value="{{ settings.tolerance }}" class="w-full accent-[var(--color-brand-500)]">
+              <input type="number" id="ipcTolerance" min="1" max="10" step="0.1"
+                     value="{{ settings.tolerance }}"
+                     class="sp-input w-24 tabular-nums mt-1">
+            </div>
+          </div>
+        </div>
+
+        <div class="pt-1 border-t border-[rgb(var(--admin-border))] flex flex-wrap items-center gap-2">
+          <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5" onclick="ipcSaveSettings()">
+            <i data-lucide="save" class="w-3.5 h-3.5"></i>
+            Сохранить параметры
+          </button>
+          <span id="ipcSettingsMsg" class="text-[12px] text-[var(--admin-text-muted)]"></span>
+        </div>
+      </div>
+    </div>
+
+    <div id="ipcLoading" class="tw-card border-[var(--color-brand-500)]/25 bg-[var(--color-brand-500)]/[0.06] p-4 hidden" role="status">
+      <div class="flex items-start gap-3">
+        <span class="inline-block w-9 h-9 shrink-0 border-2 border-[rgb(var(--admin-border))] border-t-[var(--color-brand-500)] rounded-full animate-spin" aria-hidden="true"></span>
+        <div>
+          <div class="text-[13px] font-semibold tw-text-base2">Сканирование нод…</div>
+          <p class="text-[12px] tw-text-muted2 mt-1" id="ipcLoadingText">Опрос IP Control API по всем подключённым нодам. При большом числе нод это может занять до минуты.</p>
+        </div>
+      </div>
+      <span class="ipc-sr-only">Идёт сканирование</span>
+    </div>
+
+    <div id="ipcError" class="tw-card border-rose-500/35 bg-rose-500/[0.06] p-4 hidden">
+      <div class="flex gap-3">
+        <i data-lucide="alert-triangle" class="w-5 h-5 text-rose-500 shrink-0"></i>
+        <p class="text-[13px] text-rose-800 dark:text-rose-200 leading-snug min-w-0" id="ipcErrorText"></p>
+      </div>
+    </div>
+
+    <div id="ipcHint" class="tw-card border-amber-500/30 bg-amber-500/[0.06] p-4 hidden">
+      <div class="flex gap-3">
+        <i data-lucide="info" class="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0"></i>
+        <p class="text-[13px] text-amber-900 dark:text-amber-100 leading-snug min-w-0" id="ipcHintText"></p>
+      </div>
+    </div>
+
+    <div id="ipcResults" class="space-y-4 hidden">
+
+      <div id="ipcSummary" class="ipc-stat-grid hidden"></div>
+
+      <div class="tw-card overflow-hidden">
+        <div class="px-4 py-3 border-b border-[rgb(var(--admin-border))] flex items-center justify-between gap-3 flex-wrap">
+          <div class="min-w-0">
+            <h2 class="text-[13px] font-semibold tw-text-base2 flex items-center gap-2">
+              <i data-lucide="shield-alert" class="w-4 h-4 text-rose-500"></i>
+              Нарушители
+            </h2>
+            <p class="text-[12px] tw-text-muted2 mt-0.5">Активных IP больше, чем limit × коэффициент</p>
+          </div>
+          <span id="ipcViolatorsBadge" class="ipc-section-badge ipc-section-badge--violators">0</span>
+        </div>
+        <div id="ipcViolatorsBody" class="ipc-empty">
+          Нарушителей не найдено.
+        </div>
+      </div>
+
+      <details class="tw-card overflow-hidden group">
+        <summary class="px-4 py-3 cursor-pointer text-[13px] font-semibold tw-text-base2 select-none flex items-center gap-2 border-b border-transparent group-open:border-[rgb(var(--admin-border))]">
+          <i data-lucide="server" class="w-4 h-4 tw-text-muted2"></i>
+          Статус нод при сканировании
+          <i data-lucide="chevron-down" class="w-4 h-4 tw-text-muted2 ml-auto transition-transform group-open:rotate-180"></i>
+        </summary>
+        <div id="ipcNodesBody" class="p-4 text-[12px] tw-text-muted2">—</div>
+      </details>
+
+    </div>
+  </div>
+
+  {# ── Таб: Задача (фоновое сканирование + алерты) ── #}
+  <div class="sp-pane sp-card" data-pane="task">
+    <div class="sp-card-head">
+      <div class="min-w-0">
+        <div class="text-[13px] font-semibold text-[var(--admin-text-base)] flex items-center gap-2">
+          <i data-lucide="bot" class="w-4 h-4 text-[rgb(var(--admin-accent))]"></i>
+          Фоновая задача
+        </div>
+        <div class="text-[11px] text-[var(--admin-text-muted)] mt-1 leading-relaxed max-w-2xl">
+          Периодически сканирует ноды и отправляет уведомления в Telegram.
+          Автобан и сброс сессий — позже.
+          Повторный алерт по тому же клиенту — через 12 часов, если он снова нарушил лимит.
+          Карточка клиента показывает IP за <strong>10 мин</strong>, задача — только за своё окно (часто 60&nbsp;сек).
+          <span class="text-[var(--admin-text-base)]">Оптимальные значения:</span>
+          активное окно <strong>60 сек</strong>, коэффициент допуска <strong>2</strong>.
+        </div>
+      </div>
+    </div>
+
+    <div class="sp-card-body space-y-4">
+
+      <div class="ipc-task-status" id="ipcTaskStatusBox">
+        <div class="ipc-task-status-row">
+          <span class="ipc-task-status-dot {% if task_settings.enabled %}is-on{% else %}is-off{% endif %}" id="ipcTaskStatusDot"></span>
+          <span class="ipc-task-status-text" id="ipcTaskStatusText">
+            {% if task_settings.enabled %}Задача включена{% else %}Задача выключена{% endif %}
+            {% if task_status.last_run_at %} · последний запуск {{ task_status.last_run_at[:19].replace('T', ' ') }} UTC{% endif %}
+          </span>
+        </div>
+        <div class="ipc-task-status-meta" id="ipcTaskStatusMeta">
+          {% if task_status.last_run_ok is not none %}
+            Нарушителей: {{ task_status.last_violators_count or 0 }}
+            · уведомлений: {{ task_status.last_notified_count or 0 }}
+            {% if task_status.last_duration_sec %} · {{ task_status.last_duration_sec }} с{% endif %}
+          {% else %}
+            Ещё не выполнялась после перезапуска админки.
+          {% endif %}
+          {% if task_status.last_error %}
+            <span class="text-rose-500"> · {{ task_status.last_error }}</span>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="sp-section-h">
+        <i data-lucide="toggle-right" class="w-4 h-4"></i>
+        Переключатели
+      </div>
+
+      <div class="sp-system-settings">
+        <div class="sp-toggle-row">
+          <label class="tw-switch" title="Включить фоновое сканирование нарушителей">
+            <input type="checkbox" id="ipcTaskEnabled" {% if task_settings.enabled %}checked{% endif %}>
+            <span class="track"></span>
+            <span class="thumb"></span>
+          </label>
+          <div class="sp-toggle-text">
+            <label for="ipcTaskEnabled" class="sp-toggle-title">Включить задачу</label>
+            <div class="sp-toggle-hint">
+              Фоновое сканирование по интервалу с отправкой алертов администраторам в Telegram.
+              Повторное уведомление по тому же клиенту уходит через 12 часов, если нарушение ещё есть.
+            </div>
+          </div>
+        </div>
+
+        <div class="sp-toggle-row">
+          <label class="tw-switch" title="Не считать несколько IP из одной подсети как отдельные нарушения">
+            <input type="checkbox" id="ipcTaskIgnoreSubnets" {% if task_settings.ignore_subnets %}checked{% endif %}>
+            <span class="track"></span>
+            <span class="thumb"></span>
+          </label>
+          <div class="sp-toggle-text">
+            <label for="ipcTaskIgnoreSubnets" class="sp-toggle-title">Не учитывать одинаковые подсети в нарушениях</label>
+            <div class="sp-toggle-hint">
+              IPv4 — /24, IPv6 — /64; несколько IP из одной подсети считаются как один.
+            </div>
+          </div>
+        </div>
+
+        <div class="sp-toggle-row">
+          <label class="tw-switch" title="Несколько IP одного ASN считаются как один (независимо от подсетей)">
+            <input type="checkbox" id="ipcTaskIgnoreSameAsn" {% if task_settings.ignore_same_asn %}checked{% endif %}>
+            <span class="track"></span>
+            <span class="thumb"></span>
+          </label>
+          <div class="sp-toggle-text">
+            <label for="ipcTaskIgnoreSameAsn" class="sp-toggle-title">Не учитывать одинаковые ASN</label>
+            <div class="sp-toggle-hint">
+              Несколько IP одного провайдера (ASN) считаются как один — независимо от чекбокса подсетей.
+              Если оба включены: сначала подсети, затем ASN. Нужен файл <code>ip66.mmdb</code> в корне проекта.
+            </div>
+          </div>
+        </div>
+
+        <div class="sp-toggle-row">
+          <label class="tw-switch" title="Адреса IPv6 не считаются в нарушениях">
+            <input type="checkbox" id="ipcTaskIgnoreIpv6" {% if task_settings.ignore_ipv6 %}checked{% endif %}>
+            <span class="track"></span>
+            <span class="thumb"></span>
+          </label>
+          <div class="sp-toggle-text">
+            <label for="ipcTaskIgnoreIpv6" class="sp-toggle-title">Не учитывать IPv6</label>
+            <div class="sp-toggle-hint">
+              Адреса IPv6 не входят в подсчёт активных IP и не дают нарушение. IPv4 считаются как раньше.
+            </div>
+          </div>
+        </div>
+
+        <div class="sp-toggle-row">
+          <label class="tw-switch" title="IP нод, хостов и профилей из агрегации не считаются в нарушениях">
+            <input type="checkbox" id="ipcTaskIgnoreProjectIps" {% if task_settings.ignore_project_ips %}checked{% endif %}>
+            <span class="track"></span>
+            <span class="thumb"></span>
+          </label>
+          <div class="sp-toggle-text">
+            <label for="ipcTaskIgnoreProjectIps" class="sp-toggle-title">Не учитывать IP проекта</label>
+            <div class="sp-toggle-hint">
+              IP из агрегации (ноды, хосты, outbound address профилей) убираются из проверки
+              и не засчитываются в нарушение — и в задаче, и в ручном скане.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="sp-section-h">
+        <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+        Параметры сканирования
+      </div>
+
+      <div class="sp-main-content">
+        <div class="sp-grid-2">
+          <div class="sp-field sp-grid-full">
+            <label for="ipcTaskIntervalRange">
+              Интервал сканирования
+              <span class="lbl-key">— <span id="ipcTaskIntervalLabel" class="tabular-nums">{{ task_settings.interval_min }}</span> мин</span>
+            </label>
+            <input type="range" id="ipcTaskIntervalRange" min="5" max="20" step="1"
+                   value="{{ task_settings.interval_min }}"
+                   class="w-full accent-[var(--color-brand-500)]">
+            <div class="hint">От 5 до 20 минут между автоматическими проверками.</div>
+          </div>
+
+          <div class="sp-field">
+            <div class="ipc-field-head">
+              <label for="ipcTaskWindow">Активное окно <span class="lbl-key">— сек</span></label>
+              {% with info_key='ip_control_active_window', info_label='активное окно IP Control' %}
+              {% include '_partials/admin_info_icon.html' %}
+              {% endwith %}
+            </div>
+            <input type="number" id="ipcTaskWindow" min="60" max="3600" step="60"
+                   value="{{ task_settings.active_window_sec }}"
+                   class="sp-input tabular-nums">
+            <div class="hint">Рекомендуется <strong>60 сек</strong> — учитываются IP с активностью за последнюю минуту.</div>
+          </div>
+
+          <div class="sp-field">
+            <div class="ipc-field-head">
+              <label for="ipcTaskTolerance">Коэффициент допуска</label>
+              {% with info_key='ip_control_tolerance', info_label='коэффициент допуска IP Control' %}
+              {% include '_partials/admin_info_icon.html' %}
+              {% endwith %}
+            </div>
+            <input type="range" id="ipcTaskToleranceRange" min="1" max="3" step="0.1"
+                   value="{{ task_settings.tolerance }}" class="w-full accent-[var(--color-brand-500)]">
+            <input type="number" id="ipcTaskTolerance" min="1" max="10" step="0.1"
+                   value="{{ task_settings.tolerance }}"
+                   class="sp-input w-24 tabular-nums mt-1">
+            <div class="hint">Рекомендуется <strong>2</strong> — нарушение, если активных IP больше, чем limit × коэффициент.</div>
+          </div>
+
+          <div class="sp-field">
+            <label for="ipcTaskIgnoreTgIds">TG ID — игнорировать</label>
+            <input type="text" id="ipcTaskIgnoreTgIds" class="sp-input font-mono"
+                   value="{{ task_settings.ignore_tg_ids }}"
+                   placeholder="123456789, 987654321">
+            <div class="hint">Через запятую. Не попадут в алерты.</div>
+          </div>
+
+          <div class="sp-field">
+            <label for="ipcTaskNotifyTgIds">TG ID — уведомлять</label>
+            <input type="text" id="ipcTaskNotifyTgIds" class="sp-input font-mono"
+                   value="{{ task_settings.notify_tg_ids }}"
+                   placeholder="больше не используется">
+            <div class="hint">Алерты идут в бот уведомлений (топик «IP Control»), получатели — <code>admin_ids</code>. Это поле больше не используется.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="sp-section-h">
+        <i data-lucide="message-square" class="w-4 h-4"></i>
+        Пример уведомления в Telegram
+      </div>
+
+      <div class="ipc-task-preview">⚠️ <b>Найден возможный нарушитель</b><br><br>
+👤 <b>TG ID:</b> <code>123456789</code><br>
+📱 <b>Лимит устройств:</b> 3<br>
+📅 <b>Дата регистрации:</b> 15.01.2025 14:30<br>
+🌐 <b>IP в нарушении:</b> 7<br><br>
+<blockquote expandable><b>Активные IP (2 из 7):</b><br><br>
+<code>192.0.2.1</code><br>
+🇩🇪 <b>Germany · Frankfurt am Main · Hessen</b><br>
+🌐 u1host.com · <b>U1 DIGITAL SERVICES LTD</b> / Tsarev Andrey Igorevich<br><br>
+<code>192.0.2.1</code><br>
+🇷🇺 <b>Russia · Moscow · Moscow</b><br>
+🌐 rostelecom.ru · <b>PJSC Rostelecom</b><br><br>
+<i>… и ещё 5 IP (не показаны)</i></blockquote><br><br>
+📊 <b>Трафик общий:</b> 12.5 ГБ<br>
+📈 <b>Трафик за сутки:</b> 850 МБ</div>
+
+      <div class="pt-1 border-t border-[rgb(var(--admin-border))] flex flex-wrap items-center gap-2">
+        <button type="button" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5" onclick="ipcSaveTaskSettings()">
+          <i data-lucide="save" class="w-3.5 h-3.5"></i>
+          Сохранить задачу
+        </button>
+        <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5" onclick="ipcRefreshTaskStatus()">
+          <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+          Обновить статус
+        </button>
+        <span id="ipcTaskSettingsMsg" class="text-[12px] text-[var(--admin-text-muted)]"></span>
+      </div>
+    </div>
+  </div>
+
+  {# ── Таб: Журнал (отчёты фоновой задачи) ── #}
+  <div class="sp-pane sp-card" data-pane="journal">
+    <div class="sp-card-head">
+      <div class="min-w-0">
+        <div class="text-[13px] font-semibold text-[var(--admin-text-base)] flex items-center gap-2">
+          <i data-lucide="scroll-text" class="w-4 h-4 text-[rgb(var(--admin-accent))]"></i>
+          Журнал проверок задачи
+        </div>
+        <div class="text-[11px] text-[var(--admin-text-muted)] mt-1 leading-relaxed max-w-3xl">
+          История нарушений лимита IP: кто нарушил, какие адреса, уведомления.
+          Пустые прогоны не сохраняются.
+          Тот же клиент снова пишется в журнал и получает алерт через 12 часов, если лимит всё ещё превышен.
+          Полная очистка журнала разрешает повтор сразу.
+        </div>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5" onclick="ipcJournalOpenPurgeModal()">
+          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+          Очистить журнал
+        </button>
+        <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5" onclick="ipcJournalReload()">
+          <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+          Обновить
+        </button>
+      </div>
+    </div>
+    <div class="sp-card-body space-y-4">
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="relative flex-1 min-w-[180px] max-w-xs">
+          <i data-lucide="search" class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--admin-text-muted)] pointer-events-none"></i>
+          <input type="text" id="ipcJournalSearchTgId" inputmode="numeric" pattern="[0-9]*"
+                 placeholder="Telegram ID"
+                 class="tw-input tw-input-with-icon w-full"
+                 autocomplete="off">
+        </div>
+        <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" onclick="ipcJournalClearSearch()">
+          Сброс
+        </button>
+      </div>
+      <div id="ipcJournalLoading" class="text-[12px] text-[var(--admin-text-muted)] hidden">Загрузка журнала…</div>
+      <div id="ipcJournalError" class="text-[12px] text-rose-500 hidden"></div>
+      <div id="ipcJournalList" class="ipc-journal-list"></div>
+      <div id="ipcJournalPager" class="flex flex-wrap items-center justify-between gap-2 hidden">
+        <span id="ipcJournalPagerInfo" class="text-[11px] text-[var(--admin-text-muted)]"></span>
+        <div class="flex items-center gap-2">
+          <button type="button" id="ipcJournalPrev" class="tw-btn tw-btn-secondary tw-btn-sm" onclick="ipcJournalPage(-1)">Назад</button>
+          <button type="button" id="ipcJournalNext" class="tw-btn tw-btn-secondary tw-btn-sm" onclick="ipcJournalPage(1)">Вперёд</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+{# ── Модалка: детали нарушения ── #}
+<div class="tw-modal" id="ipcJournalRunModal" data-close-on-backdrop>
+  <div class="tw-modal-box xl">
+    <div class="px-5 py-3.5 border-b flex items-center justify-between gap-3"
+         style="border-color: rgb(var(--admin-border));">
+      <h3 class="text-[14px] font-semibold tw-text-base2 flex items-center gap-2 min-w-0" id="ipcJournalRunModalTitle">
+        <i data-lucide="alert-triangle" class="w-4 h-4 shrink-0"></i>
+        <span class="truncate">Нарушение</span>
+      </h3>
+      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm shrink-0" data-close>
+        <i data-lucide="x" class="w-3.5 h-3.5"></i>
+      </button>
+    </div>
+    <div class="px-5 py-3 border-b flex flex-wrap items-center gap-2"
+         style="border-color: rgb(var(--admin-border));">
+      <div class="relative flex-1 min-w-[180px] max-w-xs">
+        <i data-lucide="search" class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--admin-text-muted)] pointer-events-none"></i>
+        <input type="text" id="ipcJournalModalSearchTgId" inputmode="numeric" pattern="[0-9]*"
+               placeholder="Telegram ID"
+               class="tw-input tw-input-with-icon w-full"
+               autocomplete="off">
+      </div>
+      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" onclick="ipcJournalModalClearSearch()">
+        Сброс
+      </button>
+    </div>
+    <div class="p-5 overflow-auto max-h-[75vh]" id="ipcJournalRunModalBody"></div>
+  </div>
+</div>
+
+{# ── Модалка: очистка журнала ── #}
+<div class="tw-modal" id="ipcJournalPurgeModal" data-close-on-backdrop>
+  <div class="tw-modal-box" style="max-width: 420px;">
+    <div class="px-5 py-4 border-b flex items-center justify-between gap-3"
+         style="border-color: rgb(var(--admin-border));">
+      <h3 class="text-[15px] font-semibold tw-text-base2 flex items-center gap-2">
+        <i data-lucide="trash-2" class="w-4 h-4"></i>
+        Очистить журнал
+      </h3>
+      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" data-close>
+        <i data-lucide="x" class="w-3.5 h-3.5"></i>
+      </button>
+    </div>
+    <div class="p-5 space-y-3">
+      <p class="text-[12px] tw-text-muted2 m-0 leading-relaxed">
+        <strong>Оставить за сутки</strong> — убрать из журнала записи старше 24&nbsp;ч. Повторный алерт и так разрешён через 12 часов.<br>
+        <strong>Удалить весь журнал</strong> — всё. Повторный алерт по этим клиентам снова возможен сразу.
+      </p>
+      <div id="ipcJournalPurgeMsg" class="text-[12px] text-rose-500 hidden"></div>
+    </div>
+    <div class="px-5 py-4 border-t flex flex-col gap-2"
+         style="border-color: rgb(var(--admin-border));">
+      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm w-full justify-center gap-1.5"
+              onclick="ipcJournalPurge('keep_24h')">
+        <i data-lucide="clock" class="w-3.5 h-3.5"></i>
+        Оставить за сутки
+      </button>
+      <button type="button" class="tw-btn tw-btn-sm w-full justify-center gap-1.5"
+              style="background: rgba(244, 63, 94, 0.12); color: #e11d48; border: 1px solid rgba(244, 63, 94, 0.25);"
+              onclick="ipcJournalPurge('all')">
+        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+        Удалить весь журнал
+      </button>
+      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm w-full justify-center" data-close>
+        Отмена
+      </button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var apiBase = {{ (('/' + admin_secret_path) if admin_secret_path else '') | tojson }};
+
+  function ipcSecretPath() {
+    if (apiBase) return apiBase.replace(/\/$/, '');
+    if (typeof SECRET_PATH !== 'undefined' && SECRET_PATH) {
+      const p = String(SECRET_PATH);
+      return p.startsWith('/') ? p.replace(/\/$/, '') : '/' + p.replace(/\/$/, '');
+    }
+    const parts = window.location.pathname.split('/').filter(Boolean);
+    if (parts.length >= 2 && parts[1] === 'remnawave') return '/' + parts[0];
+    return parts.length ? '/' + parts[0] : '';
+  }
+
+  function esc(s) {
+    const d = document.createElement('div');
+    d.textContent = s == null ? '' : String(s);
+    return d.innerHTML;
+  }
+
+  const cleanPath = ipcSecretPath();
+  const SCAN_URL = `${cleanPath}/api/remnawave/ip-control/scan`;
+  const SETTINGS_URL = `${cleanPath}/api/remnawave/ip-control/settings`;
+  const TASK_SETTINGS_URL = `${cleanPath}/api/remnawave/ip-control/task-settings`;
+  const TASK_STATUS_URL = `${cleanPath}/api/remnawave/ip-control/task-status`;
+  const JOURNAL_URL = `${cleanPath}/api/remnawave/ip-control/journal`;
+  const JOURNAL_PURGE_URL = `${cleanPath}/api/remnawave/ip-control/journal/purge`;
+  const USER_URL = (tid) => `${cleanPath}/users/${tid}`;
+
+  function ipcOpenModal(id) {
+    const m = document.getElementById(id);
+    if (!m) return;
+    m.classList.add('is-open');
+    document.body.style.overflow = 'hidden';
+    if (window.lucide) try { lucide.createIcons(); } catch (_) {}
+  }
+
+  function ipcCloseModal(id) {
+    const m = document.getElementById(id);
+    if (!m) return;
+    m.classList.remove('is-open');
+    if (!document.querySelector('.tw-modal.is-open')) document.body.style.overflow = '';
+    if (id === 'ipcJournalRunModal') {
+      document.querySelectorAll('.ipc-journal-run.is-active').forEach(x => x.classList.remove('is-active'));
+      const body = document.getElementById('ipcJournalRunModalBody');
+      if (body) body.innerHTML = '';
+      ipcJournalCurrentRun = null;
+      const modalSearch = document.getElementById('ipcJournalModalSearchTgId');
+      if (modalSearch) modalSearch.value = '';
+    }
+  }
+
+  function ipcBindModals() {
+    document.querySelectorAll('.tw-modal').forEach(m => {
+      m.querySelectorAll('[data-close]').forEach(btn => {
+        btn.addEventListener('click', () => ipcCloseModal(m.id));
+      });
+      if (m.dataset.closeOnBackdrop !== undefined) {
+        m.addEventListener('click', e => {
+          if (e.target === m) ipcCloseModal(m.id);
+        });
+      }
+    });
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Escape') return;
+      document.querySelectorAll('.tw-modal.is-open').forEach(m => ipcCloseModal(m.id));
+    });
+  }
+
+  let ipcJournalPageNum = 1;
+  let ipcJournalPages = 1;
+  let ipcJournalLoaded = false;
+  let ipcJournalCurrentRun = null;
+  let ipcJournalSearchTimer = null;
+
+  function ipcJournalSearchValue() {
+    const el = document.getElementById('ipcJournalSearchTgId');
+    const raw = el ? String(el.value || '').trim() : '';
+    return /^\d+$/.test(raw) ? raw : '';
+  }
+
+  function ipcJournalModalSearchValue() {
+    const el = document.getElementById('ipcJournalModalSearchTgId');
+    const raw = el ? String(el.value || '').trim() : '';
+    return /^\d+$/.test(raw) ? raw : '';
+  }
+
+  function ipcJournalSearchQuery() {
+    const tg = ipcJournalSearchValue();
+    return tg ? `&telegram_id=${encodeURIComponent(tg)}` : '';
+  }
+
+  function ipcJournalFilterViolators(violators) {
+    const tg = ipcJournalModalSearchValue() || ipcJournalSearchValue();
+    if (!tg) return violators || [];
+    return (violators || []).filter(v => v.telegram_id != null && String(v.telegram_id) === tg);
+  }
+
+  window.ipcJournalClearSearch = function () {
+    const el = document.getElementById('ipcJournalSearchTgId');
+    if (el) el.value = '';
+    ipcJournalPageNum = 1;
+    ipcJournalReload();
+  };
+
+  window.ipcJournalModalClearSearch = function () {
+    const el = document.getElementById('ipcJournalModalSearchTgId');
+    if (el) el.value = '';
+    ipcJournalRenderCurrentRun();
+  };
+
+  function ipcJournalRenderCurrentRun() {
+    if (!ipcJournalCurrentRun) return;
+    const body = document.getElementById('ipcJournalRunModalBody');
+    if (body) body.innerHTML = renderJournalDetail(ipcJournalCurrentRun);
+    if (window.lucide) try { lucide.createIcons(); } catch (_) {}
+  }
+
+  function ipcJournalBindSearch() {
+    const input = document.getElementById('ipcJournalSearchTgId');
+    if (input) {
+      input.addEventListener('input', () => {
+        clearTimeout(ipcJournalSearchTimer);
+        ipcJournalSearchTimer = setTimeout(() => {
+          ipcJournalPageNum = 1;
+          ipcJournalReload();
+        }, 350);
+      });
+      input.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+          clearTimeout(ipcJournalSearchTimer);
+          ipcJournalPageNum = 1;
+          ipcJournalReload();
+        }
+      });
+    }
+    const modalInput = document.getElementById('ipcJournalModalSearchTgId');
+    if (modalInput) {
+      modalInput.addEventListener('input', () => ipcJournalRenderCurrentRun());
+      modalInput.addEventListener('keydown', e => {
+        if (e.key === 'Enter') ipcJournalRenderCurrentRun();
+      });
+    }
+  }
+
+  const tolRange = document.getElementById('ipcToleranceRange');
+  const tolInput = document.getElementById('ipcTolerance');
+  if (tolRange && tolInput) {
+    tolRange.addEventListener('input', () => { tolInput.value = tolRange.value; });
+    tolInput.addEventListener('input', () => {
+      let v = parseFloat(tolInput.value);
+      if (!isNaN(v)) tolRange.value = Math.min(3, Math.max(1, v));
+    });
+  }
+
+  const taskTolRange = document.getElementById('ipcTaskToleranceRange');
+  const taskTolInput = document.getElementById('ipcTaskTolerance');
+  if (taskTolRange && taskTolInput) {
+    taskTolRange.addEventListener('input', () => { taskTolInput.value = taskTolRange.value; });
+    taskTolInput.addEventListener('input', () => {
+      let v = parseFloat(taskTolInput.value);
+      if (!isNaN(v)) taskTolRange.value = Math.min(3, Math.max(1, v));
+    });
+  }
+
+  const taskIntervalRange = document.getElementById('ipcTaskIntervalRange');
+  const taskIntervalLabel = document.getElementById('ipcTaskIntervalLabel');
+  if (taskIntervalRange && taskIntervalLabel) {
+    taskIntervalRange.addEventListener('input', () => {
+      taskIntervalLabel.textContent = taskIntervalRange.value;
+    });
+  }
+
+  function ipcFmtUtc(raw) {
+    if (!raw) return '—';
+    try {
+      const d = new Date(String(raw).replace('Z', '+00:00'));
+      if (isNaN(d.getTime())) return raw;
+      return d.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    } catch (_) { return raw; }
+  }
+
+  function ipcStatusBadge(ok) {
+    return ok
+      ? '<span class="ipc-journal-badge ipc-journal-badge--ok">OK</span>'
+      : '<span class="ipc-journal-badge ipc-journal-badge--err">Ошибка</span>';
+  }
+
+  function ipcViolatorStatusBadge(status, notified) {
+    if (status === 'skipped_cooldown') {
+      return '<span class="ipc-journal-badge ipc-journal-badge--skip">Уже в журнале</span>';
+    }
+    if (notified) {
+      return '<span class="ipc-journal-badge ipc-journal-badge--notify">Алерт</span>';
+    }
+    return '<span class="ipc-journal-badge ipc-journal-badge--new">Новый</span>';
+  }
+
+  function renderJournalRunRow(item) {
+    const err = item.error_message ? `<span class="text-rose-500 text-[11px] ml-2">${esc(item.error_message)}</span>` : '';
+    return `<button type="button" class="ipc-journal-run" data-run-id="${esc(item.run_id)}">`
+      + `<div class="ipc-journal-run-top">`
+      + `<span class="text-[12px] font-semibold text-rose-600">Нарушение</span>`
+      + `<span class="text-[12px] font-semibold tabular-nums">${ipcFmtUtc(item.started_at)}</span>`
+      + ipcStatusBadge(item.ok)
+      + `<span class="text-[11px] text-[var(--admin-text-muted)] ml-auto tabular-nums">${item.duration_sec || '—'} с</span>`
+      + `</div>`
+      + `<div class="ipc-journal-run-meta text-[11px] text-[var(--admin-text-muted)]">`
+      + `Ноды ${item.nodes_ok || 0}/${item.nodes_total || 0} · `
+      + `найдено <strong class="text-[var(--admin-text-base)]">${item.violators_found || 0}</strong> · `
+      + `новых ${item.violators_new || 0} · `
+      + `пропуск ${item.violators_skipped || 0} · `
+      + `алертов ${item.notified_count || 0}`
+      + err
+      + `</div>`
+      + `</button>`;
+  }
+
+  function renderJournalDetail(run) {
+    if (!run) return '';
+    const violators = ipcJournalFilterViolators(run.violators);
+    let rows = '';
+    for (const v of violators) {
+      const ips = (v.ips || []).map(i => (
+        `<span class="ipc-ip-chip">${esc(i.ip)}</span>`
+      )).join('');
+      const tidCell = v.telegram_id
+        ? `<a href="${USER_URL(v.telegram_id)}" class="text-[var(--color-brand-500)] font-semibold">${v.telegram_id}</a>`
+        : '—';
+      rows += `<tr>`
+        + `<td>${ipcViolatorStatusBadge(v.status, v.notified)}</td>`
+        + `<td class="tabular-nums">${tidCell}</td>`
+        + `<td>${esc(v.username || '—')}</td>`
+        + `<td class="text-center tabular-nums">${v.limit_ip}</td>`
+        + `<td class="text-center tabular-nums font-semibold text-rose-600">${v.active_ips}</td>`
+        + `<td>${ips || '—'}</td>`
+        + `</tr>`;
+    }
+    const table = rows
+      ? `<div class="ipc-table-wrap"><table class="ipc-table ipc-table--journal">`
+        + `<thead><tr><th>Статус</th><th>TG ID</th><th>User</th><th class="is-center">Лимит</th>`
+        + `<th class="is-center">IP</th><th>Адреса</th></tr></thead><tbody>${rows}</tbody></table></div>`
+      : `<div class="ipc-empty">${ipcJournalModalSearchValue() || ipcJournalSearchValue() ? 'По этому Telegram ID записей нет.' : 'Нарушителей в этой записи нет.'}</div>`;
+
+    return `<div class="ipc-journal-detail-inner">`
+      + `<div class="text-[11px] text-[var(--admin-text-muted)] mb-3">`
+      + `ID: <code class="text-[10px]">${esc(run.run_id)}</code> · `
+      + `${run.duration_sec || '—'} с · ноды ${run.nodes_ok}/${run.nodes_total} · `
+      + `найдено ${run.violators_found}, новых ${run.violators_new}, пропуск ${run.violators_skipped}, алертов ${run.notified_count}`
+      + (run.error_message ? ` · <span class="text-rose-500">${esc(run.error_message)}</span>` : '')
+      + `</div>`
+      + table
+      + `</div>`;
+  }
+
+  window.ipcJournalCloseDetail = function () {
+    ipcCloseModal('ipcJournalRunModal');
+  };
+
+  async function ipcJournalOpenRun(runId) {
+    try {
+      const data = await ipcFetchJson(`${JOURNAL_URL}/${encodeURIComponent(runId)}${ipcJournalSearchQuery().replace(/^&/, '?')}`);
+      if (!data.ok || !data.run) throw new Error('not_found');
+      ipcJournalCurrentRun = data.run;
+      const run = data.run;
+      const title = document.getElementById('ipcJournalRunModalTitle');
+      const body = document.getElementById('ipcJournalRunModalBody');
+      const modalSearch = document.getElementById('ipcJournalModalSearchTgId');
+      const listSearch = document.getElementById('ipcJournalSearchTgId');
+      if (modalSearch && listSearch && !modalSearch.value && listSearch.value) {
+        modalSearch.value = listSearch.value;
+      }
+      if (title) {
+        title.innerHTML = `<i data-lucide="alert-triangle" class="w-4 h-4 shrink-0"></i>`
+          + `<span class="truncate">Нарушение ${ipcFmtUtc(run.started_at)} ${ipcStatusBadge(run.ok)}</span>`;
+      }
+      if (body) body.innerHTML = renderJournalDetail(run);
+      document.querySelectorAll('.ipc-journal-run').forEach(btn => {
+        btn.classList.toggle('is-active', btn.dataset.runId === runId);
+      });
+      ipcOpenModal('ipcJournalRunModal');
+    } catch (e) {
+      const err = document.getElementById('ipcJournalError');
+      if (err) { err.textContent = String(e.message || e); err.classList.remove('hidden'); }
+    }
+  }
+
+  window.ipcJournalOpenPurgeModal = function () {
+    const msg = document.getElementById('ipcJournalPurgeMsg');
+    if (msg) { msg.textContent = ''; msg.classList.add('hidden'); }
+    ipcOpenModal('ipcJournalPurgeModal');
+  };
+
+  window.ipcJournalPurge = async function (mode) {
+    const msg = document.getElementById('ipcJournalPurgeMsg');
+    if (msg) { msg.textContent = 'Очистка…'; msg.classList.remove('hidden'); msg.classList.remove('text-emerald-600'); msg.classList.add('text-rose-500'); }
+    try {
+      const data = await ipcFetchJson(JOURNAL_PURGE_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+        body: JSON.stringify({ mode }),
+      });
+      if (!data.ok) throw new Error(data.error || 'purge_failed');
+      ipcCloseModal('ipcJournalPurgeModal');
+      ipcJournalCloseDetail();
+      ipcJournalPageNum = 1;
+      await ipcJournalReload();
+    } catch (e) {
+      if (msg) { msg.textContent = String(e.message || e); msg.classList.remove('hidden'); }
+    }
+  };
+
+  window.ipcJournalPage = function (delta) {
+    ipcJournalPageNum = Math.max(1, Math.min(ipcJournalPages, ipcJournalPageNum + delta));
+    ipcJournalReload();
+  };
+
+  window.ipcJournalReload = async function () {
+    const loading = document.getElementById('ipcJournalLoading');
+    const err = document.getElementById('ipcJournalError');
+    const list = document.getElementById('ipcJournalList');
+    const pager = document.getElementById('ipcJournalPager');
+    if (loading) loading.classList.remove('hidden');
+    if (err) { err.classList.add('hidden'); err.textContent = ''; }
+    try {
+      const data = await ipcFetchJson(`${JOURNAL_URL}?page=${ipcJournalPageNum}&limit=20${ipcJournalSearchQuery()}`);
+      if (!data.ok) throw new Error(data.error || 'load_failed');
+      ipcJournalPages = data.pages || 1;
+      ipcJournalLoaded = true;
+      const items = data.items || [];
+      const tgQ = ipcJournalSearchValue();
+      if (list) {
+        try {
+          list.innerHTML = items.length
+            ? items.map(renderJournalRunRow).join('')
+            : `<div class="ipc-empty">${tgQ ? `По Telegram ID ${esc(tgQ)} записей нет.` : 'Журнал пуст. Записи появляются только при обнаружении нарушителей.'}</div>`;
+          list.querySelectorAll('.ipc-journal-run').forEach(btn => {
+            btn.addEventListener('click', () => ipcJournalOpenRun(btn.dataset.runId));
+          });
+        } catch (renderErr) {
+          console.error('[ip-control journal render]', renderErr);
+          list.innerHTML = `<div class="ipc-empty text-rose-500">Ошибка отображения журнала</div>`;
+          if (err) {
+            err.textContent = String(renderErr.message || renderErr);
+            err.classList.remove('hidden');
+          }
+        }
+      }
+      if (pager) {
+        pager.classList.toggle('hidden', !items.length && ipcJournalPageNum === 1);
+        const info = document.getElementById('ipcJournalPagerInfo');
+        if (info) info.textContent = `Стр. ${data.page} из ${data.pages} · всего ${data.total}`;
+        const prev = document.getElementById('ipcJournalPrev');
+        const next = document.getElementById('ipcJournalNext');
+        if (prev) prev.disabled = data.page <= 1;
+        if (next) next.disabled = data.page >= data.pages;
+      }
+    } catch (e) {
+      if (err) { err.textContent = String(e.message || e); err.classList.remove('hidden'); }
+      if (list) list.innerHTML = '';
+    } finally {
+      if (loading) loading.classList.add('hidden');
+    }
+  };
+
+  document.querySelectorAll('#ipcTabs .sp-tab').forEach(function (t) {
+    t.addEventListener('click', function () {
+      ipcActivateTab(t.dataset.tab);
+    });
+  });
+
+  function ipcActivateTab(tabName) {
+    document.querySelectorAll('#ipcTabs .sp-tab').forEach(function (x) {
+      x.classList.toggle('active', x.dataset.tab === tabName);
+    });
+    document.querySelectorAll('#ipcRoot .sp-pane').forEach(function (x) {
+      x.classList.toggle('active', x.dataset.pane === tabName);
+    });
+    if (tabName === 'journal') ipcJournalReload();
+    if (window.lucide) try { lucide.createIcons(); } catch (_) {}
+  }
+
+  window.ipcActivateTab = ipcActivateTab;
+
+  function fmtSeen(raw) {
+    if (!raw) return '—';
+    try {
+      const d = new Date(String(raw).replace('Z', '+00:00'));
+      if (isNaN(d.getTime())) return raw;
+      return d.toLocaleString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit', day: '2-digit', month: '2-digit' });
+    } catch (_) { return raw; }
+  }
+
+  const ONLINE_WINDOW_MS = 10 * 60 * 1000;
+  function isOnline(raw) {
+    if (!raw) return false;
+    try {
+      const d = new Date(String(raw).replace('Z', '+00:00'));
+      if (isNaN(d.getTime())) return false;
+      return (Date.now() - d.getTime()) < ONLINE_WINDOW_MS;
+    } catch (_) { return false; }
+  }
+
+  function fmtBytes(n) {
+    n = Number(n) || 0;
+    if (n <= 0) return '0';
+    const units = ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ'];
+    let i = 0;
+    while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+    const val = i >= 3 ? n.toFixed(2) : (i >= 2 ? n.toFixed(1) : Math.round(n));
+    return `${val} ${units[i]}`;
+  }
+
+  function ipcShowResults(show) {
+    const el = document.getElementById('ipcResults');
+    if (el) el.classList.toggle('hidden', !show);
+  }
+
+  function ipcSetRunning(running) {
+    const btn = document.getElementById('ipcScanBtn');
+    const loading = document.getElementById('ipcLoading');
+    const dot = document.getElementById('ipcStatusDot');
+    if (running) ipcShowResults(false);
+    if (btn) {
+      btn.disabled = running;
+      btn.querySelector('.ipc-run-icon').classList.toggle('hidden', running);
+      btn.querySelector('.ipc-run-spinner').classList.toggle('hidden', !running);
+      btn.querySelector('.ipc-run-label').classList.toggle('hidden', running);
+      btn.querySelector('.ipc-run-loading').classList.toggle('hidden', !running);
+    }
+    if (loading) loading.classList.toggle('hidden', !running);
+    if (dot) {
+      dot.classList.remove('is-idle', 'is-running', 'is-ok', 'is-error');
+      dot.classList.add(running ? 'is-running' : 'is-idle');
+    }
+    if (window.lucide) try { lucide.createIcons(); } catch (_) {}
+  }
+
+  function ipcSetStatus(text, state) {
+    const status = document.getElementById('ipcStatus');
+    const dot = document.getElementById('ipcStatusDot');
+    if (status) status.textContent = text || '';
+    if (dot) {
+      dot.classList.remove('is-idle', 'is-running', 'is-ok', 'is-error');
+      dot.classList.add(state || 'is-idle');
+    }
+  }
+
+  function renderUserTable(items, emptyText) {
+    if (!items || !items.length) {
+      return `<div class="ipc-empty">${esc(emptyText)}</div>`;
+    }
+    let rows = '';
+    for (const u of items) {
+      const ips = (u.ips || []).map(ip => (
+        `<span class="ipc-ip-chip">`
+        + `${esc(ip.ip)} <span class="tw-text-muted2 font-sans text-[10px]">${fmtSeen(ip.last_seen)}</span></span>`
+      )).join('');
+      const uname = u.username ? esc(String(u.username).replace(/^@/, '')) : '—';
+      const activeClass = 'font-semibold text-rose-600 dark:text-rose-400';
+      const tidCell = u.telegram_id
+        ? `<a href="${USER_URL(u.telegram_id)}" class="text-[var(--color-brand-500)] font-semibold hover:underline">${u.telegram_id}</a>`
+        : '<span class="tw-text-muted2">—</span>';
+      const online = isOnline(u.last_active_seen) || isOnline(u.online_at);
+      const onlineCell = online
+        ? `<span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:#10b981;white-space:nowrap">`
+          + `<span style="width:6px;height:6px;border-radius:9999px;background:#10b981;box-shadow:0 0 0 3px rgba(16,185,129,.18)"></span>Онлайн</span>`
+        : `<span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:#f43f5e;white-space:nowrap" title="Был в сети: ${esc(fmtSeen(u.online_at))}">`
+          + `<span style="width:6px;height:6px;border-radius:9999px;background:#f43f5e;box-shadow:0 0 0 3px rgba(244,63,94,.18)"></span>Офлайн</span>`;
+      const ipLabel = (u.active_ips_raw && u.active_ips_raw !== u.active_ips)
+        ? `${u.active_ips} <span class="tw-text-muted2 text-[10px]">(${u.active_ips_raw} IP)</span>`
+        : String(u.active_ips);
+      const trafficCell = `<span class="tabular-nums" title="Общий трафик / за сутки">`
+        + `${esc(fmtBytes(u.total_bytes_all))}`
+        + ` <span class="tw-text-muted2">/</span> ${esc(fmtBytes(u.today_bytes))}</span>`;
+      rows += `<tr>`
+        + `<td class="tabular-nums">${tidCell}</td>`
+        + `<td>${uname}</td>`
+        + `<td class="text-center">${onlineCell}</td>`
+        + `<td class="tabular-nums text-center">${u.limit_ip}</td>`
+        + `<td class="tabular-nums text-center ${activeClass}">${ipLabel}</td>`
+        + `<td class="tabular-nums text-center">${trafficCell}</td>`
+        + `<td>${ips || '<span class="tw-text-muted2">—</span>'}</td>`
+        + `</tr>`;
+    }
+    return `<div class="ipc-table-wrap"><table class="ipc-table">`
+      + `<thead><tr>`
+      + `<th>TG ID</th><th>Username</th>`
+      + `<th class="is-center">Онлайн</th><th class="is-center">Лимит</th>`
+      + `<th class="is-center">Активных IP</th><th class="is-center">Трафик общий/сутки</th>`
+      + `<th>IP (lastSeen)</th>`
+      + `</tr></thead><tbody>${rows}</tbody></table></div>`;
+  }
+
+  function renderSummary(data) {
+    const el = document.getElementById('ipcSummary');
+    if (!el) return;
+    const cards = [
+      ['Ноды', `${data.nodes_ok || 0} / ${data.nodes_total || 0}`, 'ipc-stat-val--neutral'],
+      ['С лимитом', data.users_checked_on_nodes || 0, 'ipc-stat-val--brand'],
+      ['Нарушители', data.violators_count || 0, 'ipc-stat-val--rose'],
+    ];
+    if (data.ignore_project_ips) {
+      cards.push(['Исключено IP проекта', data.ignored_project_ips || 0, 'ipc-stat-val--neutral']);
+    }
+    el.innerHTML = cards.map(([lbl, val, valClass]) => (
+      `<div class="tw-card ipc-stat-card">`
+      + `<div class="text-[10px] uppercase tracking-wider font-semibold tw-text-subtle2">${esc(lbl)}</div>`
+      + `<div class="ipc-stat-val ${valClass}">${esc(val)}</div>`
+      + `</div>`
+    )).join('');
+    el.classList.remove('hidden');
+  }
+
+  window.ipcRenderResult = function (data) {
+    const err = document.getElementById('ipcError');
+    const errText = document.getElementById('ipcErrorText');
+
+    if (!data || !data.ok) {
+      ipcShowResults(false);
+      if (err && errText) {
+        err.classList.remove('hidden');
+        errText.textContent = data?.message || data?.error || 'Неизвестная ошибка';
+      }
+      ipcSetStatus('Ошибка сканирования', 'is-error');
+      if (window.lucide) try { lucide.createIcons(); } catch (_) {}
+      return;
+    }
+
+    if (err) err.classList.add('hidden');
+    const hint = document.getElementById('ipcHint');
+    const hintText = document.getElementById('ipcHintText');
+    if (hint) hint.classList.add('hidden');
+
+    ipcShowResults(true);
+    const cacheNote = data.from_cache ? ` · кэш ${data.cache_age_sec || 0} с` : '';
+    const diag = ` · на нодах ${data.node_users_with_active_ips || 0}, rw_id в БД ${data.users_with_rw_id ?? '?'}`;
+    ipcSetStatus(
+      `Готово за ${data.duration_sec || '?'} с${cacheNote} · ${data.violators_count || 0} нарушителей${diag}`,
+      'is-ok'
+    );
+
+    if (hint && hintText && (data.violators_count || 0) === 0 && (data.users_checked_on_nodes || 0) > 0) {
+      hintText.textContent = 'Клиенты с лимитом и активными IP найдены, но превышений нет (в пределах коэффициента допуска).';
+      hint.classList.remove('hidden');
+    } else if (hint && hintText && (data.users_checked_on_nodes || 0) === 0 && (data.node_users_with_active_ips || 0) > 0) {
+      hintText.textContent = 'На нодах есть активные IP, но userId не сопоставился с клиентом в БД (нет remnawave_user_id или limit_ip). Проверьте карточку клиента.';
+      hint.classList.remove('hidden');
+    }
+
+    renderSummary(data);
+    document.getElementById('ipcViolatorsBadge').textContent = String(data.violators_count || 0);
+    document.getElementById('ipcViolatorsBody').innerHTML = renderUserTable(
+      data.violators, 'Нарушителей не найдено.'
+    );
+
+    const nodes = data.nodes || [];
+    const nodesHtml = nodes.length
+      ? `<ul class="ipc-node-list">${nodes.map(n => (
+          `<li class="ipc-node-item">`
+          + `<span class="${n.ok ? 'ipc-node-ok' : 'ipc-node-fail'}">${n.ok ? '✓' : '✗'}</span>`
+          + `<span class="font-medium tw-text-base2">${esc(n.name)}</span>`
+          + `<span class="tw-text-muted2 tabular-nums">${n.users_count || 0} польз.</span>`
+          + `${n.error ? `<span class="text-rose-500 text-[11px]">${esc(n.error)}</span>` : ''}`
+          + `</li>`
+        )).join('')}</ul>`
+      : '<div class="ipc-empty">Нет данных по нодам</div>';
+    document.getElementById('ipcNodesBody').innerHTML = nodesHtml;
+    if (window.lucide) try { lucide.createIcons(); } catch (_) {}
+  };
+
+  async function ipcFetchJson(url, opts) {
+    const r = await fetch(url, Object.assign({
+      headers: { 'X-Requested-With': 'fetch' },
+      credentials: 'same-origin',
+    }, opts || {}));
+    const text = await r.text();
+    let data = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch (_) {
+      throw new Error(`Ответ не JSON (HTTP ${r.status}). Проверьте URL: ${url}`);
+    }
+    if (!data) {
+      throw new Error(`Пустой ответ (HTTP ${r.status})`);
+    }
+    return data;
+  }
+
+  async function ipcPollJob(jobId) {
+    const loadingText = document.getElementById('ipcLoadingText');
+    const deadline = Date.now() + 240000;
+    while (Date.now() < deadline) {
+      await new Promise(res => setTimeout(res, 1500));
+      const data = await ipcFetchJson(`${SCAN_URL}/${encodeURIComponent(jobId)}`);
+      if (data && data.status === 'running') {
+        if (data.progress) {
+          ipcSetStatus(data.progress, 'is-running');
+          if (loadingText) loadingText.textContent = data.progress;
+        }
+        continue;
+      }
+      if (data && data.result && data.ok !== false && data.violators === undefined) {
+        return data.result;
+      }
+      return data;
+    }
+    throw new Error('Таймаут ожидания сканирования (4 мин). Попробуйте снова.');
+  }
+
+  window.ipcScan = async function (force) {
+    ipcSetRunning(true);
+    ipcSetStatus(force ? 'Принудительное сканирование…' : 'Запуск сканирования…', 'is-running');
+    document.getElementById('ipcError').classList.add('hidden');
+    try {
+      const start = await ipcFetchJson(`${SCAN_URL}?force=${force ? '1' : '0'}`);
+      if (start && start.pending && start.job_id) {
+        ipcSetStatus(start.message || 'Сканирование нод…', 'is-running');
+        const result = await ipcPollJob(start.job_id);
+        ipcRenderResult(result);
+        return;
+      }
+      ipcRenderResult(start);
+    } catch (e) {
+      ipcRenderResult({ ok: false, message: String(e && e.message ? e.message : e) });
+    } finally {
+      ipcSetRunning(false);
+    }
+  };
+
+  window.ipcSaveSettings = async function () {
+    const msg = document.getElementById('ipcSettingsMsg');
+    const body = {
+      active_window_sec: parseInt(document.getElementById('ipcWindow').value, 10) || 300,
+      tolerance: parseFloat(document.getElementById('ipcTolerance').value) || 1.5,
+      cache_ttl_sec: parseInt(document.getElementById('ipcCacheTtl').value, 10) || 120,
+    };
+    try {
+      const data = await ipcFetchJson(SETTINGS_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+        body: JSON.stringify(body),
+      });
+      if (data.ok) {
+        if (msg) msg.textContent = 'Сохранено';
+        setTimeout(() => { if (msg) msg.textContent = ''; }, 2500);
+      } else {
+        if (msg) msg.textContent = data.error || 'Ошибка';
+      }
+    } catch (e) {
+      if (msg) msg.textContent = String(e && e.message ? e.message : e);
+    }
+  };
+
+  function ipcRenderTaskStatus(status, settings) {
+    const dot = document.getElementById('ipcTaskStatusDot');
+    const text = document.getElementById('ipcTaskStatusText');
+    const meta = document.getElementById('ipcTaskStatusMeta');
+    const enabled = settings && settings.enabled;
+    if (dot) {
+      dot.classList.remove('is-on', 'is-off', 'is-running');
+      if (status && status.running) dot.classList.add('is-running');
+      else dot.classList.add(enabled ? 'is-on' : 'is-off');
+    }
+    if (text) {
+      let line = enabled ? 'Задача включена' : 'Задача выключена';
+      if (status && status.last_run_at) {
+        line += ' · последний запуск ' + String(status.last_run_at).slice(0, 19).replace('T', ' ') + ' UTC';
+      }
+      if (status && status.running) line += ' · выполняется…';
+      text.textContent = line;
+    }
+    if (meta) {
+      if (!status || status.last_run_at == null) {
+        meta.textContent = 'Ещё не выполнялась после перезапуска админки.';
+      } else {
+        let m = `Нарушителей: ${status.last_violators_count || 0} · уведомлений: ${status.last_notified_count || 0}`;
+        if (status.last_duration_sec) m += ` · ${status.last_duration_sec} с`;
+        if (status.next_run_at) m += ` · следующий запуск ${String(status.next_run_at).slice(0, 19).replace('T', ' ')} UTC`;
+        if (status.last_error) m += ` · ${status.last_error}`;
+        meta.textContent = m;
+        if (status.last_error) meta.classList.add('text-rose-500');
+        else meta.classList.remove('text-rose-500');
+      }
+    }
+  }
+
+  window.ipcRefreshTaskStatus = async function () {
+    const msg = document.getElementById('ipcTaskSettingsMsg');
+    try {
+      const data = await ipcFetchJson(TASK_STATUS_URL);
+      if (data.ok) {
+        ipcRenderTaskStatus(data.status, data.settings);
+        if (msg) msg.textContent = 'Статус обновлён';
+        setTimeout(() => { if (msg) msg.textContent = ''; }, 2000);
+      }
+    } catch (e) {
+      if (msg) msg.textContent = String(e && e.message ? e.message : e);
+    }
+  };
+
+  window.ipcSaveTaskSettings = async function () {
+    const msg = document.getElementById('ipcTaskSettingsMsg');
+    const body = {
+      enabled: !!document.getElementById('ipcTaskEnabled').checked,
+      interval_min: parseInt(document.getElementById('ipcTaskIntervalRange').value, 10) || 10,
+      active_window_sec: parseInt(document.getElementById('ipcTaskWindow').value, 10) || 300,
+      tolerance: parseFloat(document.getElementById('ipcTaskTolerance').value) || 1.5,
+      ignore_subnets: !!document.getElementById('ipcTaskIgnoreSubnets').checked,
+      ignore_same_asn: !!document.getElementById('ipcTaskIgnoreSameAsn').checked,
+      ignore_ipv6: !!document.getElementById('ipcTaskIgnoreIpv6').checked,
+      ignore_project_ips: !!document.getElementById('ipcTaskIgnoreProjectIps').checked,
+      ignore_tg_ids: document.getElementById('ipcTaskIgnoreTgIds').value.trim(),
+      notify_tg_ids: document.getElementById('ipcTaskNotifyTgIds').value.trim(),
+    };
+    try {
+      const data = await ipcFetchJson(TASK_SETTINGS_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+        body: JSON.stringify(body),
+      });
+      if (data.ok) {
+        if (msg) msg.textContent = 'Задача сохранена';
+        ipcRenderTaskStatus(data.status, data.settings);
+        setTimeout(() => { if (msg) msg.textContent = ''; }, 2500);
+      } else {
+        if (msg) msg.textContent = data.error || 'Ошибка';
+      }
+    } catch (e) {
+      if (msg) msg.textContent = String(e && e.message ? e.message : e);
+    }
+  };
+
+  document.addEventListener('DOMContentLoaded', function () {
+    ipcBindModals();
+    ipcJournalBindSearch();
+    if (window.lucide) try { lucide.createIcons(); } catch (_) {}
+    const hash = (window.location.hash || '').replace('#', '');
+    if (hash === 'task' || hash === 'journal') {
+      ipcActivateTab(hash);
+    }
+    const taskEnabled = document.getElementById('ipcTaskEnabled');
+    if (taskEnabled) {
+      taskEnabled.addEventListener('change', () => {
+        const dot = document.getElementById('ipcTaskStatusDot');
+        if (dot) {
+          dot.classList.remove('is-on', 'is-off', 'is-running');
+          dot.classList.add(taskEnabled.checked ? 'is-on' : 'is-off');
+        }
+      });
+    }
+  });
+})();
+</script>
+<script src="{{ url_for('admin.admin_static', filename='js/admin_info.js') }}?v={{ pwa_cache_version }}"></script>
+<script src="{{ url_for('admin.admin_static', filename='info/ip_control_active_window.js') }}?v={{ pwa_cache_version }}"></script>
+<script src="{{ url_for('admin.admin_static', filename='info/ip_control_tolerance.js') }}?v={{ pwa_cache_version }}"></script>
+<script>
+  if (window.AdminInfo && typeof AdminInfo.init === 'function') {
+    AdminInfo.init(document.getElementById('ipcRoot') || document);
+  }
+</script>
+{% endblock %}

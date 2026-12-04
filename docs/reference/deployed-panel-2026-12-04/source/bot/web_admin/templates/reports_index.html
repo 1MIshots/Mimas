@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% from '_partials/page_title_icon.html' import page_title_icon %}
+
+{% block title %}Отчёты — Админ-панель{% endblock %}
+
+{% block content %}
+<div class="tw-anim space-y-4 pt-2 max-w-6xl">
+
+  <div class="min-w-0">
+      <h1 class="text-[22px] font-semibold tracking-tight tw-text-base2 flex items-center gap-2 flex-wrap">
+        {{ page_title_icon('clipboard-list') }}
+        <span>Отчёты</span>
+      </h1>
+      <p class="text-[13px] tw-text-muted2 mt-1">
+        Аналитика по устройствам и подпискам, проверки лимитов, поиск по HWID и мониторинг запросов.
+      </p>
+  </div>
+
+  <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+
+    <div class="tw-card p-5 flex flex-col h-full border-l-[3px] border-l-brand-500 hover:border-[rgb(var(--admin-border-strong))] hover:border-l-brand-500 transition-colors shadow-sm hover:shadow-md">
+      <div class="w-11 h-11 rounded-xl bg-brand-500/12 flex items-center justify-center shrink-0 mb-3">
+        <i data-lucide="arrow-up-down" class="w-5 h-5 text-brand-600 dark:text-brand-400"></i>
+      </div>
+      <h2 class="text-[15px] font-semibold tw-text-base2 leading-snug">Лог лимита устройств</h2>
+      <p class="text-[13px] tw-text-muted2 mt-2 leading-relaxed flex-1">
+        Кто увеличивал и уменьшал лимит: агрегация по клиентам, фильтры по действию и источнику.
+      </p>
+      <a href="{{ url_for('admin.reports_device_limit_log') }}" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5 mt-4 self-start">
+        <i data-lucide="scroll-text" class="w-3.5 h-3.5"></i>
+        Открыть журнал
+      </a>
+    </div>
+
+    <div class="tw-card p-5 flex flex-col h-full border-l-[3px] border-l-amber-500 hover:border-[rgb(var(--admin-border-strong))] hover:border-l-amber-500 transition-colors shadow-sm hover:shadow-md">
+      <div class="w-11 h-11 rounded-xl bg-amber-500/12 flex items-center justify-center shrink-0 mb-3">
+        <i data-lucide="shield-alert" class="w-5 h-5 text-amber-600 dark:text-amber-400"></i>
+      </div>
+      <h2 class="text-[15px] font-semibold tw-text-base2 leading-snug">Проверка лимита устройств</h2>
+      <p class="text-[13px] tw-text-muted2 mt-2 leading-relaxed flex-1">
+        Превышение <span class="tw-kbd text-[11px]">limit_ip</span> по данным <span class="tw-kbd text-[11px]">devices.db</span> (без заблокированных). {% if rwa_admin_connected %}Мультиаккаунты по HWID проверяет Remnawave Admin.{% else %}Дубликаты HWID — в <a href="{{ url_for('admin.reports_hwid_control') }}" class="text-[var(--color-brand-500)] hover:underline">HWID Control</a>.{% endif %}
+      </p>
+      <a href="{{ url_for('admin.reports_device_limit_violations') }}" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5 mt-4 self-start">
+        <i data-lucide="scan-search" class="w-3.5 h-3.5"></i>
+        Открыть проверку
+      </a>
+    </div>
+
+    <div class="tw-card p-5 flex flex-col h-full border-l-[3px] border-l-sky-500 hover:border-[rgb(var(--admin-border-strong))] hover:border-l-sky-500 transition-colors shadow-sm hover:shadow-md">
+      <div class="w-11 h-11 rounded-xl bg-sky-500/12 flex items-center justify-center shrink-0 mb-3">
+        <i data-lucide="rss" class="w-5 h-5 text-sky-600 dark:text-sky-400"></i>
+      </div>
+      <h2 class="text-[15px] font-semibold tw-text-base2 leading-snug">Обновления подписки</h2>
+      <p class="text-[13px] tw-text-muted2 mt-2 leading-relaxed flex-1">
+        Последние запросы подписки (не браузер), автообновление и быстрый переход к клиенту по UUID.
+      </p>
+      <a href="{{ url_for('admin.reports_REDACTED_CONFIG_VALUE_access') }}" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5 mt-4 self-start">
+        <i data-lucide="radio" class="w-3.5 h-3.5"></i>
+        Мониторинг
+      </a>
+    </div>
+
+    <div class="tw-card p-5 flex flex-col h-full border-l-[3px] border-l-fuchsia-500 hover:border-[rgb(var(--admin-border-strong))] hover:border-l-fuchsia-500 transition-colors shadow-sm hover:shadow-md">
+      <div class="w-11 h-11 rounded-xl bg-fuchsia-500/12 flex items-center justify-center shrink-0 mb-3">
+        <i data-lucide="search" class="w-5 h-5 text-fuchsia-600 dark:text-fuchsia-400"></i>
+      </div>
+      <h2 class="text-[15px] font-semibold tw-text-base2 leading-snug">Поиск по HWID</h2>
+      <p class="text-[13px] tw-text-muted2 mt-2 leading-relaxed flex-1">
+        Все клиенты с указанным HWID в <span class="tw-kbd text-[11px]">devices.db</span> — без исключений; отсутствующие в основной БД помечаются как <strong>Удалён</strong>.
+      </p>
+      <a href="{{ url_for('admin.reports_hwid_search') }}" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5 mt-4 self-start">
+        <i data-lucide="search" class="w-3.5 h-3.5"></i>
+        Найти клиентов
+      </a>
+    </div>
+
+    <div class="tw-card p-5 flex flex-col h-full border-l-[3px] border-l-emerald-500 hover:border-[rgb(var(--admin-border-strong))] hover:border-l-emerald-500 transition-colors shadow-sm hover:shadow-md">
+      <div class="w-11 h-11 rounded-xl bg-emerald-500/12 flex items-center justify-center shrink-0 mb-3">
+        <i data-lucide="pie-chart" class="w-5 h-5 text-emerald-600 dark:text-emerald-400"></i>
+      </div>
+      <h2 class="text-[15px] font-semibold tw-text-base2 leading-snug">Статистика устройств</h2>
+      <p class="text-[13px] tw-text-muted2 mt-2 leading-relaxed flex-1">
+        Доли ОС и клиентских приложений (Happ, Hiddify, V2RayTun и др.) по данным парсера.
+      </p>
+      <a href="{{ url_for('admin.reports_device_stats') }}" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5 mt-4 self-start">
+        <i data-lucide="bar-chart-3" class="w-3.5 h-3.5"></i>
+        Открыть статистику
+      </a>
+    </div>
+  </div>
+</div>
+
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    if (window.lucide && typeof lucide.createIcons === 'function') {
+      try { lucide.createIcons(); } catch (_) {}
+    }
+  });
+</script>
+{% endblock %}

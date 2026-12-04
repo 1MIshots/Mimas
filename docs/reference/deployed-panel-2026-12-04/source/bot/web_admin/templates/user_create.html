@@ -1,0 +1,124 @@
+{% extends 'base.html' %}
+{% block title %}Создать пользователя - {{ super() }}{% endblock %}
+{% block content %}
+<div class="container-fluid">
+  <div class="row">
+    <div class="col-12 col-md-8 col-lg-6 mx-auto">
+      <div class="card shadow-sm rounded-4 border-0 mb-4">
+        <div class="card-body">
+          <h4 class="card-title mb-3">Создать пользователя</h4>
+          <form method="post" action="{{ url_for('admin.create_user') }}">
+            <input type="hidden" name="action" value="create_user_manual">
+            <input type="hidden" name="provider" value="auto">
+
+            <!-- Telegram ID с кнопкой генерации -->
+            <div class="mb-3">
+              <label class="form-label" for="telegram_id">Telegram ID <span class="text-danger">*</span></label>
+              <div class="input-group">
+                <input type="number" class="form-control" id="telegram_id" name="telegram_id"
+                       placeholder="Введите или сгенерируйте" required>
+                <button type="button" class="btn btn-outline-secondary" id="genIdBtn" title="Сгенерировать ID">
+                  <i class="bi bi-shuffle"></i> Генерировать
+                </button>
+              </div>
+              <div class="form-text text-muted">
+                Для ручных пользователей используйте кнопку — ID будет 11-значным (не пересечётся с реальными TG-аккаунтами).
+              </div>
+            </div>
+
+            <!-- Username -->
+            <div class="mb-3">
+              <label class="form-label" for="username">Username <span class="text-muted small">(необязательно)</span></label>
+              <input type="text" class="form-control" id="username" name="username"
+                     placeholder="Если пусто — будет сгенерирован автоматически">
+            </div>
+
+            <!-- Количество дней вместо даты -->
+            <div class="mb-3">
+              <label class="form-label" for="days_to_add">Дней подписки <span class="text-danger">*</span></label>
+              <input type="number" class="form-control" id="days_to_add" name="days_to_add"
+                     min="1" max="9999" value="30" required>
+              <div class="form-text text-muted" id="expiryPreview"></div>
+            </div>
+
+            <!-- Лимит устройств -->
+            <div class="mb-3">
+              <label class="form-label" for="limit_ip">Лимит устройств</label>
+              <input type="number" class="form-control" id="limit_ip" name="limit_ip"
+                     min="1" max="20" step="1" value="1" required>
+              <div class="form-text">Число от 1 до 20</div>
+            </div>
+
+            <!-- Провайдер — из настроек, не выбирается -->
+            <div class="mb-3">
+              <label class="form-label">Провайдер</label>
+              <div class="input-group">
+                <span class="input-group-text"><i class="bi bi-gear"></i></span>
+                <input type="text" class="form-control" readonly
+                       value="{{ 'Remnawave' if app_conf and app_conf.get('REDACTED_CONFIG_VALUE_provider') == 'remnawave' else '3X-UI' }} (из настроек)"
+                       style="background: var(--bs-body-bg); cursor: default;">
+              </div>
+              <div class="form-text text-muted">Провайдер определяется из настроек бота автоматически.</div>
+            </div>
+
+            <!-- Триал использован -->
+            <div class="mb-4 form-check">
+              <input type="checkbox" class="form-check-input" id="is_trial_used" name="is_trial_used" checked>
+              <label class="form-check-label" for="is_trial_used">Триал использован</label>
+            </div>
+
+            <div class="d-flex justify-content-end gap-2">
+              <a href="{{ url_for('admin.users_list') }}" class="btn btn-outline-secondary">Отмена</a>
+              <button type="submit" class="btn btn-primary"><i class="bi bi-person-plus me-1"></i> Создать</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      {% if servers %}
+      <div class="card shadow-sm rounded-4 border-0">
+        <div class="card-body">
+          <h5 class="card-title mb-2">Доступные серверы</h5>
+          <ul class="list-group list-group-flush">
+            {% for s in servers %}
+            <li class="list-group-item d-flex justify-content-between align-items-center">
+              <span>{{ s.name }} (ID: {{ s.id }})</span>
+              {% if s.is_location %}<span class="badge bg-info">Локация</span>{% endif %}
+            </li>
+            {% endfor %}
+          </ul>
+        </div>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<script>
+// Генерация 11-значного Telegram-подобного ID
+// Реальные TG ID ≤ ~10 млрд (10 цифр), 11-значные не пересекаются
+document.getElementById('genIdBtn').addEventListener('click', function () {
+  // Диапазон: 80_000_000_000 – 89_999_999_999 (11 цифр, начинается с 8)
+  const min = 80_000_000_000;
+  const max = 89_999_999_999;
+  const id = Math.floor(Math.random() * (max - min + 1)) + min;
+  document.getElementById('telegram_id').value = id;
+});
+
+// Превью даты окончания при вводе дней
+const daysInput  = document.getElementById('days_to_add');
+const preview    = document.getElementById('expiryPreview');
+function updatePreview() {
+  const days = parseInt(daysInput.value, 10);
+  if (!isNaN(days) && days > 0) {
+    const d = new Date();
+    d.setDate(d.getDate() + days);
+    preview.textContent = 'Истечёт: ' + d.toLocaleDateString('ru-RU', { day:'2-digit', month:'long', year:'numeric' });
+  } else {
+    preview.textContent = '';
+  }
+}
+daysInput.addEventListener('input', updatePreview);
+updatePreview();
+</script>
+{% endblock %}

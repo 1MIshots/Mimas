@@ -1,0 +1,9 @@
+{# Квадратный бейдж иконки у h1 — как на странице «Клиенты».
+   {% from '_partials/page_title_icon.html' import page_title_icon %}
+   {{ page_title_icon('users') }} #}
+{% macro page_title_icon(name) -%}
+<span class="inline-flex items-center justify-center w-9 h-9 rounded-lg shrink-0"
+      style="background: rgb(var(--admin-brand-rgb) / .15); color:#4a63c4;">
+  <i data-lucide="{{ name }}" class="w-4 h-4"></i>
+</span>
+{%- endmacro %}

@@ -1,0 +1,1429 @@
+{% extends "base.html" %}
+{% block title %}Основные настройки - {{ super() }}{% endblock %}
+
+{# Строка одной настройки (используется внутри вкладки; category задаёт контекст для 🔗 Ссылки и 🔒 Безопасность). #}
+{% macro gen_setting_row(setting, category) %}
+{# Один ряд с тумблером — описание уже в .sp-toggle-hint; иначе дублируется ключ и текст #}
+{% set gen_is_toggle_row = setting.key.startswith('show_') or setting.key in ['bot_protection_enabled','channel_REDACTED_CONFIG_VALUE_enabled','bot_rate_limit_enabled','bot_maintenance_enabled','yookassa_sbp_only','remnawave_enabled','remnawave_auto_traffic_renewal_enabled','traffic_renewal_enabled','remnawave_webhook_enabled','remnawave_no_limit_plus_on_trial','return_discount_enabled','host_load_enabled','happ_ios_hwid_rebind_enabled','dns_index_enabled','referral_program_enabled','payment_app_only_enabled'] %}
+<div class="gen-field mb-5 pb-5 border-b border-[rgb(var(--admin-border))]/35 last:border-0 last:pb-0 last:mb-0"
+     {% if setting.key in ['bot_protection_enabled', 'channel_REDACTED_CONFIG_VALUE_enabled', 'channel_REDACTED_CONFIG_VALUE_username', 'channel_REDACTED_CONFIG_VALUE_message'] %}style="display: none;"{% endif %}>
+
+  {% if category == '🔗 Ссылки' %}
+    {% if setting.key == 'bot_channel_link' %}
+      <label class="block text-[13px] font-semibold text-[var(--admin-text-base)] mb-1" for="{{ setting.key }}">Канал Telegram</label>
+      <div class="hint mb-2">Главное меню бота — кнопка «Наш канал» (если поле не пустое). Текст на кнопке: <a href="{{ url_for('admin.settings_buttons') }}" class="underline underline-offset-2 decoration-[rgb(var(--admin-accent))]/50 hover:text-[rgb(var(--admin-accent))]">Стиль кнопок</a>.</div>
+      <span class="lbl-key text-[11px]">{{ setting.key }}</span>
+    {% elif setting.key == 'bot_custom_url' %}
+      <label class="block text-[13px] font-semibold text-[var(--admin-text-base)] mb-1" for="{{ setting.key }}">Дополнительная ссылка в меню</label>
+      <div class="hint mb-2">Главное меню бота — кнопка «КастомURL». Подпись кнопки: <a href="{{ url_for('admin.settings_buttons') }}" class="underline underline-offset-2 decoration-[rgb(var(--admin-accent))]/50 hover:text-[rgb(var(--admin-accent))]">Стиль кнопок</a>.</div>
+      <span class="lbl-key text-[11px]">{{ setting.key }}</span>
+    {% elif setting.key == 'web_user_agreement_link' %}
+      <label class="block text-[13px] font-semibold text-[var(--admin-text-base)] mb-1" for="{{ setting.key }}">Пользовательское соглашение</label>
+      <div class="hint mb-2">Раздел «О сервисе» в боте — кнопка перехода по этой ссылке. Подпись кнопки: <a href="{{ url_for('admin.settings_buttons') }}" class="underline underline-offset-2 decoration-[rgb(var(--admin-accent))]/50 hover:text-[rgb(var(--admin-accent))]">Стиль кнопок</a>. Удобно оформить текст на <a href="https://telegra.ph/" target="_blank" rel="noopener noreferrer" class="underline underline-offset-2">telegra.ph</a>.</div>
+      <span class="lbl-key text-[11px]">{{ setting.key }}</span>
+    {% elif setting.key == 'web_privacy_policy_link' %}
+      <label class="block text-[13px] font-semibold text-[var(--admin-text-base)] mb-1" for="{{ setting.key }}">Политика конфиденциальности</label>
+      <div class="hint mb-2">Раздел «О сервисе» — кнопка политики. Подпись: <a href="{{ url_for('admin.settings_buttons') }}" class="underline underline-offset-2 decoration-[rgb(var(--admin-accent))]/50 hover:text-[rgb(var(--admin-accent))]">Стиль кнопок</a>.</div>
+      <span class="lbl-key text-[11px]">{{ setting.key }}</span>
+    {% elif setting.key == 'support_link' %}
+      <label class="block text-[13px] font-semibold text-[var(--admin-text-base)] mb-1" for="{{ setting.key }}">Поддержка (основная ссылка)</label>
+      <div class="hint mb-2">Экран поддержки в боте — основная кнопка (например t.me/username поддержки). Подпись: <a href="{{ url_for('admin.settings_buttons') }}" class="underline underline-offset-2 decoration-[rgb(var(--admin-accent))]/50 hover:text-[rgb(var(--admin-accent))]">Стиль кнопок</a>.</div>
+      <span class="lbl-key text-[11px]">{{ setting.key }}</span>
+    {% elif setting.key == 'support_custom_link' %}
+      <label class="block text-[13px] font-semibold text-[var(--admin-text-base)] mb-1" for="{{ setting.key }}">Поддержка (дополнительная ссылка)</label>
+      <div class="hint mb-2">Экран поддержки — вторая кнопка (кастомная ссылка). Подпись: <a href="{{ url_for('admin.settings_buttons') }}" class="underline underline-offset-2 decoration-[rgb(var(--admin-accent))]/50 hover:text-[rgb(var(--admin-accent))]">Стиль кнопок</a>.</div>
+      <span class="lbl-key text-[11px]">{{ setting.key }}</span>
+    {% else %}
+      <label class="block text-[13px] font-semibold text-[var(--admin-text-base)] mb-1" for="{{ setting.key }}"><code class="text-[12px]">{{ setting.key }}</code></label>
+      <p class="hint mb-2">{{ setting.description }}</p>
+    {% endif %}
+  {% elif not gen_is_toggle_row %}
+    {% set field_title = {
+      'REDACTED_CONFIG_VALUE': 'Токен бота уведомлений',
+      'admin_ids': 'Администраторы',
+      'bot_maintenance_message': 'Сообщение при техработах',
+      'telegram_proxy_url': 'Прокси Telegram',
+      'email_domain': 'Домен почты',
+    }.get(setting.key) %}
+    <label for="{{ setting.key }}" class="block text-[13px] font-semibold text-[var(--admin-text-base)] mb-1 inline-flex flex-wrap items-center gap-2">
+      {% if field_title %}{{ field_title }} <span class="text-[11px] font-mono font-normal text-[var(--admin-text-muted)]">{{ setting.key }}</span>{% else %}<code class="text-[12px] font-mono text-[var(--admin-text-muted)]">{{ setting.key }}</code>{% endif %}
+      {% if setting.key in ['admin_ids', 'connect_page_url', 'sub_page_url'] %}
+        <span class="text-[11px] font-semibold text-red-600 dark:text-red-400">⚠️ Важная настройка</span>
+      {% endif %}
+    </label>
+    {% if setting.key == 'bot_token' %}
+      {% with env_key='REDACTED_CONFIG_VALUE', env_example='REDACTED_BOT_TOKEN' %}
+      {% include '_partials/env_setting_moved.html' %}
+      {% endwith %}
+    {% elif setting.key == 'REDACTED_CONFIG_VALUE' %}
+      {% with env_key='REDACTED_CONFIG_VALUE', env_example='REDACTED_BOT_TOKEN' %}
+      {% include '_partials/env_setting_moved.html' %}
+      {% endwith %}
+    {% elif setting.key == 'remnawave_api_token' %}
+      {% with env_key='REDACTED_CONFIG_VALUE', env_example='REDACTED_SECRET_VALUE' %}
+      {% include '_partials/env_setting_moved.html' %}
+      {% endwith %}
+    {% elif setting.key == 'web_admin_secret_key' %}
+    <p class="hint mb-2">Ключ подписи сессий. Значение скрыто. Сброс стирает ключ. Новый создастся при перезапуске сервиса веб-админки, после этого остальные входы завершатся.</p>
+    {% else %}
+    <p class="hint mb-2">{{ setting.description }}</p>
+    {% endif %}
+  {% endif %}
+
+  {% if setting.key == 'admin_secret_path' %}
+    <div class="text-[12px] mb-2">
+      <a href="https://docs.3xstore.ru/useful.html#secret-path" target="_blank" rel="noopener noreferrer" class="text-[rgb(var(--admin-accent))] hover:underline">Как изменить секретный путь?</a>
+    </div>
+  {% endif %}
+
+  {% if setting.key == 'admin_web_password' %}
+    <div class="flex gap-2 flex-wrap items-stretch">
+      <input type="password" class="sp-input flex-1 min-w-[200px]" id="{{ setting.key }}" name="{{ setting.key }}" value="{{ setting.value }}" autocomplete="new-password" data-lpignore="true">
+      <button class="gen-icon-btn shrink-0" type="button" onclick="togglePasswordVisibility('{{ setting.key }}')" aria-label="Показать пароль">
+        <i data-lucide="eye" class="w-4 h-4"></i>
+      </button>
+    </div>
+    <div class="hint mt-2 rounded-lg border border-[rgb(var(--admin-accent))]/25 bg-[rgb(var(--admin-accent))]/08 px-3 py-2">
+      При смене пароля будет сгенерирован новый <code class="text-[11px]">web_admin_secret_key</code> — все сессии вылогинятся.
+    </div>
+  {% elif setting.key == 'web_admin_secret_key' %}
+    <button type="submit"
+            formaction="{{ url_for('admin.reset_web_admin_secret_key') }}"
+            formmethod="post"
+            formnovalidate
+            class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5"
+            onclick="return confirm('Стереть ключ сессий? Новый создастся при перезапуске сервиса веб-админки, после этого остальные входы завершатся.');">
+      <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+      Сбросить
+    </button>
+  {% elif setting.key in ['bot_token', 'REDACTED_CONFIG_VALUE', 'remnawave_api_token'] %}
+    {# Токены только в .env — инструкция уже выше, поле не рендерим. #}
+  {% elif setting.key == 'remnawave_webhook_secret' %}
+    <div class="flex gap-2 flex-wrap items-stretch">
+      <input type="password" class="sp-input flex-1 min-w-[200px]" id="{{ setting.key }}" name="{{ setting.key }}" value="{{ setting.value }}" placeholder="Секрет вебхуков" autocomplete="new-password" data-lpignore="true">
+      <button class="gen-icon-btn shrink-0" type="button" onclick="togglePasswordVisibility('{{ setting.key }}')" aria-label="Показать">
+        <i data-lucide="eye" class="w-4 h-4"></i>
+      </button>
+    </div>
+    <div class="hint mt-2 rounded-lg border border-[rgb(var(--admin-accent))]/25 bg-[rgb(var(--admin-accent))]/08 px-3 py-2">
+      Должен совпадать с ключом в Remnawave (<code class="text-[11px]">nano /opt/remnawave/.env</code>).
+    </div>
+  {% elif setting.key in (
+    'yookassa_secret_key', 'cryptobot_token', 'yoomoney_token', 'yoomoney_notification_secret',
+    'platega_api_secret', 'paydex_secret_key', 'paydex_webhook_secret',
+    'REDACTED_CONFIG_VALUE', 'REDACTED_CONFIG_VALUE',
+  ) %}
+    {% set secret_set = (setting.value or '')|trim %}
+    <input type="password" class="sp-input font-mono text-[13px]" id="{{ setting.key }}" name="{{ setting.key }}" value=""
+           placeholder="{% if secret_set %}Сохранён — введите новый, чтобы заменить{% else %}Не задан{% endif %}"
+           autocomplete="new-password" spellcheck="false" data-lpignore="true">
+    <div class="hint mt-2 rounded-lg border border-[rgb(var(--admin-border))] bg-[var(--admin-bg-soft)] px-3 py-2">
+      В форме секрет не показывается. Новое значение заменяет сохранённое, пустое поле его не стирает.
+      {% if setting.key == 'paydex_secret_key' %}
+      Тестовый ключ <code class="text-[11px]">sk_test_</code>, боевой <code class="text-[11px]">sk_live_</code>.
+      {% elif setting.key == 'paydex_webhook_secret' %}
+      Это <code class="text-[11px]">webhook_secret</code> из «API-ключей» Paydex, не секретный ключ API.
+      {% elif setting.key in ('REDACTED_CONFIG_VALUE', 'REDACTED_CONFIG_VALUE') %}
+      {% set wata_env = 'REDACTED_CONFIG_VALUE' if setting.key == 'REDACTED_CONFIG_VALUE' else 'REDACTED_CONFIG_VALUE' %}
+      Альтернатива: <code class="text-[11px]">{{ wata_env }}</code> на процессе бота.
+      {% if setting.key == 'REDACTED_CONFIG_VALUE' %}Вебхук тот же, что у Wata: <code class="text-[11px]">/wata/webhook</code>.{% endif %}
+      {% endif %}
+    </div>
+  {% elif setting.key in ('wata_terminal_public_id', 'wata2_terminal_public_id') %}
+    {% set wata_pid_env = 'WATA2_TERMINAL_PUBLIC_ID' if setting.key == 'wata2_terminal_public_id' else 'WATA_TERMINAL_PUBLIC_ID' %}
+    <input type="text" class="sp-input font-mono text-[13px]" id="{{ setting.key }}" name="{{ setting.key }}" value="{{ setting.value }}" placeholder="UUID терминала (Public ID)" autocomplete="off" spellcheck="false" data-lpignore="true">
+    <div class="hint mt-2 rounded-lg border border-[rgb(var(--admin-border))] bg-[var(--admin-bg-soft)] px-3 py-2">
+      Для платёжной формы Wata / виджета. Альтернатива: <code class="text-[11px]">{{ wata_pid_env }}</code> в окружении.
+    </div>
+  {% elif setting.key == 'admin_ids' %}
+    <textarea class="sp-textarea" id="{{ setting.key }}" name="{{ setting.key }}" rows="3" placeholder="ID через запятую">{{ setting.value }}</textarea>
+    <div class="hint mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2">
+      Telegram ID администраторов бота через запятую.
+    </div>
+  {% elif setting.key == 'telegram_proxy_url' %}
+    <input type="text" class="sp-input font-mono text-[13px]" id="{{ setting.key }}" name="{{ setting.key }}" value="{{ setting.value }}" placeholder="http://REDACTED_CONFIG_VALUE:8080 или socks5://REDACTED_CONFIG_VALUE:1080" autocomplete="off" spellcheck="false" data-lpignore="true">
+    <div class="hint mt-2 rounded-lg border border-[rgb(var(--admin-border))] bg-[var(--admin-bg-soft)] px-3 py-2">
+      Исходящий прокси для запросов к Telegram Bot API (бот и веб-админка). Форматы: <code class="text-[11px]">http://</code>, <code class="text-[11px]">https://</code>, <code class="text-[11px]">socks5://</code>. Учётные данные можно указать в URL. Пусто — прямое подключение; при необходимости задайте резерв через переменную окружения <code class="text-[11px]">TELEGRAM_PROXY_URL</code> на процессе бота.
+    </div>
+  {% elif setting.key == 'yookassa_proxy_url' %}
+    <input type="text" class="sp-input font-mono text-[13px]" id="{{ setting.key }}" name="{{ setting.key }}" value="{{ setting.value }}" placeholder="http://REDACTED_CONFIG_VALUE:8080 или socks5://REDACTED_CONFIG_VALUE:1080" autocomplete="off" spellcheck="false" data-lpignore="true">
+    <div class="hint mt-2 rounded-lg border border-[rgb(var(--admin-border))] bg-[var(--admin-bg-soft)] px-3 py-2">
+      Только исходящие запросы к API ЮKassa (создание платежа и проверка статуса). Форматы: <code class="text-[11px]">http://</code>, <code class="text-[11px]">https://</code>, <code class="text-[11px]">socks5://</code>. Пусто — напрямую; резерв — <code class="text-[11px]">YOOKASSA_PROXY_URL</code>. Входящий вебхук прокси не использует.
+    </div>
+  {% elif setting.key == 'platega_api_url' %}
+    <input type="text" class="sp-input font-mono text-[13px]" id="{{ setting.key }}" name="{{ setting.key }}" value="{{ setting.value }}" placeholder="https://app.platega.io" autocomplete="off" spellcheck="false" data-lpignore="true">
+    <div class="hint mt-2 rounded-lg border border-[rgb(var(--admin-border))] bg-[var(--admin-bg-soft)] px-3 py-2">
+      Адрес API Platega для создания платежей и баланса, без <code class="text-[11px]">/v2/...</code> в конце. Пусто — <code class="text-[11px]">https://app.platega.io</code>; резерв — <code class="text-[11px]">PLATEGA_API_URL</code>. Вебхук это поле не меняет. Документация API: <a href="https://docs.platega.com" target="_blank" rel="noopener noreferrer" class="text-[rgb(var(--admin-accent))] underline">docs.platega.com</a>.
+    </div>
+  {% elif setting.key == 'platega_proxy_url' %}
+    <input type="text" class="sp-input font-mono text-[13px]" id="{{ setting.key }}" name="{{ setting.key }}" value="{{ setting.value }}" placeholder="http://REDACTED_CONFIG_VALUE:8080 или socks5://REDACTED_CONFIG_VALUE:1080" autocomplete="off" spellcheck="false" data-lpignore="true">
+    <div class="hint mt-2 rounded-lg border border-[rgb(var(--admin-border))] bg-[var(--admin-bg-soft)] px-3 py-2">
+      Только исходящие запросы к API Platega (создание платежа и баланс). Форматы: <code class="text-[11px]">http://</code>, <code class="text-[11px]">https://</code>, <code class="text-[11px]">socks5://</code>. Пусто — напрямую; резерв — <code class="text-[11px]">PLATEGA_PROXY_URL</code>. Входящий вебхук прокси не использует.
+    </div>
+  {% elif setting.key == 'connect_page_url' %}
+    <input type="text" class="sp-input" id="{{ setting.key }}" name="{{ setting.key }}" value="{{ setting.value }}" placeholder="https://example.com" autocomplete="off">
+    <div class="hint mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2">
+      Домен бота — ссылки на подключение и API.
+    </div>
+  {% elif setting.key == 'sub_page_url' %}
+    <input type="text" class="sp-input" id="{{ setting.key }}" name="{{ setting.key }}" value="{{ setting.value }}" placeholder="https://example.com" autocomplete="off">
+    <div class="hint mt-2 rounded-lg border border-[rgb(var(--admin-accent))]/25 bg-[rgb(var(--admin-accent))]/08 px-3 py-2">
+      Без отдельного subpage можно продублировать домен из <code class="text-[11px]">connect_page_url</code>.
+    </div>
+  {% elif setting.key == 'sub_page_url2' %}
+    <input type="text" class="sp-input" id="{{ setting.key }}" name="{{ setting.key }}" value="{{ setting.value }}" placeholder="https://example.com" autocomplete="off">
+    <div class="hint mt-2 rounded-lg border border-[rgb(var(--admin-border))] bg-[var(--admin-bg-soft)] px-3 py-2">
+      Альтернативный способ подключения. Если заполнено — в боте рядом с «Подключиться» появляется кнопка <b>«Подключиться 2»</b> со ссылкой <code class="text-[11px]">{адрес}/sub/{uuid}</code>. Текст, стиль, режим (ссылка / WebApp) и место — в «Стилях кнопок». Пусто — кнопки нет.
+    </div>
+  {% elif setting.key in ('bot_url_page', 'site_url_page') %}
+    <input type="text" class="sp-input font-mono text-[13px]" id="{{ setting.key }}" value="{{ setting.value }}" readonly tabindex="-1" autocomplete="off" spellcheck="false" data-lpignore="true">
+    <div class="hint mt-2 rounded-lg border border-[rgb(var(--admin-border))] bg-[var(--admin-bg-soft)] px-3 py-2">
+      Заполняется при каждом перезапуске бота, менять нельзя.
+      {% if setting.key == 'bot_url_page' %}
+        Берётся username бота: <code class="text-[11px]">https://t.me/…</code>
+      {% else %}
+        Берётся из <code class="text-[11px]">SITE_URL</code> в .env
+      {% endif %}
+    </div>
+  {% elif setting.key == 'bot_maintenance_message' %}
+    <textarea class="sp-textarea" id="{{ setting.key }}" name="{{ setting.key }}" rows="3" placeholder="Сообщение клиентам при техработах">{{ setting.value }}</textarea>
+    <div class="hint mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2">
+      Показывается при нажатии кнопок (всплывающее окно) и при текстовых сообщениях. Админы из <code class="text-[11px]">admin_ids</code> не ограничиваются.
+    </div>
+  {% elif setting.key.startswith('show_') or setting.key in ['bot_protection_enabled','channel_REDACTED_CONFIG_VALUE_enabled','bot_rate_limit_enabled','bot_maintenance_enabled','yookassa_sbp_only','remnawave_enabled','remnawave_auto_traffic_renewal_enabled','traffic_renewal_enabled','remnawave_webhook_enabled','remnawave_no_limit_plus_on_trial','return_discount_enabled','devices_delete_requires_payment','restore_clients_enabled','host_load_enabled','happ_ios_hwid_rebind_enabled','dns_index_enabled','referral_program_enabled','payment_app_only_enabled'] %}
+    <div class="sp-toggle-row">
+      <label class="tw-switch" title="{{ setting.description }}">
+        <input type="checkbox" id="{{ setting.key }}" name="{{ setting.key }}" value="1" {% if setting.value == '1' %}checked{% endif %}>
+        <span class="track"></span>
+        <span class="thumb"></span>
+      </label>
+      <div class="sp-toggle-text">
+        <span class="sp-toggle-title" onclick="document.getElementById('{{ setting.key }}').click()">
+          {% if setting.key == 'devices_delete_requires_payment' %}
+          Запретить удалять устройства без единой оплаты
+          {% elif setting.key == 'restore_clients_enabled' %}
+          Раздел «Восстановление»
+          <span class="sys-danger">Опасный</span>
+          {% elif setting.key == 'bot_maintenance_enabled' %}
+          Режим обслуживания
+          {% elif setting.key == 'host_load_enabled' %}
+          Нагрузка хостов [load]
+          {% elif setting.key == 'happ_ios_hwid_rebind_enabled' %}
+          Happ iOS: перенос HWID на новую версию
+          {% elif setting.key == 'dns_index_enabled' %}
+          Домены Cloudflare и Timeweb для хостов
+          {% elif setting.key == 'referral_program_enabled' %}
+          Реферальная программа
+          {% else %}
+          <code class="text-[11px] font-mono text-[var(--admin-text-muted)]">{{ setting.key }}</code>
+          {% endif %}
+          <span class="gen-switch-status text-[11px] font-medium text-[var(--admin-text-muted)] tabular-nums">{% if setting.value == '1' %}Включено{% else %}Выключено{% endif %}</span>
+        </span>
+        {% if setting.key != 'restore_clients_enabled' %}
+        <div class="sp-toggle-hint">{{ setting.description }}</div>
+        {% endif %}
+      </div>
+    </div>
+    {% if setting.key == 'return_discount_enabled' %}
+      <div class="hint mt-2 rounded-lg border border-[rgb(var(--admin-accent))]/25 bg-[rgb(var(--admin-accent))]/08 px-3 py-2">
+        Один раз на клиента, только на продление (не первая покупка, не GB, не лимит устройств).
+        Telegram-уведомления — только клиентам бота; зарегистрированным на сайте скидка показывается в кабинете.
+        Текст уведомления: <a href="{{ url_for('admin.settings_texts') }}" class="underline font-medium text-[rgb(var(--admin-accent))]">Тексты → Уведомления</a>.
+      </div>
+    {% elif setting.key == 'remnawave_auto_traffic_renewal_enabled' %}
+      <div class="hint mt-2 rounded-lg border border-[rgb(var(--admin-accent))]/25 bg-[rgb(var(--admin-accent))]/08 px-3 py-2">
+        При продлении подписки Remnawave сбрасывает учёт трафика до нуля (при лимите по умолчанию &gt; 0).
+      </div>
+    {% elif setting.key == 'bot_maintenance_enabled' %}
+      <div class="hint mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2">
+        При включении клиенты увидят заглушку на любую кнопку и сообщение. Применяется сразу после сохранения (без рестарта бота).
+      </div>
+    {% elif setting.key == 'restore_clients_enabled' %}
+      <div class="hint mt-2 rounded-lg border px-3 py-2" style="border-color: rgb(var(--admin-danger) / .35); background: rgb(var(--admin-danger) / .1);">
+        <strong>Опасный раздел.</strong> Используйте его только при полной потере данных Remnawave. Пока тумблер выключен, пункт меню и API раздела недоступны.
+      </div>
+    {% endif %}
+  {% else %}
+    {% if setting.key == 'return_discount_percent' %}
+      <input type="number" min="1" max="90" class="sp-input" id="{{ setting.key }}" name="{{ setting.key }}" value="{{ setting.value }}">
+    {% elif setting.key in ['return_discount_delay_days','return_discount_notify_max','return_discount_notify_interval_hours'] %}
+      <input type="number" min="1" class="sp-input" id="{{ setting.key }}" name="{{ setting.key }}" value="{{ setting.value }}">
+    {% elif setting.key == 'trial_days' %}
+      <input type="number" min="1" class="sp-input" id="{{ setting.key }}" name="{{ setting.key }}" value="{{ setting.value }}">
+    {% elif setting.key == 'free_renewal_days' %}
+      <input type="number" min="1" class="sp-input" id="{{ setting.key }}" name="{{ setting.key }}" value="{{ setting.value }}">
+    {% elif setting.key == 'partner_min_withdraw_rub' %}
+      <input type="number" min="1" class="sp-input" id="{{ setting.key }}" name="{{ setting.key }}" value="{{ setting.value }}">
+    {% elif setting.key in ['trial_limit_ip','partner_percent_rub','remnawave_default_traffic_limit_gb','ref_bonus_on_join_days','ref_bonus_on_payment_days'] %}
+      <input type="number" min="0" class="sp-input" id="{{ setting.key }}" name="{{ setting.key }}" value="{{ setting.value }}">
+    {% else %}
+      <input type="text" class="sp-input" id="{{ setting.key }}" name="{{ setting.key }}" value="{{ setting.value }}" {% if category == '🔗 Ссылки' %}placeholder="https://…" autocomplete="off"{% endif %}>
+    {% endif %}
+  {% endif %}
+
+  {% if setting.key == 'ref_bonus_on_join_days' %}
+    <div class="hint mt-2 rounded-lg border border-[rgb(var(--admin-accent))]/25 bg-[rgb(var(--admin-accent))]/08 px-3 py-2">При <strong>0</strong> бонус за первое подключение приглашённого не начисляется (вебхук <code>user.first_connected</code>).</div>
+  {% elif setting.key == 'ref_bonus_on_payment_days' %}
+    <div class="hint mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2">Для работы нужно значение <strong>&gt; 0</strong>.</div>
+  {% elif setting.key == 'partner_percent_rub' %}
+    <div class="hint mt-2 rounded-lg border border-[rgb(var(--admin-accent))]/25 bg-[rgb(var(--admin-accent))]/08 px-3 py-2">Индивидуальный % в карточке пользователя перекрывает это значение.</div>
+  {% elif setting.key == 'partner_min_withdraw_rub' %}
+    <div class="hint mt-2 rounded-lg border border-[rgb(var(--admin-accent))]/25 bg-[rgb(var(--admin-accent))]/08 px-3 py-2">Порог для кнопки «Запросить вывод» в партнёрке (минимум 1 ₽).</div>
+  {% elif setting.key == 'return_discount_percent' %}
+    <div class="hint mt-2 rounded-lg border border-[rgb(var(--admin-accent))]/25 bg-[rgb(var(--admin-accent))]/08 px-3 py-2">
+      Процент фиксируется в момент предложения. Срабатывает на один вызов платежа.
+    </div>
+  {% elif setting.key == 'trial_days' %}
+    <div class="hint mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2">Минимум <strong>1</strong> день для пробного периода.</div>
+  {% elif setting.key == 'free_renewal_days' %}
+    <div class="hint mt-2 rounded-lg border border-[rgb(var(--admin-accent))]/25 bg-[rgb(var(--admin-accent))]/08 px-3 py-2">Продление по бесплатной кнопке из новостей админки.</div>
+  {% elif setting.key == 'remnawave_default_traffic_limit_gb' %}
+    <div class="hint mt-2 rounded-lg border border-[rgb(var(--admin-accent))]/25 bg-[rgb(var(--admin-accent))]/08 px-3 py-2">При регистрации и миграции в Remnawave.</div>
+  {% elif setting.key == 'remnawave_traffic_exhausted_squad_uuid' %}
+    <div class="hint mt-2 rounded-lg border border-[rgb(var(--admin-accent))]/25 bg-[rgb(var(--admin-accent))]/08 px-3 py-2">
+      Squad при вебхуке NO LIMIT / исчерпании трафика; несколько UUID через запятую. Пусто — только уведомление.
+    </div>
+  {% endif %}
+</div>
+{% endmacro %}
+
+{% block content %}
+{% set notify_bot_ui = notify_bot_ui|default({'token_set': false, 'polling': false, 'admins': [], 'topics': []}) %}
+<div class="tw-anim gen-settings space-y-4">
+  <div class="min-w-0 pt-2">
+    <h1 class="text-[22px] font-semibold tracking-tight flex items-center gap-2.5 flex-wrap">
+      <span class="inline-flex items-center justify-center w-9 h-9 rounded-lg shrink-0 bg-[rgb(var(--admin-accent))]/15 text-[rgb(var(--admin-accent))]">
+        <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+      </span>
+      Основные настройки
+    </h1>
+    <p class="text-[13px] tw-text-muted2 mt-1 leading-relaxed max-w-3xl">
+      Домены, токены, оплата и безопасность. Секретные поля не подставляются менеджером паролей до клика в поле.
+    </p>
+  </div>
+
+  <form method="post" id="gen-settings-form" class="space-y-3" autocomplete="off">
+    <div class="gen-save-toolbar">
+      <button type="submit" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5">
+        <i data-lucide="save" class="w-3.5 h-3.5"></i>
+        Сохранить все настройки
+      </button>
+    </div>
+
+    <div style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden;opacity:0;" aria-hidden="true">
+      <input type="text" name="gen_honey_user" tabindex="-1" autocomplete="username">
+      <input type="password" name="gen_honey_pass" tabindex="-1" autocomplete="current-password">
+    </div>
+
+    <input type="hidden" name="registration_protection_method" id="registration_protection_method_hidden" value="{{ registration_protection_method }}">
+    <script>
+      document.addEventListener('DOMContentLoaded', function() {
+        const select = document.getElementById('registration_protection_method');
+        const hidden = document.getElementById('registration_protection_method_hidden');
+        if (select && hidden) {
+          select.addEventListener('change', function() { hidden.value = this.value; });
+          hidden.value = select.value;
+        }
+      });
+    </script>
+
+    {% set tix = namespace(i=0) %}
+    <div class="sp-tabs-wrap">
+    <div class="sp-tabs">
+      {% for category, settings in grouped_settings.items() %}
+        {% if settings %}
+          <div class="sp-tab {% if tix.i == 0 %}active{% endif %}" role="button" tabindex="0" data-tab="g{{ tix.i }}">{{ category }}</div>
+          {% set tix.i = tix.i + 1 %}
+        {% endif %}
+      {% endfor %}
+      {% if current_user.is_admin %}
+        <div class="sp-tab" role="button" tabindex="0" data-tab="moderator">👤 Модератор</div>
+      {% endif %}
+    </div>
+    </div>
+
+    {% set pix = namespace(i=0) %}
+    {% for category, settings in grouped_settings.items() %}
+      {% if settings %}
+        <div class="sp-pane sp-card {% if pix.i == 0 %}active{% endif %}" data-pane="g{{ pix.i }}">
+          <div class="sp-card-head">{{ category }}</div>
+          <div class="sp-card-body space-y-1">
+            {% if category == '🔒 Безопасность' %}
+              <div class="hint mb-4 rounded-lg border border-[rgb(var(--admin-accent))]/25 bg-[rgb(var(--admin-accent))]/08 px-3 py-2">
+                Тексты капчи и сообщений защиты от ботов (<code class="text-[11px]">bot_protection_*_text</code>) редактируются в
+                <a href="{{ url_for('admin.settings_texts') }}" class="underline font-medium text-[rgb(var(--admin-accent))]">Тексты → Защита от ботов</a>.
+              </div>
+
+              {# ── IP-whitelist для веб-админки ─────────────────────────── #}
+              <div class="ipw-card{% if ipw_enabled %} is-on{% else %} is-off{% endif %}" id="ipwCard">
+                <div class="ipw-head">
+                  <div class="ipw-icon"><i data-lucide="shield-check" class="w-4 h-4"></i></div>
+                  <div class="ipw-info">
+                    <div class="ipw-title">Whitelist IP веб-админки</div>
+                    <div class="ipw-sub">Доступ к админке разрешён только с указанных адресов. Loopback (REDACTED_CONFIG_VALUE, ::1) разрешён всегда.</div>
+                  </div>
+                  <span class="ipw-status">{% if ipw_enabled %}Включено{% else %}Выключено{% endif %}</span>
+                  <label class="tw-switch ipw-master" title="Включить/выключить whitelist">
+                    <input type="checkbox" id="admin_ip_whitelist_enabled" name="admin_ip_whitelist_enabled" value="1"
+                           {% if ipw_enabled %}checked{% endif %} data-ipw-master>
+                    <span class="track"></span>
+                    <span class="thumb"></span>
+                  </label>
+                </div>
+                <div class="ipw-body">
+                  <div class="ipw-current">
+                    <span class="ipw-current-label">Ваш IP сейчас</span>
+                    <code class="ipw-current-ip" id="ipwCurrentIp">{{ ipw_client_ip or '—' }}</code>
+                    {% if ipw_client_ip %}
+                    <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm ipw-add-my"
+                            onclick="ipwAddMyIp()" title="Добавить мой IP в правила">
+                      <i data-lucide="plus" class="w-3.5 h-3.5"></i> Добавить мой IP
+                    </button>
+                    {% endif %}
+                  </div>
+
+                  <label class="block text-[12px] font-semibold mt-3 mb-1" for="admin_ip_whitelist">
+                    <code class="text-[11px] font-mono text-[var(--admin-text-muted)]">admin_ip_whitelist</code>
+                    <span class="text-[11px] font-normal text-[var(--admin-text-muted)] ml-2">IP/CIDR через запятую</span>
+                  </label>
+                  <textarea id="admin_ip_whitelist" name="admin_ip_whitelist"
+                            class="sp-textarea ipw-textarea font-mono"
+                            rows="3"
+                            placeholder="192.0.2.1, 192.0.2.1/24, 2001:db8::/32"
+                            spellcheck="false">{{ ipw_raw }}</textarea>
+
+                  {% if ipw_rules %}
+                  <div class="ipw-rules">
+                    {% for r in ipw_rules %}
+                      <span class="ipw-rule">
+                        <i data-lucide="check" class="w-3 h-3"></i>
+                        <code>{{ r }}</code>
+                      </span>
+                    {% endfor %}
+                  </div>
+                  {% endif %}
+
+                  <div class="hint mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2">
+                    Если случайно отрезали себе доступ — сбросьте через SQL:
+                    <code class="text-[11px] block mt-1">sqlite3 vpn_bot.db "UPDATE settings SET value='0' WHERE key='admin_ip_whitelist_enabled'"</code>
+                  </div>
+                </div>
+              </div>
+
+              <script>
+              (function(){
+                function syncIpwCard() {
+                  var card = document.getElementById('ipwCard');
+                  if (!card) return;
+                  var input = card.querySelector('input[data-ipw-master]');
+                  if (!input) return;
+                  var on = !!input.checked;
+                  card.classList.toggle('is-on', on);
+                  card.classList.toggle('is-off', !on);
+                  var st = card.querySelector('.ipw-status');
+                  if (st) st.textContent = on ? 'Включено' : 'Выключено';
+                }
+                document.addEventListener('DOMContentLoaded', function(){
+                  var input = document.querySelector('#ipwCard input[data-ipw-master]');
+                  if (input) input.addEventListener('change', syncIpwCard);
+                  syncIpwCard();
+                });
+                window.ipwAddMyIp = function() {
+                  var ip = document.getElementById('ipwCurrentIp');
+                  var ta = document.getElementById('admin_ip_whitelist');
+                  if (!ip || !ta) return;
+                  var raw = (ip.textContent || '').trim();
+                  if (!raw || raw === '—') return;
+                  // Нормализуем в /32 или /128
+                  var withMask = raw + (raw.indexOf(':') >= 0 ? '/128' : '/32');
+                  var existing = (ta.value || '').split(',').map(function(s){ return s.trim(); }).filter(Boolean);
+                  if (existing.indexOf(raw) !== -1 || existing.indexOf(withMask) !== -1) {
+                    ta.focus();
+                    return;
+                  }
+                  existing.push(withMask);
+                  ta.value = existing.join(', ');
+                  ta.focus();
+                };
+              })();
+              </script>
+
+              {# ── Алькатрас (анти-DDoS xuiweb) ─────────────────────────── #}
+              <div class="ipw-card{% if alkatras_enabled %} is-on{% else %} is-off{% endif %}" id="alkCard">
+                <div class="ipw-head">
+                  <div class="ipw-icon"><i data-lucide="shield-alert" class="w-4 h-4"></i></div>
+                  <div class="ipw-info">
+                    <div class="ipw-title">Алькатрас</div>
+                    <div class="ipw-sub">Анти-DDoS для xuiweb: реальная подписка только при выполнении порогов. Остальным — vless-заглушка. Значение <code class="text-[11px]">0</code> отключает проверку.</div>
+                  </div>
+                  <span class="ipw-status">{% if alkatras_enabled %}Включено{% else %}Выключено{% endif %}</span>
+                  <label class="tw-switch ipw-master" title="Включить/выключить Алькатрас">
+                    <input type="checkbox" id="alkatras_enabled" name="alkatras_enabled" value="1"
+                           {% if alkatras_enabled %}checked{% endif %} data-alk-master>
+                    <span class="track"></span>
+                    <span class="thumb"></span>
+                  </label>
+                </div>
+                <div class="ipw-body">
+                  <div class="grid gap-3 sm:grid-cols-3">
+                    <div>
+                      <label class="block text-[12px] font-semibold mb-1" for="alkatras_min_registration_days">
+                        <code class="text-[11px] font-mono text-[var(--admin-text-muted)]">alkatras_min_registration_days</code>
+                      </label>
+                      <p class="hint mb-1.5 text-[11px]">Мин. дней с регистрации</p>
+                      <input type="number" min="0" step="1" class="sp-input w-full" id="alkatras_min_registration_days"
+                             name="alkatras_min_registration_days" value="{{ alkatras_min_registration_days }}">
+                    </div>
+                    <div>
+                      <label class="block text-[12px] font-semibold mb-1" for="alkatras_min_successful_payments">
+                        <code class="text-[11px] font-mono text-[var(--admin-text-muted)]">alkatras_min_successful_payments</code>
+                      </label>
+                      <p class="hint mb-1.5 text-[11px]">Мин. успешных платежей</p>
+                      <input type="number" min="0" step="1" class="sp-input w-full" id="alkatras_min_successful_payments"
+                             name="alkatras_min_successful_payments" value="{{ alkatras_min_successful_payments }}">
+                    </div>
+                    <div>
+                      <label class="block text-[12px] font-semibold mb-1" for="alkatras_min_traffic_gb">
+                        <code class="text-[11px] font-mono text-[var(--admin-text-muted)]">alkatras_min_traffic_gb</code>
+                      </label>
+                      <p class="hint mb-1.5 text-[11px]">Мин. суммарный трафик, ГБ</p>
+                      <input type="number" min="0" step="0.1" class="sp-input w-full" id="alkatras_min_traffic_gb"
+                             name="alkatras_min_traffic_gb" value="{{ alkatras_min_traffic_gb }}">
+                    </div>
+                  </div>
+
+                  <div class="grid gap-3 sm:grid-cols-2 mt-3">
+                    <div>
+                      <label class="block text-[12px] font-semibold mb-1" for="alkatras_stub_line1">
+                        <code class="text-[11px] font-mono text-[var(--admin-text-muted)]">alkatras_stub_line1</code>
+                      </label>
+                      <p class="hint mb-1.5 text-[11px]">Текст заглушки (строка 1)</p>
+                      <input type="text" class="sp-input w-full" id="alkatras_stub_line1"
+                             name="alkatras_stub_line1" value="{{ alkatras_stub_line1 }}">
+                    </div>
+                    <div>
+                      <label class="block text-[12px] font-semibold mb-1" for="alkatras_stub_line2">
+                        <code class="text-[11px] font-mono text-[var(--admin-text-muted)]">alkatras_stub_line2</code>
+                      </label>
+                      <p class="hint mb-1.5 text-[11px]">Текст заглушки (строка 2)</p>
+                      <input type="text" class="sp-input w-full" id="alkatras_stub_line2"
+                             name="alkatras_stub_line2" value="{{ alkatras_stub_line2 }}">
+                    </div>
+                  </div>
+
+                  <div class="hint mt-3 rounded-lg border border-[rgb(var(--admin-accent))]/25 bg-[rgb(var(--admin-accent))]/08 px-3 py-2">
+                    Проверяются только включённые пороги (&gt; 0). Заблокированные пользователи по-прежнему получают статус BLOCKED до Алькатрас.
+                  </div>
+                </div>
+              </div>
+
+              <script>
+              (function(){
+                function syncAlkCard() {
+                  var card = document.getElementById('alkCard');
+                  if (!card) return;
+                  var input = card.querySelector('input[data-alk-master]');
+                  if (!input) return;
+                  var on = !!input.checked;
+                  card.classList.toggle('is-on', on);
+                  card.classList.toggle('is-off', !on);
+                  var st = card.querySelector('.ipw-status');
+                  if (st) st.textContent = on ? 'Включено' : 'Выключено';
+                }
+                document.addEventListener('DOMContentLoaded', function(){
+                  var input = document.querySelector('#alkCard input[data-alk-master]');
+                  if (input) input.addEventListener('change', syncAlkCard);
+                  syncAlkCard();
+                });
+              })();
+              </script>
+
+              <div class="mb-6 pb-6 border-b border-[rgb(var(--admin-border))]/35">
+                <label for="registration_protection_method" class="block text-[13px] font-semibold mb-1">
+                  <code class="text-[12px] text-[var(--admin-text-muted)]">registration_protection_method</code>
+                  <span class="text-[11px] font-semibold text-[rgb(var(--admin-accent))] ml-2">Метод при регистрации</span>
+                </label>
+                <p class="hint mb-2">Выбор одного сценария для новых пользователей.</p>
+                <select class="sp-select max-w-md" id="registration_protection_method" name="registration_protection_method">
+                  <option value="bot_protection" {% if registration_protection_method == 'bot_protection' %}selected{% endif %}>🤖 Защита от ботов</option>
+                  <option value="channel_REDACTED_CONFIG_VALUE" {% if registration_protection_method == 'channel_REDACTED_CONFIG_VALUE' %}selected{% endif %}>📢 Подписка на канал</option>
+                  <option value="none" {% if registration_protection_method == 'none' %}selected{% endif %}>🚫 Без защиты</option>
+                </select>
+                <div class="hint mt-3 rounded-lg border border-[rgb(var(--admin-border))] bg-[var(--admin-bg-soft)] px-3 py-2 space-y-1">
+                  <div><strong>Защита от ботов</strong> — простая задача перед пробным периодом.</div>
+                  <div><strong>Подписка на канал</strong> — проверка членства в канале.</div>
+                  <div><strong>Без защиты</strong> — пробный период сразу.</div>
+                </div>
+              </div>
+              <div class="mb-6 pb-6 border-b border-[rgb(var(--admin-border))]/35" id="channel_username_field" style="{% if registration_protection_method != 'channel_REDACTED_CONFIG_VALUE' %}display: none;{% endif %}">
+                <label class="block text-[13px] font-semibold mb-1" for="channel_REDACTED_CONFIG_VALUE_username"><code class="text-[12px] text-[var(--admin-text-muted)]">channel_REDACTED_CONFIG_VALUE_username</code></label>
+                <p class="hint mb-2">{{ channel_REDACTED_CONFIG_VALUE_username_desc }}</p>
+                <input type="text" class="sp-input max-w-xl" id="channel_REDACTED_CONFIG_VALUE_username" name="channel_REDACTED_CONFIG_VALUE_username" value="{{ channel_REDACTED_CONFIG_VALUE_username }}" placeholder="@channel или -1001234567890" autocomplete="off">
+                <p class="hint mt-2">Бот должен быть администратором канала.</p>
+              </div>
+              <div class="mb-2" id="channel_message_field" style="{% if registration_protection_method != 'channel_REDACTED_CONFIG_VALUE' %}display: none;{% endif %}">
+                <label class="block text-[13px] font-semibold mb-1" for="channel_REDACTED_CONFIG_VALUE_message"><code class="text-[12px] text-[var(--admin-text-muted)]">channel_REDACTED_CONFIG_VALUE_message</code></label>
+                <p class="hint mb-2">{{ channel_REDACTED_CONFIG_VALUE_message_desc }}</p>
+                <textarea class="sp-textarea max-w-3xl" id="channel_REDACTED_CONFIG_VALUE_message" name="channel_REDACTED_CONFIG_VALUE_message" rows="3">{{ channel_REDACTED_CONFIG_VALUE_message }}</textarea>
+              </div>
+              <script>
+                document.addEventListener('DOMContentLoaded', function() {
+                  var regSel = document.getElementById('registration_protection_method');
+                  if (!regSel) return;
+                  regSel.addEventListener('change', function() {
+                    var method = this.value;
+                    var u = document.getElementById('channel_username_field');
+                    var m = document.getElementById('channel_message_field');
+                    var show = method === 'channel_REDACTED_CONFIG_VALUE';
+                    if (u) u.style.display = show ? 'block' : 'none';
+                    if (m) m.style.display = show ? 'block' : 'none';
+                  });
+                });
+              </script>
+
+            {% elif category == '💳 Методы оплаты' %}
+              {# Порядок платёжных систем — превью как в боте / кабинете #}
+              <input type="hidden" name="payment_methods_order" id="paymentMethodsOrder"
+                     value='{{ payment_methods_order_json|e }}'>
+              <div class="pay-order-editor menu-layout-grid mb-5 max-w-4xl">
+                <div class="menu-layout-preview-col">
+                  <div class="tg-preview">
+                    <div class="tg-preview-top">
+                      <i data-lucide="smartphone" class="w-4 h-4"></i>
+                      <span>Предпросмотр · Способы оплаты</span>
+                    </div>
+                    <div class="tg-preview-chat">
+                      <div class="tg-preview-bubble">💳 <b>Выберите способ оплаты</b><br><span style="font-size:11px;opacity:.8">Продление · докупка ГБ · расширение лимита</span></div>
+                    </div>
+                    <div id="payOrderKeyboard" class="tg-preview-kbd pay-order-kbd" aria-label="Порядок платёжных методов"></div>
+                  </div>
+                </div>
+                <div class="menu-layout-aside">
+                  <p class="menu-layout-aside-title">Как редактировать</p>
+                  <ul class="menu-layout-tips">
+                    <li><i data-lucide="grip-vertical"></i><span>Перетащите способ оплаты, чтобы изменить порядок в боте и кабинете</span></li>
+                    <li><i data-lucide="chevrons-up-down"></i><span>Стрелки слева — переместить выше или ниже</span></li>
+                    <li><i data-lucide="globe"></i><span>Метка «только бот» — не показывается на сайте (Stars, CryptoBot и т.д.)</span></li>
+                    <li><i data-lucide="power"></i><span>Приглушённые кнопки — провайдер выключен или не настроен</span></li>
+                  </ul>
+                  <div id="payOrderSelectionPanel" class="menu-layout-selection">
+                    <div class="menu-layout-selection-name" id="payOrderSelName">—</div>
+                    <div class="menu-layout-selection-key" id="payOrderSelKey">—</div>
+                    <div class="menu-layout-selection-actions">
+                      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" data-pay-order-act="up">↑ Выше</button>
+                      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" data-pay-order-act="down">↓ Ниже</button>
+                    </div>
+                  </div>
+                  <button type="button" id="payOrderResetBtn" class="tw-btn tw-btn-ghost tw-btn-sm mt-3">
+                    <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                    Сбросить порядок
+                  </button>
+                </div>
+              </div>
+              {# Группы платёжных провайдеров: иконка + master-тумблер в head, поля внутри. #}
+              <div class="pay-list">
+                {% set pao = payment_app_only or {} %}
+                <div class="pay-card pay-card--other{% if pao.enabled %} is-on{% else %} is-off{% endif %}" data-pay-card data-pay-id="app_only" id="pay-app_only">
+                  <div class="pay-card-head">
+                    <div class="pay-card-icon pay-card-icon--lucide">
+                      <i data-lucide="smartphone" class="w-5 h-5"></i>
+                    </div>
+                    <div class="pay-card-info">
+                      <div class="pay-card-title">Оплата только через приложение</div>
+                      <div class="pay-card-sub">Продление, докупка ГБ и расширение лимита в боте: вместо тарифов и ссылок на оплату — фото и текст</div>
+                    </div>
+                    <span class="pay-card-status">{% if pao.enabled %}Включено{% else %}Выключено{% endif %}</span>
+                    <label class="tw-switch pay-card-master" title="Оплата только через приложение">
+                      <input type="checkbox" id="payment_app_only_enabled" name="payment_app_only_enabled" value="1"
+                             {% if pao.enabled %}checked{% endif %} data-pay-master>
+                      <span class="track"></span>
+                      <span class="thumb"></span>
+                    </label>
+                  </div>
+                  <div class="pay-card-body space-y-1">
+                    <div class="hint mb-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2">
+                      Для ограничений Telegram на оплату картой и СБП в боте. Клиент видит картинку с примером оплаты в ограниченном кабинете приложения.
+                      Работает для «Продлить подписку», «Докупка ГБ» и «Расширить лимит устройств»; остаются только «Уменьшить лимит» и «На главную». Текст редактируется в
+                      <a href="{{ url_for('admin.settings_texts') }}" class="underline font-medium text-[rgb(var(--admin-accent))]">Тексты → Оплата и продление</a>
+                      (<code class="text-[11px]">text_payment_app_only</code>).
+                    </div>
+
+                    <div class="hb-block-title"><i data-lucide="image" class="w-3.5 h-3.5"></i> Картинка-пример</div>
+                    <label class="hb-drop {% if pao.preview_url or pao.file_id %}hb-hidden{% endif %}" id="paoDrop">
+                      <input type="file" id="paoFile" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/quicktime">
+                      <i data-lucide="upload-cloud" class="hb-drop-ico"></i>
+                      <div class="hb-drop-title">Перетащите файл сюда или нажмите</div>
+                      <div class="hb-drop-hint">JPG / PNG / WEBP · GIF · MP4 / MOV · до 50 МБ. Сохраняется сразу, без кнопки «Сохранить».</div>
+                    </label>
+                    <div class="hb-upload-status hb-hidden" id="paoUploadStatus" aria-live="polite">
+                      <span class="hb-upload-spinner" aria-hidden="true"></span>
+                      <span id="paoUploadLabel">Загрузка…</span>
+                    </div>
+                    <div class="hb-progress hb-hidden" id="paoProgress"><span></span></div>
+
+                    <div class="hb-photo-card {% if not pao.preview_url and not pao.file_id %}hb-hidden{% endif %}" id="paoPhotoCard">
+                      <div class="hb-photo-thumb" id="paoPhotoThumb">
+                        {% if pao.preview_url and pao.media_kind == 'video' %}
+                          <video src="{{ pao.preview_url }}" muted playsinline controls></video>
+                        {% elif pao.preview_url %}
+                          <img src="{{ pao.preview_url }}" alt="preview">
+                        {% else %}
+                          <div class="hb-photo-noprev"><i data-lucide="image-off" class="w-4 h-4"></i></div>
+                        {% endif %}
+                      </div>
+                      <div class="hb-photo-meta">
+                        <div class="min-w-0">
+                          <div class="hb-photo-status">
+                            <i data-lucide="check-circle-2" class="w-3.5 h-3.5" style="color:#22c55e"></i>
+                            <span id="paoKindLabel">
+                              {% if pao.media_kind == 'animation' %}GIF задан
+                              {% elif pao.media_kind == 'video' %}Видео задано
+                              {% else %}Фото задано{% endif %}
+                            </span>
+                          </div>
+                          <div class="hb-photo-fid" id="paoPhotoFid" title="file_id">
+                            {{ (pao.file_id[:36] ~ '…') if pao.file_id else '—' }}
+                          </div>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0">
+                          <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" id="paoReplace" title="Заменить медиа">
+                            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Обновить
+                          </button>
+                          <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" id="paoRemove" title="Убрать медиа">
+                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="hint mt-2 text-xs text-[var(--admin-text-muted)]">
+                      Без картинки бот покажет только текст. file_id привязан к текущему боту — при смене токена загрузите заново.
+                    </div>
+                  </div>
+                </div>
+                <script>
+                (() => {
+                  const UPLOAD_URL = "{{ url_for('api.upload_payment_app_only_media') }}";
+                  const CLEAR_URL = "{{ url_for('api.clear_payment_app_only_media') }}";
+                  const KIND_LABELS = { photo: 'Фото задано', animation: 'GIF задан', video: 'Видео задано' };
+                  const $ = (id) => document.getElementById(id);
+                  const drop = $('paoDrop'), fileInput = $('paoFile'), card = $('paoPhotoCard');
+                  const thumb = $('paoPhotoThumb'), fidEl = $('paoPhotoFid'), kindLabel = $('paoKindLabel');
+                  const progress = $('paoProgress'), bar = progress ? progress.querySelector('span') : null;
+                  const status = $('paoUploadStatus'), statusLabel = $('paoUploadLabel');
+                  const replaceBtn = $('paoReplace'), removeBtn = $('paoRemove');
+                  let busy = false;
+
+                  function setBusy(active, label, pct) {
+                    busy = active;
+                    status && status.classList.toggle('hb-hidden', !active);
+                    if (statusLabel && label) statusLabel.textContent = label;
+                    drop && drop.classList.toggle('hb-upload-busy', active);
+                    card && card.classList.toggle('hb-upload-busy', active);
+                    if (replaceBtn) replaceBtn.disabled = active;
+                    if (removeBtn) removeBtn.disabled = active;
+                    if (!progress || !bar) return;
+                    progress.classList.toggle('hb-hidden', !active);
+                    bar.style.width = active ? Math.max(0, Math.min(100, pct ?? 8)) + '%' : '0';
+                  }
+                  function showCard(fileId, previewUrl, kind) {
+                    if (kindLabel) kindLabel.textContent = KIND_LABELS[kind || 'photo'] || 'Медиа задано';
+                    if (!fileId) {
+                      card && card.classList.add('hb-hidden');
+                      drop && drop.classList.remove('hb-hidden');
+                      if (thumb) thumb.innerHTML = '';
+                      return;
+                    }
+                    if (thumb) {
+                      thumb.innerHTML = '';
+                      if (previewUrl) {
+                        const el = document.createElement(kind === 'video' ? 'video' : 'img');
+                        el.src = previewUrl;
+                        if (kind === 'video') { el.muted = true; el.playsInline = true; el.controls = true; }
+                        else el.alt = 'preview';
+                        thumb.appendChild(el);
+                      } else {
+                        thumb.innerHTML = '<div class="hb-photo-noprev"><i data-lucide="image-off" class="w-4 h-4"></i></div>';
+                      }
+                    }
+                    if (fidEl) fidEl.textContent = fileId.length > 36 ? fileId.slice(0, 36) + '…' : fileId;
+                    card && card.classList.remove('hb-hidden');
+                    drop && drop.classList.add('hb-hidden');
+                    if (window.lucide) lucide.createIcons();
+                  }
+                  async function upload(file) {
+                    if (!file || busy) return;
+                    setBusy(true, 'Загрузка файла…', 8);
+                    const fd = new FormData(); fd.append('file', file);
+                    try {
+                      const j = await new Promise((resolve, reject) => {
+                        const xhr = new XMLHttpRequest();
+                        xhr.open('POST', UPLOAD_URL);
+                        xhr.upload.addEventListener('progress', (e) => {
+                          if (e.lengthComputable) {
+                            const pct = 8 + Math.round(e.loaded / e.total * 82);
+                            setBusy(true, `Загрузка… ${pct}%`, pct);
+                          }
+                        });
+                        xhr.upload.addEventListener('loadend', () => setBusy(true, 'Регистрация в Telegram…', 94));
+                        xhr.onload = () => {
+                          try {
+                            const r = JSON.parse(xhr.responseText || '{}');
+                            if (xhr.status >= 200 && xhr.status < 300 && r.ok) resolve(r);
+                            else reject(new Error(r.error || ('HTTP ' + xhr.status)));
+                          } catch (e) { reject(new Error('Bad JSON')); }
+                        };
+                        xhr.onerror = () => reject(new Error('Сеть недоступна'));
+                        xhr.send(fd);
+                      });
+                      setBusy(true, 'Готово', 100);
+                      showCard(j.file_id, j.preview_url, j.media_kind || 'photo');
+                      setTimeout(() => setBusy(false), 500);
+                    } catch (err) {
+                      setBusy(false);
+                      alert('Не удалось загрузить файл:\n' + (err && err.message ? err.message : err));
+                    } finally {
+                      if (fileInput) fileInput.value = '';
+                    }
+                  }
+                  fileInput && fileInput.addEventListener('change', () => {
+                    const f = fileInput.files && fileInput.files[0];
+                    if (f) upload(f);
+                  });
+                  if (drop) {
+                    ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => {
+                      e.preventDefault(); e.stopPropagation(); drop.classList.add('drag-over');
+                    }));
+                    ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => {
+                      e.preventDefault(); e.stopPropagation(); drop.classList.remove('drag-over');
+                    }));
+                    drop.addEventListener('drop', e => {
+                      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+                      if (f) upload(f);
+                    });
+                  }
+                  replaceBtn && replaceBtn.addEventListener('click', () => { if (!busy && fileInput) fileInput.click(); });
+                  removeBtn && removeBtn.addEventListener('click', async () => {
+                    if (busy || !confirm('Убрать картинку? Бот покажет только текст.')) return;
+                    setBusy(true, 'Удаление…', 50);
+                    try {
+                      const r = await fetch(CLEAR_URL, { method: 'POST', credentials: 'same-origin' });
+                      const j = await r.json().catch(() => ({}));
+                      if (!r.ok || !j.ok) throw new Error(j.error || ('HTTP ' + r.status));
+                      showCard('', '', 'photo');
+                    } catch (err) {
+                      alert('Не удалось убрать медиа:\n' + (err && err.message ? err.message : err));
+                    } finally {
+                      setBusy(false);
+                    }
+                  });
+                })();
+                </script>
+                {% for grp in payment_groups %}
+                  <div class="pay-card{% if grp.master and grp.master.value == '1' %} is-on{% else %} is-off{% endif %}" data-pay-card data-pay-id="{{ grp.id }}" id="pay-{{ grp.id }}">
+                    <div class="pay-card-head">
+                      <div class="pay-card-icon">
+                        <img src="{{ url_for('admin.admin_static', filename=grp.icon) }}?v={{ pwa_cache_version }}"
+                             alt="" loading="lazy" decoding="async">
+                      </div>
+                      <div class="pay-card-info">
+                        <div class="pay-card-title">{{ grp.name }}</div>
+                        {% if grp.sub %}<div class="pay-card-sub">{{ grp.sub }}</div>{% endif %}
+                      </div>
+                      <span class="pay-card-status">{% if grp.master and grp.master.value == '1' %}Включено{% else %}Выключено{% endif %}</span>
+                      {% if grp.master %}
+                      <label class="tw-switch pay-card-master" title="{{ grp.master.description }}">
+                        <input type="checkbox"
+                               id="{{ grp.master.key }}"
+                               name="{{ grp.master.key }}"
+                               value="1"
+                               {% if grp.master.value == '1' %}checked{% endif %}
+                               data-pay-master>
+                        <span class="track"></span>
+                        <span class="thumb"></span>
+                      </label>
+                      {% endif %}
+                    </div>
+                    {% if grp.fields or grp.webhook_path %}
+                    <div class="pay-card-body space-y-1">
+                      {% if grp.webhook_path %}
+                        <div class="pay-webhook" data-pay-webhook-row>
+                          <span class="pay-webhook-label">Webhook URL</span>
+                          {% if grp.webhook_url %}
+                            <code class="pay-webhook-url" data-pay-webhook-url>{{ grp.webhook_url }}</code>
+                            <button type="button" class="gen-icon-btn pay-webhook-copy"
+                                    onclick="genCopyWebhook(this)" title="Скопировать"
+                                    aria-label="Скопировать webhook URL">
+                              <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                            </button>
+                          {% else %}
+                            <code class="pay-webhook-url pay-webhook-url--placeholder">
+                              &lt;connect_page_url&gt;{{ grp.webhook_path }}
+                            </code>
+                            <span class="pay-webhook-warn" title="Заполните connect_page_url, чтобы получить полный URL">
+                              <i data-lucide="triangle-alert" class="w-3.5 h-3.5"></i>
+                            </span>
+                          {% endif %}
+                        </div>
+                      {% endif %}
+                      {% for s in grp.fields %}
+                        {{ gen_setting_row(s, category) }}
+                      {% endfor %}
+                    </div>
+                    {% endif %}
+                  </div>
+                {% endfor %}
+
+                {% if payment_other %}
+                  <div class="pay-card pay-card--other" data-pay-card data-pay-id="other">
+                    <div class="pay-card-head">
+                      <div class="pay-card-icon pay-card-icon--lucide">
+                        <i data-lucide="more-horizontal" class="w-5 h-5"></i>
+                      </div>
+                      <div class="pay-card-info">
+                        <div class="pay-card-title">Другое</div>
+                        <div class="pay-card-sub">Промокод, ручной перевод и доп. ссылки</div>
+                      </div>
+                    </div>
+                    <div class="pay-card-body space-y-1">
+                      {% for s in payment_other %}
+                        {{ gen_setting_row(s, category) }}
+                      {% endfor %}
+                    </div>
+                  </div>
+                {% endif %}
+
+                {% if payment_leftover %}
+                  <div class="pay-card pay-card--other" data-pay-card data-pay-id="leftover">
+                    <div class="pay-card-head">
+                      <div class="pay-card-icon pay-card-icon--lucide">
+                        <i data-lucide="settings" class="w-5 h-5"></i>
+                      </div>
+                      <div class="pay-card-info">
+                        <div class="pay-card-title">Прочие настройки оплаты</div>
+                      </div>
+                    </div>
+                    <div class="pay-card-body space-y-1">
+                      {% for s in payment_leftover %}
+                        {{ gen_setting_row(s, category) }}
+                      {% endfor %}
+                    </div>
+                  </div>
+                {% endif %}
+              </div>
+            {% elif category == '⚙️ Системные настройки' %}
+              {% set sys_sections = [
+                ('Уведомления', 'Бот, администраторы и топики', ['REDACTED_CONFIG_VALUE', 'admin_ids']),
+                ('Сервис', 'Техработы, устройства и опасные действия', ['bot_maintenance_enabled', 'bot_maintenance_message', 'devices_delete_requires_payment', 'restore_clients_enabled']),
+                ('Подписка', 'Имена хостов и устройства Happ', ['host_load_enabled', 'happ_ios_hwid_rebind_enabled']),
+                ('DNS', 'Фоновая задача: домены Cloudflare и Timeweb в памяти', ['dns_index_enabled']),
+              ] %}
+              {% set sys_known = ['REDACTED_CONFIG_VALUE', 'admin_ids', 'bot_maintenance_enabled', 'bot_maintenance_message', 'devices_delete_requires_payment', 'restore_clients_enabled', 'host_load_enabled', 'happ_ios_hwid_rebind_enabled', 'dns_index_enabled'] %}
+              {% for sys_title, sys_sub, sys_keys in sys_sections %}
+                {% set sys_rows = settings|selectattr('key', 'in', sys_keys)|list %}
+                {% if sys_rows %}
+                  <section class="sys-block">
+                    <div class="sys-block-head">
+                      <div class="sys-block-title">{{ sys_title }}</div>
+                      <div class="sys-block-sub">{{ sys_sub }}</div>
+                    </div>
+                    <div class="sys-block-body">
+                      {% for setting in sys_rows %}
+                        {{ gen_setting_row(setting, category) }}
+                        {% if setting.key == 'dns_index_enabled' and dns_index_ui %}
+                        {% set dpv = dns_index_ui.providers or {} %}
+                        <div class="sys-note">
+                          <div class="text-[12px] tw-text-muted2">
+                            Cloudflare: {% if dpv.cloudflare %}<b>токен есть</b>{% else %}нет <code class="text-[11px]">API_CF_DNS</code>{% endif %}
+                            · Timeweb: {% if dpv.timeweb %}<b>токен есть</b>{% else %}нет <code class="text-[11px]">API_TW_DNS</code>{% endif %}
+                          </div>
+                          <div class="text-[12px] tw-text-muted2 mt-1">
+                            {% if not dpv.cloudflare and not dpv.timeweb %}
+                              Токенов в .env нет — задача не запускается, даже если включена.
+                            {% elif setting.value != '1' %}
+                              Задача выключена, подсказки доменов в хостах не работают.
+                            {% elif dns_index_ui.updated_at %}
+                              В памяти {{ dns_index_ui.ips }} IP, {{ dns_index_ui.records }} доменов · обновлено <span data-utc="{{ dns_index_ui.updated_at }}">{{ dns_index_ui.updated_at[:19]|replace('T', ' ') }} UTC</span>
+                            {% else %}
+                              Ещё не собрано — первый проход через несколько секунд после запуска.
+                            {% endif %}
+                          </div>
+                          {% if dns_index_ui.error %}<div class="text-[12px] mt-1" style="color:#ef4444;">{{ dns_index_ui.error }}</div>{% endif %}
+                        </div>
+                        {% endif %}
+                        {% if setting.key == 'admin_ids' and notify_bot_ui %}
+                        <div class="sys-note">
+                          <div class="sys-note-title">Бот уведомлений</div>
+                          <div class="text-[12px] tw-text-muted2">
+                            {% if notify_bot_ui.token_set %}
+                              Токен задан{% if notify_bot_ui.polling %} · polling работает{% else %} · polling не запущен (перезапустите админку после сохранения){% endif %}.
+                              Первый раз каждый id из <code class="text-[11px]">admin_ids</code> пишет боту <code class="text-[11px]">/start</code>.
+                              Если очистили чат — кнопка ниже, не /start.
+                            {% else %}
+                              Токен не задан. Статус, бекап, IP/HWID, Remnawave и ноды в Telegram не уходят.
+                            {% endif %}
+                          </div>
+                          {% if notify_bot_ui.topics %}
+                          <div class="text-[11px] tw-text-subtle2 mt-2">
+                            {% for t in notify_bot_ui.topics %}{{ t.title }}{% if not loop.last %} · {% endif %}{% endfor %}
+                          </div>
+                          {% endif %}
+                          {% if notify_bot_ui.admins %}
+                          <ul class="sys-note-list">
+                            {% for a in notify_bot_ui.admins %}
+                            <li>
+                              <code>{{ a.id }}</code>
+                              {% if a.ready %}
+                                — топики готовы ({{ a.topics }}/{{ a.total }})
+                              {% else %}
+                                — ждёт /start ({{ a.topics }}/{{ a.total }})
+                              {% endif %}
+                            </li>
+                            {% endfor %}
+                          </ul>
+                          {% elif notify_bot_ui.token_set %}
+                          <div class="text-[12px] tw-text-muted2 mt-2">В <code class="text-[11px]">admin_ids</code> никого нет.</div>
+                          {% endif %}
+                          {% if notify_bot_ui.token_set %}
+                          <div class="mt-3">
+                            <button type="submit"
+                                    formaction="{{ url_for('admin.notify_bot_restore_topics') }}"
+                                    formmethod="post"
+                                    class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5">
+                              <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                              Восстановить топики
+                            </button>
+                          </div>
+                          {% endif %}
+                        </div>
+                        {% endif %}
+                      {% endfor %}
+                    </div>
+                  </section>
+                {% endif %}
+              {% endfor %}
+              {% set sys_rest = [] %}
+              {% for setting in settings if setting.key not in sys_known %}
+                {% set _ = sys_rest.append(setting) %}
+              {% endfor %}
+              {% if sys_rest %}
+              <section class="sys-block">
+                <div class="sys-block-head">
+                  <div class="sys-block-title">Админка</div>
+                  <div class="sys-block-sub">Доступ, почта и служебные адреса</div>
+                </div>
+                <div class="sys-block-body">
+                  {% for setting in sys_rest %}
+                    {{ gen_setting_row(setting, category) }}
+                  {% endfor %}
+                </div>
+              </section>
+              {% endif %}
+              {% if current_user.is_admin %}
+              <section class="sys-block" id="chkBlock">
+                <div class="sys-block-head">
+                  <div class="sys-block-title">Чекеры аутбаундов</div>
+                  <div class="sys-block-sub">Внешние серверы, с которых редактор профилей проверяет доступность аутбаундов</div>
+                </div>
+                <div class="sys-block-body">
+                  <div class="chk-install">
+                    <div class="chk-install-title">Установка на сервер (Debian/Ubuntu, под root)</div>
+                    <div class="chk-install-cmd">
+                      <code id="chkInstallCmd">curl -fsSL https://update.3xstore.org/checker/install.sh -o install.sh &amp;&amp; bash install.sh</code>
+                      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm gap-1" id="chkInstallCopy" title="Скопировать команду">
+                        <i data-lucide="copy" class="w-3.5 h-3.5"></i><span>Копировать</span>
+                      </button>
+                    </div>
+                    <div class="chk-install-note">Скрипт спросит домен, порт и сертификат, а в конце выведет адрес и API-ключ для формы ниже. Повторный запуск <code>bash install.sh</code> — меню: обновление, новый ключ, замена сертификата.</div>
+                  </div>
+                  <div id="chkList" class="chk-list"></div>
+                  <div id="chkEmpty" class="chk-empty" style="display:none;">Чекеров пока нет — проверка идёт только с сервера бота.</div>
+                  <div class="chk-form" id="chkForm">
+                    <div class="chk-form-title" id="chkFormTitle">Добавить чекер</div>
+                    <div class="chk-form-grid">
+                      <label class="chk-field">
+                        <span>Название</span>
+                        <input type="text" class="tw-input" id="chkName" maxlength="60" placeholder="Нидерланды" autocomplete="off">
+                      </label>
+                      <label class="chk-field">
+                        <span>Домен и порт</span>
+                        <input type="text" class="tw-input" id="chkAddress" placeholder="check-nl.example.com:8443" autocomplete="off" spellcheck="false">
+                      </label>
+                      <label class="chk-field chk-field-wide">
+                        <span>API-ключ <em id="chkKeyHint"></em></span>
+                        <input type="password" class="tw-input" id="chkKey" placeholder="chk_…" autocomplete="new-password" spellcheck="false">
+                      </label>
+                    </div>
+                    <div class="chk-form-actions">
+                      <button type="button" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5" id="chkSave">
+                        <i data-lucide="plus" class="w-3.5 h-3.5"></i><span>Добавить и проверить связь</span>
+                      </button>
+                      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" id="chkCancel" style="display:none;">Отмена</button>
+                    </div>
+                  </div>
+                </div>
+              </section>
+              {% endif %}
+            {% else %}
+              {% for setting in settings %}
+                {{ gen_setting_row(setting, category) }}
+              {% endfor %}
+            {% endif %}
+          </div>
+        </div>
+        {% set pix.i = pix.i + 1 %}
+      {% endif %}
+    {% endfor %}
+
+    {% if current_user.is_admin %}
+    <div class="sp-pane sp-card" data-pane="moderator">
+      <div class="sp-card-head">👤 Доступ модератора</div>
+      <div class="sp-card-body space-y-5">
+        <p class="hint">Пароль и список разделов. Модератор не видит «Настройки» и панели серверов.</p>
+        <div>
+          <label class="block text-[13px] font-semibold mb-2" for="moderator_web_password">Пароль модератора</label>
+          <div class="flex gap-2 flex-wrap items-stretch max-w-xl">
+            <input type="password" class="sp-input flex-1 min-w-[200px]" id="moderator_web_password" name="moderator_web_password" value="{{ moderator_web_password }}" placeholder="Пусто — вход модератора отключён" autocomplete="new-password" data-lpignore="true">
+            <button class="gen-icon-btn shrink-0" type="button" onclick="togglePasswordVisibility('moderator_web_password')" aria-label="Показать пароль">
+              <i data-lucide="eye" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+        <div>
+          <span class="block text-[13px] font-semibold mb-2">Разделы</span>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1">
+            {% for sid, label in [('dashboard', 'Главная'), ('users', 'Клиенты'), ('payments', 'Платежи'), ('analytics', 'Аналитика'), ('bonuses', 'Приглашения'), ('tariffs', 'Тарифы'), ('tools', 'Инструменты'), ('updates', 'Обновления')] %}
+            <div class="sp-toggle-row">
+              <label class="tw-switch">
+                <input type="checkbox" id="moderator_section_{{ sid }}" name="moderator_section_{{ sid }}" value="1" {% if sid in moderator_sections %}checked{% endif %}>
+                <span class="track"></span>
+                <span class="thumb"></span>
+              </label>
+              <div class="sp-toggle-text">
+                <label for="moderator_section_{{ sid }}" class="sp-toggle-title">{{ label }}</label>
+              </div>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+    </div>
+    {% endif %}
+  </form>
+
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  var root = document.querySelector('.gen-settings');
+  if (!root) return;
+
+  function bindHorizontalTabScroll(el) {
+    if (!el || el.dataset.tabWheelBound === '1') return;
+    el.dataset.tabWheelBound = '1';
+    el.addEventListener('wheel', function(e) {
+      if (el.scrollWidth <= el.clientWidth + 1) return;
+      var dx = e.deltaX;
+      var dy = e.deltaY;
+      if (Math.abs(dx) < Math.abs(dy)) dx = dy;
+      if (!dx) return;
+      var prev = el.scrollLeft;
+      el.scrollLeft += dx;
+      if (el.scrollLeft !== prev) e.preventDefault();
+    }, { passive: false });
+  }
+
+  var tabsBar = root.querySelector('.sp-tabs');
+  bindHorizontalTabScroll(tabsBar);
+
+  root.querySelectorAll('.sp-tab').forEach(function(t) {
+    t.addEventListener('click', function() {
+      root.querySelectorAll('.sp-tab').forEach(function(x) { x.classList.remove('active'); });
+      root.querySelectorAll('.sp-pane').forEach(function(x) { x.classList.remove('active'); });
+      t.classList.add('active');
+      try {
+        t.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+      } catch (_) { t.scrollIntoView(false); }
+      var pane = root.querySelector('.sp-pane[data-pane="' + t.dataset.tab + '"]');
+      if (pane) pane.classList.add('active');
+      if (window.lucide) lucide.createIcons();
+    });
+    t.addEventListener('keydown', function(e) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); t.click(); }
+    });
+  });
+
+  root.querySelectorAll('.tw-switch input[type="checkbox"]').forEach(function(sw) {
+    sw.addEventListener('change', function() {
+      var row = this.closest('.sp-toggle-row');
+      var st = row && row.querySelector('.gen-switch-status');
+      if (st) st.textContent = this.checked ? 'Включено' : 'Выключено';
+      this.value = this.checked ? '1' : '0';
+    });
+  });
+
+  // ── Карточки платёжных провайдеров: master-тумблер ↔ статус карточки ──
+  root.querySelectorAll('.pay-card[data-pay-card]').forEach(function(card) {
+    var master = card.querySelector('input[data-pay-master]');
+    if (!master) return;
+    function syncCard() {
+      var on = master.checked;
+      card.classList.toggle('is-on', on);
+      card.classList.toggle('is-off', !on);
+      var st = card.querySelector('.pay-card-status');
+      if (st) st.textContent = on ? 'Включено' : 'Выключено';
+    }
+    master.addEventListener('change', syncCard);
+    syncCard();
+  });
+
+  var form = document.getElementById('gen-settings-form');
+  if (form) {
+    form.querySelectorAll('input[type="password"]').forEach(function(inp) {
+      inp.setAttribute('readonly', 'readonly');
+      inp.addEventListener('focus', function unlock() {
+        inp.removeAttribute('readonly');
+        inp.removeEventListener('focus', unlock);
+      });
+    });
+  }
+
+  if (window.lucide) lucide.createIcons();
+});
+
+function genCopyWebhook(btn) {
+  if (!btn) return;
+  var row = btn.closest('.pay-webhook');
+  var u = row && row.querySelector('[data-pay-webhook-url]');
+  if (!u) return;
+  var text = (u.textContent || '').trim();
+  if (!text) return;
+  function flash() {
+    btn.classList.add('is-copied');
+    var orig = btn.innerHTML;
+    btn.innerHTML = '<i data-lucide="check" class="w-3.5 h-3.5"></i>';
+    if (window.lucide) try { lucide.createIcons(); } catch(_) {}
+    setTimeout(function() {
+      btn.innerHTML = orig;
+      btn.classList.remove('is-copied');
+      if (window.lucide) try { lucide.createIcons(); } catch(_) {}
+    }, 1200);
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(flash).catch(function() {
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        document.execCommand('copy'); document.body.removeChild(ta);
+        flash();
+      } catch (_) {}
+    });
+  } else {
+    try {
+      var ta2 = document.createElement('textarea');
+      ta2.value = text; ta2.style.position = 'fixed'; ta2.style.opacity = '0';
+      document.body.appendChild(ta2); ta2.select();
+      document.execCommand('copy'); document.body.removeChild(ta2);
+      flash();
+    } catch (_) {}
+  }
+}
+
+function togglePasswordVisibility(inputId) {
+  var input = document.getElementById(inputId);
+  if (!input) return;
+  var btn = input.closest('.flex')?.querySelector('button.gen-icon-btn');
+  if (!btn) return;
+  var reveal = input.type === 'password';
+  input.type = reveal ? 'text' : 'password';
+  var iconName = reveal ? 'eye-off' : 'eye';
+  btn.innerHTML = '';
+  var ic = document.createElement('i');
+  ic.setAttribute('data-lucide', iconName);
+  ic.className = 'w-4 h-4';
+  btn.appendChild(ic);
+  if (window.lucide) lucide.createIcons();
+}
+
+(function initPayOrderEditor() {
+  var kb = document.getElementById('payOrderKeyboard');
+  var hidden = document.getElementById('paymentMethodsOrder');
+  if (!kb || !hidden) return;
+
+  var payOrderMeta = {{ payment_order_meta|tojson }};
+  var payOrderState = {{ payment_methods_order|tojson }};
+  var payOrderDefault = {{ default_payment_methods_order|tojson }};
+  if (!Array.isArray(payOrderState)) {
+    try { payOrderState = JSON.parse(payOrderState); } catch (e) { payOrderState = []; }
+  }
+  if (!Array.isArray(payOrderState) || !payOrderState.length) {
+    payOrderState = (Array.isArray(payOrderDefault) ? payOrderDefault : []).slice();
+  }
+  var payOrderSelected = null;
+  var payDragId = null;
+  var staticBase = (function() {
+    var sample = {{ url_for('admin.admin_static', filename='play/yookassa.svg')|tojson }};
+    return sample.replace(/play\/yookassa\.svg(\?.*)?$/, '');
+  })();
+  var cacheVer = {{ pwa_cache_version|tojson }};
+
+  function escHtml(s) {
+    return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  function syncHidden() {
+    hidden.value = JSON.stringify(payOrderState);
+  }
+
+  function isMethodEnabled(id) {
+    var card = document.querySelector('.pay-card[data-pay-id="' + id + '"]');
+    if (card) return card.classList.contains('is-on');
+    if (id === 'promo') {
+      var p = document.querySelector('input[name="show_payment_promo_code"]');
+      return p ? p.checked : (payOrderMeta[id] && payOrderMeta[id].enabled);
+    }
+    if (id === 'manual') {
+      var m = document.querySelector('input[name="show_payment_manual"]');
+      return m ? m.checked : (payOrderMeta[id] && payOrderMeta[id].enabled);
+    }
+    return payOrderMeta[id] ? payOrderMeta[id].enabled : true;
+  }
+
+  function selectPayMethod(id) {
+    payOrderSelected = id;
+    var meta = payOrderMeta[id] || {};
+    var panel = document.getElementById('payOrderSelectionPanel');
+    document.getElementById('payOrderSelName').textContent = meta.label || id;
+    document.getElementById('payOrderSelKey').textContent = id;
+    if (panel) panel.classList.add('is-visible');
+    kb.querySelectorAll('.tg-kbd-btn').forEach(function(b) {
+      b.classList.toggle('is-selected', b.dataset.payId === id);
+    });
+  }
+
+  function clearPaySelection() {
+    payOrderSelected = null;
+    var panel = document.getElementById('payOrderSelectionPanel');
+    if (panel) panel.classList.remove('is-visible');
+    kb.querySelectorAll('.tg-kbd-btn').forEach(function(b) { b.classList.remove('is-selected'); });
+  }
+
+  function movePayMethod(id, dir) {
+    var idx = payOrderState.indexOf(id);
+    if (idx < 0) return;
+    var target = idx + dir;
+    if (target < 0 || target >= payOrderState.length) return;
+    var tmp = payOrderState[idx];
+    payOrderState[idx] = payOrderState[target];
+    payOrderState[target] = tmp;
+    renderPayOrder();
+    selectPayMethod(id);
+    syncHidden();
+  }
+
+  function renderPayOrder() {
+    kb.innerHTML = '';
+    payOrderState.forEach(function(id, idx) {
+      var meta = payOrderMeta[id] || { id: id, text: id, label: id };
+      var enabled = isMethodEnabled(id);
+      var rowEl = document.createElement('div');
+      rowEl.className = 'tg-kbd-row pay-order-row';
+      rowEl.dataset.payRow = String(idx);
+
+      var tools = document.createElement('div');
+      tools.className = 'tg-kbd-row-tools';
+      tools.innerHTML =
+        '<button type="button" class="tg-kbd-row-tool pay-order-up" title="Выше"' + (idx === 0 ? ' disabled' : '') + '><i data-lucide="chevron-up" class="w-3 h-3"></i></button>' +
+        '<button type="button" class="tg-kbd-row-tool pay-order-down" title="Ниже"' + (idx === payOrderState.length - 1 ? ' disabled' : '') + '><i data-lucide="chevron-down" class="w-3 h-3"></i></button>';
+      tools.querySelector('.pay-order-up').addEventListener('click', function(e) { e.stopPropagation(); movePayMethod(id, -1); });
+      tools.querySelector('.pay-order-down').addEventListener('click', function(e) { e.stopPropagation(); movePayMethod(id, 1); });
+
+      var inner = document.createElement('div');
+      inner.className = 'tg-kbd-row-inner pay-order-row-inner';
+
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      var styleCls = meta.style ? ' tg-kbd-btn--' + meta.style : '';
+      btn.className = 'tg-kbd-btn tg-kbd-btn--pay' + styleCls + (enabled ? '' : ' is-disabled-preview') + (payOrderSelected === id ? ' is-selected' : '');
+      btn.dataset.payId = id;
+      btn.draggable = true;
+      btn.title = meta.label || id;
+
+      var innerHtml = '';
+      if (meta.icon) {
+        innerHtml += '<img src="' + staticBase + meta.icon + '?v=' + encodeURIComponent(cacheVer) + '" alt="" class="tg-kbd-pay-icon" loading="lazy">';
+      }
+      innerHtml += '<span class="tg-kbd-btn-label">' + escHtml(meta.text || meta.label) + '</span>';
+      if (meta.bot_only) innerHtml += '<span class="tg-kbd-btn-badge">только бот</span>';
+      if (!enabled) innerHtml += '<span class="tg-kbd-btn-badge tg-kbd-btn-badge--off">выключено</span>';
+      btn.innerHTML = innerHtml;
+
+      btn.addEventListener('click', function(e) { e.stopPropagation(); selectPayMethod(id); });
+      btn.addEventListener('dragstart', function(e) {
+        payDragId = id;
+        btn.classList.add('is-dragging');
+        if (e.dataTransfer) { e.dataTransfer.setData('text/plain', id); e.dataTransfer.effectAllowed = 'move'; }
+      });
+      btn.addEventListener('dragend', function() {
+        payDragId = null;
+        btn.classList.remove('is-dragging');
+        kb.querySelectorAll('.pay-order-row').forEach(function(r) { r.classList.remove('is-drop-target'); });
+      });
+
+      inner.appendChild(btn);
+      inner.addEventListener('dragover', function(e) { e.preventDefault(); rowEl.classList.add('is-drop-target'); });
+      inner.addEventListener('dragleave', function() { rowEl.classList.remove('is-drop-target'); });
+      inner.addEventListener('drop', function(e) {
+        e.preventDefault();
+        rowEl.classList.remove('is-drop-target');
+        var dragId = payDragId || (e.dataTransfer && e.dataTransfer.getData('text/plain'));
+        if (!dragId || dragId === id) return;
+        var fromIdx = payOrderState.indexOf(dragId);
+        var toIdx = payOrderState.indexOf(id);
+        if (fromIdx < 0 || toIdx < 0) return;
+        payOrderState.splice(fromIdx, 1);
+        payOrderState.splice(toIdx, 0, dragId);
+        renderPayOrder();
+        selectPayMethod(dragId);
+        syncHidden();
+      });
+
+      rowEl.appendChild(inner);
+      rowEl.appendChild(tools);
+      kb.appendChild(rowEl);
+    });
+
+    if (window.lucide) try { lucide.createIcons(); } catch(_) {}
+  }
+
+  document.getElementById('payOrderResetBtn')?.addEventListener('click', function() {
+    if (!confirm('Сбросить порядок платёжных систем к дефолту?')) return;
+    payOrderState = payOrderDefault.slice();
+    clearPaySelection();
+    renderPayOrder();
+    syncHidden();
+  });
+
+  document.getElementById('payOrderSelectionPanel')?.addEventListener('click', function(e) {
+    var act = e.target.closest('[data-pay-order-act]');
+    if (!act || !payOrderSelected) return;
+    movePayMethod(payOrderSelected, act.dataset.payOrderAct === 'up' ? -1 : 1);
+  });
+
+  document.addEventListener('click', function(e) {
+    if (!e.target.closest('.pay-order-editor')) return;
+    if (!e.target.closest('.tg-kbd-btn') && !e.target.closest('#payOrderSelectionPanel')) clearPaySelection();
+  });
+
+  document.querySelectorAll('input[data-pay-master], input[name="show_payment_promo_code"], input[name="show_payment_manual"]').forEach(function(inp) {
+    inp.addEventListener('change', function() { renderPayOrder(); });
+  });
+
+  renderPayOrder();
+  syncHidden();
+})();
+</script>
+{% if current_user.is_admin %}
+<script src="{{ url_for('admin.admin_static', filename='js/outbound_checkers.js') }}?v={{ pwa_cache_version }}"></script>
+{% endif %}
+{% endblock %}

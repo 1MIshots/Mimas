@@ -1,0 +1,3556 @@
+{% extends "base.html" %}
+{% from '_partials/page_title_icon.html' import page_title_icon %}
+{% block title %}Ноды — Remnawave — {{ super() }}{% endblock %}
+
+{% block content %}
+<div class="tw-anim space-y-4">
+
+  {# ───── Header ───── #}
+  <div class="flex items-end justify-between gap-3 flex-wrap pt-2">
+    <div class="min-w-0">
+      <h1 class="text-[22px] font-semibold tracking-tight tw-text-base2 flex items-center gap-2">
+        {{ page_title_icon('remnawave') }}
+        <span>Ноды</span>
+      </h1>
+      <p class="text-[13px] text-muted2 mt-1">Мониторинг нод: скорость (realtime), накопительные счётчики трафика по метрикам Xray, управление.</p>
+    </div>
+    <div class="flex items-center gap-2 flex-wrap">
+      <button id="rwRefreshBtn" type="button" class="tw-btn tw-btn-secondary tw-btn-sm" onclick="rwRefresh()">
+        <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> <span>Обновить дашборд</span>
+      </button>
+      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" onclick="rwNodeInstallOpen()" title="Установить Remnawave Node на VPS по SSH">
+        <i data-lucide="terminal" class="w-3.5 h-3.5"></i> <span>Установить ноду</span>
+      </button>
+    </div>
+  </div>
+
+  {% if error %}
+  <div class="tw-surface rounded-[var(--radius-card)] p-4 border-l-4"
+       style="border-left-color: #ef4444; background: rgb(239 68 68 / .06);">
+    <div class="flex items-start gap-2">
+      <i data-lucide="alert-triangle" class="w-4 h-4 mt-0.5" style="color:#ef4444;"></i>
+      <div class="text-[13px]">
+        <div class="font-semibold mb-1" style="color:#ef4444;">Ошибка Remnawave</div>
+        <div class="text-muted2 break-words">{{ error }}</div>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  {# ───── Сводные плашки (на телефоне — 1 колонка, иначе узко и мелко) ───── #}
+  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 rw-stats-grid">
+    <div class="tw-surface rounded-[var(--radius-card)] px-4 py-3 flex items-center gap-3" title="Активные ноды / всего сконфигурировано">
+      <div class="w-9 h-9 rounded-[8px] flex items-center justify-center shrink-0" style="background: var(--admin-bg-soft);">
+        <i data-lucide="server" class="w-4 h-4" style="color: var(--admin-text-muted);"></i>
+      </div>
+      <div class="min-w-0 flex-1">
+        <div class="text-[11px] text-subtle2 uppercase tracking-wider truncate">Серверы</div>
+        <div class="text-[20px] font-semibold leading-tight truncate">
+          <span id="rwAggOnlineNodes">{{ agg.online_nodes if agg else 0 }}</span><span class="text-[12px] text-muted2 font-normal ml-1">/ <span id="rwAggTotalNodes">{{ agg.total_nodes if agg else 0 }}</span></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="tw-surface rounded-[var(--radius-card)] px-4 py-3 flex items-center gap-3" title="Онлайн в Remnawave: уникальные пользователи и сумма подключений по нодам">
+      <div class="w-9 h-9 rounded-[8px] flex items-center justify-center shrink-0" style="background: rgb(16 185 129 / .12);">
+        <i data-lucide="users-round" class="w-4 h-4" style="color:#10b981;"></i>
+      </div>
+      <div class="min-w-0 flex-1 overflow-hidden">
+        <div class="text-[11px] text-subtle2 uppercase tracking-wider">Онлайн</div>
+        <div class="rw-online-bd">
+          <div class="rw-online-bd-main" title="Уникальные пользователи онлайн (system stats)">
+            <span class="rw-online-bd-main-val text-emerald-500" id="rwOnlineNow">{{ system_stats.online_now if system_stats else 0 }}</span>
+            <span class="rw-online-bd-main-lbl">пользователей</span>
+          </div>
+          <div class="rw-online-bd-nodes" title="Сумма usersOnline по всем нодам">
+            <span class="rw-online-bd-nodes-lbl">На нодах</span>
+            <span class="rw-online-bd-nodes-val" id="rwOnlineOnNodes">{{ agg.total_users if agg else 0 }}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tw-surface rounded-[var(--radius-card)] px-4 py-3 flex items-center gap-3" title="Всего пользователей в Remnawave">
+      <div class="w-9 h-9 rounded-[8px] flex items-center justify-center shrink-0" style="background: rgb(var(--admin-brand-rgb) / .12);">
+        <i data-lucide="user" class="w-4 h-4" style="color: var(--color-brand-500);"></i>
+      </div>
+      <div class="min-w-0 flex-1">
+        <div class="text-[11px] text-subtle2 uppercase tracking-wider truncate">Пользователей</div>
+        <div class="text-[20px] font-semibold leading-tight truncate" id="rwTotalUsers">{{ system_stats.total_users if system_stats else 0 }}</div>
+      </div>
+    </div>
+
+    <div class="tw-surface rounded-[var(--radius-card)] px-4 py-3 flex items-center gap-3" title="Скорость: realtime API; если 0 — сумма счётчиков по инбаундам из /system/nodes/metrics">
+      <div class="w-9 h-9 rounded-[8px] flex items-center justify-center shrink-0" style="background: rgb(245 158 11 / .12);">
+        <i data-lucide="activity" class="w-4 h-4" style="color:#f59e0b;"></i>
+      </div>
+      <div class="min-w-0 flex-1 overflow-hidden">
+        <div class="text-[11px] text-subtle2 uppercase tracking-wider">Потребление</div>
+        <div class="text-[20px] font-semibold leading-tight" id="rwTotalBandwidth">—</div>
+        <div id="rwBandwidthBreakdown" class="rw-bandwidth-bd"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="rwNodesOnlineWarn" class="rw-nodes-online-warn{% if not (agg and system_stats and (agg.total_users or 0) >= 100 and (system_stats.online_now or 0) > 0 and (agg.total_users or 0) >= (system_stats.online_now or 0) * 2) %} hidden{% endif %}" role="status">
+    <i data-lucide="triangle-alert" class="w-4 h-4 shrink-0"></i>
+    <span>«На нодах» может быть в 2+ раза выше реального онлайна — один пользователь учитывается на каждой ноде. При JSON-балансировке и похожих настройках эта цифра недостоверна.</span>
+  </div>
+
+  {# ───── Секция «Ноды» ───── #}
+  <div>
+    <div class="mb-3 space-y-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <h2 class="text-[14px] font-semibold tracking-tight" style="color: var(--admin-text-base);">Ноды</h2>
+        <span class="tw-chip" style="background: var(--admin-bg-soft); color: var(--admin-text-muted);" id="rwCountAllChip">0</span>
+        <label class="inline-flex items-center gap-1.5 text-[11px] text-muted2" for="rwNodesSort">
+          <span class="hidden sm:inline">Сортировка:</span>
+          <select id="rwNodesSort" class="tw-select text-[11px] py-0.5 h-7 min-w-[148px]" onchange="rwSetSort(this.value)"
+                  title="Дата продления — по [ДД.ММ.ГГГГ] в имени; Онлайн — по числу пользователей; Нагрузка — по очереди процессов (loadAvg), RAM и сети">
+            <option value="renewal">Дата продления</option>
+            <option value="online">Онлайн ↓</option>
+            <option value="load">Нагрузка ↓</option>
+          </select>
+        </label>
+        <div class="rw-node-search">
+          <i data-lucide="search" class="w-3.5 h-3.5"></i>
+          <input type="search" id="rwNodesSearch" class="tw-input" placeholder="IP, название или страна"
+                 autocomplete="off" spellcheck="false" oninput="rwSetSearch(this.value)"
+                 onkeydown="if (event.key === 'Escape' && this.value) { this.value = ''; rwSetSearch(''); }"
+                 title="Поиск по IP/адресу, названию и стране. Несколько слов — должны совпасть все">
+        </div>
+        <div class="inline-flex items-center rounded-[10px] p-0.5 ml-auto" style="background: var(--admin-bg-soft); border:1px solid rgb(var(--admin-border));" role="tablist">
+          <button type="button" class="rw-tab rw-status-tab tw-btn tw-btn-sm rw-tab-active" data-tab="all" onclick="rwSetTab('all')">
+            Все <span class="ml-1 text-[10.5px] opacity-70" id="rwCountAll">0</span>
+          </button>
+          <button type="button" class="rw-tab rw-status-tab tw-btn tw-btn-sm" data-tab="online" onclick="rwSetTab('online')">
+            <span class="inline-block w-1.5 h-1.5 rounded-full mr-1 align-middle" style="background:#10b981;"></span>
+            Онлайн <span class="ml-1 text-[10.5px] opacity-70" id="rwCountOnline">0</span>
+          </button>
+          <button type="button" class="rw-tab rw-status-tab tw-btn tw-btn-sm" data-tab="offline" onclick="rwSetTab('offline')">
+            <span class="inline-block w-1.5 h-1.5 rounded-full mr-1 align-middle" style="background:#f43f5e;"></span>
+            Офлайн <span class="ml-1 text-[10.5px] opacity-70" id="rwCountOffline">0</span>
+          </button>
+        </div>
+      </div>
+      <div id="rwProviderTabsWrap" class="rw-filter-tabs-row" hidden>
+        <span class="rw-filter-tabs-lbl">Провайдеры</span>
+        <div class="rw-provider-tabs-scroll">
+          <div id="rwProviderTabs" class="rw-provider-tabs" role="tablist"></div>
+        </div>
+      </div>
+      <div id="rwTagTabsWrap" class="rw-filter-tabs-row" hidden>
+        <span class="rw-filter-tabs-lbl">Теги ноды</span>
+        <div class="rw-provider-tabs-scroll">
+          <div id="rwTagTabs" class="rw-provider-tabs" role="tablist"></div>
+        </div>
+      </div>
+      <div id="rwProfileTabsWrap" class="rw-filter-tabs-row" hidden>
+        <span class="rw-filter-tabs-lbl">Профиль</span>
+        <div class="rw-provider-tabs-scroll">
+          <div id="rwProfileTabs" class="rw-provider-tabs" role="tablist"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="rwNodesGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+      {% if not nodes %}
+        <div class="col-span-full">
+          <div class="tw-surface rounded-[var(--radius-card)] p-6 text-center text-[13px] text-muted2">
+            {% if not error %}Нет добавленных нод. Проверьте панель Remnawave и при необходимости раздел «Настройки».{% endif %}
+          </div>
+        </div>
+      {% endif %}
+    </div>
+  </div>
+
+</div>
+
+{# ── Modal: дата продления ноды ── #}
+<div id="rwRenewalModal" class="tw-modal" role="dialog" aria-hidden="true" aria-labelledby="rwRenewalModalTitle"
+     style="position: fixed; inset: 0; z-index: 99999; padding: 16px;">
+  <div class="tw-modal-backdrop" onclick="rwRenewalCloseModal()"
+       style="position: absolute; inset: 0; background: rgba(10, 10, 10, .6); backdrop-filter: blur(6px);"></div>
+  <div class="tw-modal-panel relative flex flex-col"
+       style="background: var(--admin-bg-elevated); border: 1px solid rgb(var(--admin-border));
+              border-radius: 14px; max-width: 440px; width: 100%; overflow: hidden;
+              box-shadow: 0 25px 50px -12px rgba(0,0,0,.25); z-index: 1;">
+    <div class="flex items-center justify-between px-4 py-3 border-b" style="border-color: rgb(var(--admin-border));">
+      <h3 class="text-[15px] font-semibold tracking-tight flex items-center gap-2" id="rwRenewalModalTitle">
+        <i data-lucide="calendar" class="w-4 h-4" style="color:#7c3aed;"></i> Дата продления
+      </h3>
+      <button type="button" class="tw-btn tw-btn-ghost tw-btn-icon-sm" onclick="rwRenewalCloseModal()" aria-label="Закрыть">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+    <div class="px-4 py-4 space-y-3">
+      <div>
+        <div class="text-[11px] text-muted2 uppercase tracking-wider mb-1">Нода</div>
+        <div class="text-[13px] font-medium break-words" id="rwRenewalNodeName">—</div>
+      </div>
+      <div>
+        <label for="rwRenewalDateInput" class="block text-[12px] font-semibold mb-1.5">Дата в имени [ДД.ММ.ГГГГ]</label>
+        <input type="date" id="rwRenewalDateInput" class="tw-input w-full">
+        <p class="text-[11px] text-muted2 mt-1.5">Запишется во внутреннее имя ноды в Remnawave.</p>
+      </div>
+    </div>
+    <div class="px-4 py-3 border-t flex gap-2 justify-end flex-wrap"
+         style="border-color: rgb(var(--admin-border)); background: var(--admin-bg-soft);">
+      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" onclick="rwRenewalCloseModal()">Отмена</button>
+      <button type="button" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5" id="rwRenewalSaveBtn" onclick="rwSaveRenewalDate()">
+        <i data-lucide="save" class="w-3.5 h-3.5"></i> Сохранить
+      </button>
+    </div>
+  </div>
+</div>
+
+{# ── Modal: имя ноды ── #}
+<div id="rwNameModal" class="tw-modal" role="dialog" aria-hidden="true" aria-labelledby="rwNameModalTitle"
+     style="position: fixed; inset: 0; z-index: 99999; padding: 16px;">
+  <div class="tw-modal-backdrop" onclick="rwNameCloseModal()"
+       style="position: absolute; inset: 0; background: rgba(10, 10, 10, .6); backdrop-filter: blur(6px);"></div>
+  <div class="tw-modal-panel relative flex flex-col"
+       style="background: var(--admin-bg-elevated); border: 1px solid rgb(var(--admin-border));
+              border-radius: 14px; max-width: 560px; width: 100%; overflow: visible;
+              box-shadow: 0 25px 50px -12px rgba(0,0,0,.25); z-index: 1;">
+    <div class="flex items-center justify-between px-4 py-3 border-b" style="border-color: rgb(var(--admin-border));">
+      <h3 class="text-[15px] font-semibold tracking-tight flex items-center gap-2" id="rwNameModalTitle">
+        <i data-lucide="pencil" class="w-4 h-4" style="color: var(--color-brand-500);"></i> Нода
+      </h3>
+      <button type="button" class="tw-btn tw-btn-ghost tw-btn-icon-sm" onclick="rwNameCloseModal()" aria-label="Закрыть">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+    <div class="px-4 py-4 space-y-3">
+      <div class="flex gap-2 items-end">
+        <div class="flex-1 min-w-0">
+          <label for="rwNameAddress" class="block text-[12px] font-semibold mb-1.5">IP или хост</label>
+          <input type="text" class="tw-input w-full" id="rwNameAddress" maxlength="255" autocomplete="off"
+                 spellcheck="false" placeholder="192.0.2.1">
+        </div>
+        <div class="shrink-0" style="width: 6rem;">
+          <label for="rwNamePort" class="block text-[12px] font-semibold mb-1.5">Порт</label>
+          <input type="number" class="tw-input w-full" id="rwNamePort" min="1" max="65535" step="1"
+                 inputmode="numeric" placeholder="2222">
+        </div>
+      </div>
+      <div id="rwNameHosts" class="rw-name-hosts hidden">
+        <div class="rw-name-hosts-head">
+          <div class="min-w-0">
+            <div class="text-[12px] font-semibold">Хосты ноды <span class="text-muted2 font-medium" id="rwNameHostsCount"></span></div>
+            <p class="text-[11px] text-muted2 mt-0.5">«Адрес ноды всем» подставляет только адрес. Порт ноды — порт панели, в хосты он не копируется.</p>
+          </div>
+          <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm shrink-0" id="rwNameHostsApply" onclick="rwNameApplyAddressToHosts()">
+            Адрес ноды всем
+          </button>
+        </div>
+        <div id="rwNameHostsList" class="rw-name-hosts-list tw-scroll"></div>
+      </div>
+      <div>
+        <label for="rwNameSocks" class="block text-[12px] font-semibold mb-1.5">SOCKS</label>
+        <input type="text" class="tw-input w-full" id="rwNameSocks" autocomplete="off" spellcheck="false"
+               placeholder="socks5://user:pass@host:1080">
+        <p class="text-[11px] text-muted2 mt-1.5">Пустое поле снимает прокси. Формат socks5://хост:порт.</p>
+      </div>
+      <div>
+        <label for="rwNameInput" class="block text-[12px] font-semibold mb-1.5">Внутреннее имя</label>
+        <div class="flex gap-2 items-stretch">
+          <input type="text" class="tw-input flex-1 min-w-0" id="rwNameInput" maxlength="30" autocomplete="off"
+                 placeholder="🇷🇺 Russia">
+          <div class="tw-dropdown relative shrink-0">
+            <button type="button" class="tw-btn tw-btn-secondary tw-btn-icon-sm" id="rwNameFlagBtn"
+                    onclick="AdminCountries.toggleFlagDropdown(event, this);" title="Вставить флаг и страну">
+              <i data-lucide="flag" class="w-4 h-4"></i>
+            </button>
+            <div id="rwNameFlagMenu"
+                 class="tw-dropdown-menu absolute right-0 mt-1 rounded-[10px] py-1.5 hidden tw-scroll"
+                 style="min-width: 220px; max-height: 280px; overflow-y: auto;
+                        background: var(--admin-bg-elevated); border: 1px solid rgb(var(--admin-border));
+                        box-shadow: 0 12px 36px rgba(0,0,0,.18); z-index: 30;"></div>
+          </div>
+        </div>
+        <p class="text-[11px] text-muted2 mt-1.5">От 3 до 30 символов. Дата [ДД.ММ.ГГГГ] в имени сохранится, если выбрать страну или Geo.</p>
+      </div>
+      <div>
+        <label for="rwNameCountry" class="block text-[12px] font-semibold mb-1.5">Страна</label>
+        <select class="tw-select w-full" id="rwNameCountry"></select>
+      </div>
+      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5" id="rwNameGeoBtn" onclick="rwNameApplyGeo()">
+        <i data-lucide="map-pin" class="w-3.5 h-3.5"></i> По Geo IP
+      </button>
+    </div>
+    <div class="px-4 py-3 border-t flex gap-2 justify-end flex-wrap"
+         style="border-color: rgb(var(--admin-border)); background: var(--admin-bg-soft);">
+      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" onclick="rwNameCloseModal()">Отмена</button>
+      <button type="button" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5" id="rwNameSaveBtn" onclick="rwSaveNodeName()">
+        <i data-lucide="save" class="w-3.5 h-3.5"></i> Сохранить
+      </button>
+    </div>
+  </div>
+</div>
+
+{# ── Modal: профиль и инбаунды ноды ── #}
+<div id="rwProfileModal" class="tw-modal" role="dialog" aria-hidden="true" aria-labelledby="rwProfileModalTitle"
+     style="position: fixed; inset: 0; z-index: 99999; padding: 16px;">
+  <div class="tw-modal-backdrop" onclick="rwProfileClose()"
+       style="position: absolute; inset: 0; background: rgba(10, 10, 10, .6); backdrop-filter: blur(6px);"></div>
+  <div class="tw-modal-panel relative flex flex-col"
+       style="background: var(--admin-bg-elevated); border: 1px solid rgb(var(--admin-border));
+              border-radius: 14px; max-width: 480px; width: 100%; overflow: hidden;
+              box-shadow: 0 25px 50px -12px rgba(0,0,0,.25); z-index: 1;">
+    <div class="flex items-center justify-between px-4 py-3 border-b" style="border-color: rgb(var(--admin-border));">
+      <h3 class="text-[15px] font-semibold tracking-tight flex items-center gap-2" id="rwProfileModalTitle">
+        <i data-lucide="box" class="w-4 h-4" style="color: var(--color-brand-600);"></i> Профиль ноды
+      </h3>
+      <button type="button" class="tw-btn tw-btn-ghost tw-btn-icon-sm" onclick="rwProfileClose()" aria-label="Закрыть">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+    <div class="px-4 py-4 space-y-3">
+      <div>
+        <div class="text-[11px] text-muted2 uppercase tracking-wider mb-1">Нода</div>
+        <div class="text-[13px] font-medium break-words" id="rwProfileNodeName">—</div>
+      </div>
+      <label class="block">
+        <span class="tw-label">Профиль</span>
+        <select class="tw-select w-full" id="rwProfileSelect"></select>
+      </label>
+      <div>
+        <div class="flex items-center justify-between gap-2 mb-1.5">
+          <span class="tw-label mb-0">Инбаунды</span>
+          <label class="rw-profile-all">
+            <input type="checkbox" id="rwProfileAll">
+            <span>Выбрать все</span>
+          </label>
+        </div>
+        <div id="rwProfileInbounds" class="rw-profile-inbounds"></div>
+        <p class="text-[12px] text-rose-600 hidden mt-2" id="rwProfileError"></p>
+      </div>
+    </div>
+    <div class="px-4 py-3 border-t flex gap-2 justify-end flex-wrap"
+         style="border-color: rgb(var(--admin-border)); background: var(--admin-bg-soft);">
+      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" onclick="rwProfileClose()">Отмена</button>
+      <button type="button" class="tw-btn tw-btn-primary tw-btn-sm" id="rwProfileSave">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+{# ── Modal: трафик инбаундов и аутбаундов ноды ── #}
+<div id="rwTrafficModal" class="tw-modal" role="dialog" aria-hidden="true" aria-labelledby="rwTrafficModalTitle"
+     style="position: fixed; inset: 0; z-index: 99999; padding: 16px;">
+  <div class="tw-modal-backdrop" onclick="rwTrafficClose()"
+       style="position: absolute; inset: 0; background: rgba(10, 10, 10, .6); backdrop-filter: blur(6px);"></div>
+  <div class="tw-modal-panel relative flex flex-col"
+       style="background: var(--admin-bg-elevated); border: 1px solid rgb(var(--admin-border));
+              border-radius: 14px; max-width: 480px; width: 100%; max-height: min(86vh, 640px); overflow: hidden;
+              box-shadow: 0 25px 50px -12px rgba(0,0,0,.25); z-index: 1;">
+    <div class="flex items-center justify-between px-4 py-3 border-b" style="border-color: rgb(var(--admin-border));">
+      <div class="min-w-0">
+        <h3 class="text-[15px] font-semibold tracking-tight flex items-center gap-2" id="rwTrafficModalTitle">
+          <i data-lucide="info" class="w-4 h-4 shrink-0" style="color: var(--color-brand-600);"></i>
+          <span id="rwTrafficNodeName" class="truncate">Трафик</span>
+        </h3>
+        <p class="text-[11px] tw-text-muted2 mt-0.5">Накопительные счётчики ноды. ↓ на ноду, ↑ с ноды.</p>
+      </div>
+      <button type="button" class="tw-btn tw-btn-ghost tw-btn-icon-sm shrink-0" onclick="rwTrafficClose()" aria-label="Закрыть">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+    <div class="px-4 pt-3">
+      <div class="rw-traf-tabs" id="rwTrafficTabs" role="tablist"></div>
+    </div>
+    <div class="px-4 py-3 overflow-auto" id="rwTrafficBody"></div>
+  </div>
+</div>
+
+{# ── Modal: SSH установка Remnawave Node ─────────────────────────────────── #}
+<div id="rwNodeInstallModal" class="tw-modal" role="dialog" aria-hidden="true"
+     style="position: fixed; inset: 0; z-index: 99999; padding: 16px; display: none !important;">
+  <div class="tw-modal-backdrop" onclick="rwNodeInstallClose()"
+       style="position: absolute; inset: 0; background: rgba(10, 10, 10, .6); backdrop-filter: blur(6px);"></div>
+  <div class="tw-modal-panel relative flex flex-col"
+       style="background: var(--admin-bg-elevated); border: 1px solid rgb(var(--admin-border));
+              border-radius: 14px; max-width: 760px; width: 100%; max-height: 92vh; overflow: hidden;
+              box-shadow: 0 25px 50px -12px rgba(0,0,0,.25); z-index: 1;">
+    <div class="flex items-center justify-between px-4 py-3 border-b" style="border-color: rgb(var(--admin-border));">
+      <h3 class="text-[15px] font-semibold tracking-tight flex items-center gap-2">
+        <i data-lucide="server-cog" class="w-4 h-4 text-brand-500"></i> Установка Remnawave Node (SSH)
+      </h3>
+      <button type="button" class="tw-btn tw-btn-ghost tw-btn-icon-sm" onclick="rwNodeInstallClose()" id="rwNodeInstallCloseBtn" aria-label="Закрыть">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+    <div class="px-4 py-4 overflow-y-auto tw-scroll">
+      <form id="rwNodeInstallForm" class="space-y-3">
+        <div class="rwi-mode-tabs" role="tablist">
+          <button type="button" class="rwi-mode-tab active" data-rwi-mode="node_only">Установка Node</button>
+          <button type="button" class="rwi-mode-tab" data-rwi-mode="full_stack">Установка Нод для Новичков</button>
+        </div>
+
+        <div id="rwi_pane_node_only" class="rwi-mode-pane active">
+          <div class="text-[12px] text-muted2 rounded-[8px] px-3 py-2 flex items-start gap-2" style="background: var(--admin-bg-soft);">
+            <p class="m-0 min-w-0 flex-1 leading-relaxed">
+              Создаёт ноду на панели, ставит Docker и контейнер <code>remnanode</code> на VPS.
+              Config profile и Host настраиваются вручную в панели Remnawave.
+            </p>
+            {% with info_key='remnanode_compose', info_label='пример docker-compose' %}
+            {% include '_partials/admin_info_icon.html' %}
+            {% endwith %}
+          </div>
+          <div>
+            <label class="block text-[12px] text-subtle2 mb-1">Config Profile <span style="color:#f43f5e;">*</span></label>
+            <select class="tw-select w-full" id="rwi_config_profile">
+              <option value="">Загрузка профилей…</option>
+            </select>
+          </div>
+          <div id="rwi_inbounds_wrap" style="display:none;">
+            <label class="block text-[12px] text-subtle2 mb-1">Active Inbounds</label>
+            <div id="rwi_inbounds_list" class="space-y-1.5 rounded-[8px] p-2" style="background: var(--admin-bg-soft); max-height: 120px; overflow-y: auto;"></div>
+          </div>
+          <div class="mt-3">
+            <label class="block text-[12px] text-subtle2 mb-1">Домен для SSL <span class="text-muted2 font-normal">(опционально)</span></label>
+            <input type="text" class="tw-input w-full font-mono text-[13px]" id="rwi_node_ssl_domain"
+                   placeholder="node.example.com" autocomplete="off" spellcheck="false">
+            <div class="text-[11px] text-muted2 mt-1">Если указан — на VPS через certbot выпустится Let's Encrypt в <code class="font-mono">/etc/letsencrypt/live/домен/</code> (порты 80 и 443 свободны, A-запись → IP сервера).</div>
+          </div>
+        </div>
+
+        <div id="rwi_pane_full_stack" class="rwi-mode-pane" hidden>
+          <div class="flex items-center gap-2 mb-3 text-[12px]">
+            <span class="font-semibold flex-1 min-w-0">Установка Нод для Новичков</span>
+            {% with info_key='rw_node_noob_install', info_label='Установка для новичков' %}
+            {% include '_partials/admin_info_icon.html' %}
+            {% endwith %}
+          </div>
+          <div>
+            <label class="block text-[12px] text-subtle2 mb-2">Шаблон профиля</label>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <label class="rwi-tpl-card is-active cursor-pointer">
+                <input type="radio" name="rwi_template" value="vless_tcp_reality" checked class="sr-only">
+                <div class="font-semibold text-[13px]">VLESS TCP REALITY</div>
+                <div class="text-[11px] text-muted2 mt-0.5">:443 · www.amd.com</div>
+              </label>
+              <label class="rwi-tpl-card cursor-pointer">
+                <input type="radio" name="rwi_template" value="vless_tcp_tls" class="sr-only">
+                <div class="font-semibold text-[13px]">VLESS TCP TLS</div>
+                <div class="text-[11px] text-muted2 mt-0.5">:443 · Vision · TLS 1.3</div>
+              </label>
+              <label class="rwi-tpl-card cursor-pointer">
+                <input type="radio" name="rwi_template" value="hysteria_udp_tls" class="sr-only">
+                <div class="font-semibold text-[13px]">Hysteria UDP TLS</div>
+                <div class="text-[11px] text-muted2 mt-0.5">:443 · h3 · BBR</div>
+              </label>
+              <label class="rwi-tpl-card cursor-pointer">
+                <input type="radio" name="rwi_template" value="vless_ws_tls_cf" class="sr-only">
+                <div class="font-semibold text-[13px]">VLESS WS TLS Cloudflare</div>
+                <div class="text-[11px] text-muted2 mt-0.5">:443 · WS · http/1.1</div>
+              </label>
+            </div>
+          </div>
+          <div id="rwi_tls_domain_wrap" class="hidden">
+            <label class="block text-[12px] text-subtle2 mb-1">Домен (TLS) <span style="color:#f43f5e;">*</span></label>
+            <input type="text" class="tw-input w-full font-mono text-[13px]" id="rwi_tls_domain"
+                   placeholder="node.example.com" autocomplete="off" spellcheck="false">
+            <div class="text-[11px] text-muted2 mt-1">Пути в профиле: <code class="font-mono">/etc/letsencrypt/live/домен/</code> (уже смонтировано в compose)</div>
+            <div id="rwi_tls_cf_hint" class="hidden text-[11px] text-muted2 mt-1.5">Для выпуска сертификата Cloudflare лучше в режиме DNS only (серое облако); после установки можно включить прокси.</div>
+          </div>
+          <div class="border-t pt-3" style="border-color: rgb(var(--admin-border));">
+            <div class="text-[12px] font-semibold mb-2">Имя Host (remark)</div>
+            <div class="flex flex-wrap gap-4 mb-2 text-[13px]">
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input type="radio" name="rwi_host_name_mode" value="country" checked style="accent-color: var(--color-brand-500);"> Страна
+              </label>
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input type="radio" name="rwi_host_name_mode" value="custom" style="accent-color: var(--color-brand-500);"> Своё название
+              </label>
+            </div>
+            <div id="rwi_host_country_wrap">
+              <select class="tw-select w-full" id="rwi_host_country"></select>
+            </div>
+            <div id="rwi_host_custom_wrap" style="display:none;">
+              <input type="text" class="tw-input w-full" id="rwi_host_custom" maxlength="40" placeholder="Мой сервер">
+            </div>
+            <label class="flex items-center gap-2 text-[13px] mt-3 cursor-pointer">
+              <input type="checkbox" id="rwi_host_enabled" checked style="accent-color: var(--color-brand-500);">
+              <span>Хост включён после установки</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="border-t pt-3 space-y-3" style="border-color: rgb(var(--admin-border));">
+          <div class="text-[12px] font-semibold">Нода</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[12px] text-subtle2 mb-1">Адрес ноды (для панели) <span style="color:#f43f5e;">*</span></label>
+              <input type="text" class="tw-input w-full" id="rwi_node_address" placeholder="192.0.2.1" required>
+            </div>
+            <div>
+              <label class="block text-[12px] text-subtle2 mb-1">Node Port (internal) <span style="color:#f43f5e;">*</span></label>
+              <input type="number" class="tw-input w-full" id="rwi_node_port" value="2222" min="1" max="65535" required>
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block text-[12px] text-subtle2 mb-1">Версия ноды</label>
+              <select class="tw-select w-full" id="rwi_node_image_tag">
+                <option value="latest" selected>latest (по умолчанию)</option>
+              </select>
+              <div class="text-[11px] text-muted2 mt-1">Образ <code class="font-mono">remnawave/node</code>. Релизы с GitHub.</div>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[12px] text-subtle2 mb-1">Внутреннее имя <span style="color:#f43f5e;">*</span></label>
+              <div class="flex gap-2 items-stretch">
+                <input type="text" class="tw-input flex-1 min-w-0" id="rwi_node_name"
+                       placeholder="🇷🇺 Russia FORNEX 176-213" maxlength="30" required autocomplete="off">
+                <div class="tw-dropdown relative shrink-0">
+                  <button type="button" class="tw-btn tw-btn-secondary tw-btn-icon-sm" id="rwi_flag_dropdown_btn"
+                          onclick="AdminCountries.toggleFlagDropdown(event, this);" title="Вставить флаг и страну">
+                    <i data-lucide="flag" class="w-4 h-4"></i>
+                  </button>
+                  <div id="rwi_flag_dropdown_menu"
+                       class="tw-dropdown-menu absolute right-0 mt-1 rounded-[10px] py-1.5 hidden tw-scroll"
+                       style="min-width: 220px; max-height: 280px; overflow-y: auto;
+                              background: var(--admin-bg-elevated); border: 1px solid rgb(var(--admin-border));
+                              box-shadow: 0 12px 36px rgba(0,0,0,.18); z-index: 99999;"></div>
+                </div>
+              </div>
+            </div>
+            <div>
+              <label class="block text-[12px] text-subtle2 mb-1">Страна</label>
+              <select class="tw-select w-full" id="rwi_country_code"></select>
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block text-[12px] text-subtle2 mb-1">Провайдер</label>
+              <select class="tw-select w-full" id="rwi_provider">
+                <option value="">— Не назначен</option>
+              </select>
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block text-[12px] text-subtle2 mb-1">Теги</label>
+              <div id="rwi_tags" class="rwi-tags"></div>
+              <div class="text-[11px] text-muted2 mt-1">Необязательно. Только теги, которые уже есть на нодах, не больше 10.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="border-t pt-3 space-y-3" style="border-color: rgb(var(--admin-border));">
+          <div class="text-[12px] font-semibold">SSH доступ</div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[12px] text-subtle2 mb-1">SSH host</label>
+              <input type="text" class="tw-input w-full" id="rwi_ssh_host" placeholder="как адрес ноды">
+            </div>
+            <div>
+              <label class="block text-[12px] text-subtle2 mb-1">SSH порт</label>
+              <input type="number" class="tw-input w-full" id="rwi_ssh_port" value="22" min="1" max="65535">
+            </div>
+          </div>
+          <div>
+            <label class="block text-[12px] text-subtle2 mb-1">SSH пользователь</label>
+            <input type="text" class="tw-input w-full" id="rwi_ssh_user" value="root">
+          </div>
+          <div class="flex gap-4 text-[13px]">
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input type="radio" name="rwi_auth" value="password" checked style="accent-color: var(--color-brand-500);"> Пароль
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input type="radio" name="rwi_auth" value="key" style="accent-color: var(--color-brand-500);"> Приватный ключ
+            </label>
+          </div>
+          <div id="rwi_ssh_password_wrap">
+            <label class="block text-[12px] text-subtle2 mb-1">SSH пароль</label>
+            <input type="password" class="tw-input w-full" id="rwi_ssh_password" placeholder="Не сохраняется">
+          </div>
+          <div id="rwi_ssh_key_wrap" style="display:none;">
+            <label class="block text-[12px] text-subtle2 mb-1">Приватный ключ (PEM)</label>
+            <textarea class="tw-input w-full font-mono text-[11px]" id="rwi_ssh_private_key" rows="5" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea>
+            <label class="flex items-start gap-2 mt-2.5 text-[13px] cursor-pointer">
+              <input type="checkbox" id="rwi_ssh_sudo" class="mt-0.5" style="accent-color: var(--color-brand-500);">
+              <span>
+                В начале: <code class="tw-kbd">sudo su</code> (команды от root)
+                <span class="block text-[11px] text-subtle2 mt-0.5">Нужен NOPASSWD в sudoers у SSH-пользователя</span>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div class="border-t pt-3" style="border-color: rgb(var(--admin-border));">
+          <label class="flex items-start gap-2 text-[13px] cursor-pointer">
+            <input type="checkbox" id="rwi_disable_ipv6" class="mt-0.5" style="accent-color: var(--color-brand-500);">
+            <span>
+              Отключить IPv6
+              <span class="block text-[11px] text-subtle2 mt-0.5">Запишет /etc/sysctl.d/99-disable-ipv6.conf и применит сразу. После перезагрузки IPv6 останется выключенным.</span>
+            </span>
+          </label>
+        </div>
+
+        <div class="border-t pt-3 space-y-2" style="border-color: rgb(var(--admin-border));">
+          <div class="text-[12px] font-semibold">Правила файрвола</div>
+          <div id="rwi_fw_peers" class="text-[11px] text-muted2 leading-relaxed">Адреса для файрвола…</div>
+          <div class="rwi-fw-add">
+            <select class="tw-select" id="rwi_fw_proto" aria-label="Протокол">
+              <option value="both">TCP и UDP</option>
+              <option value="tcp">TCP</option>
+              <option value="udp">UDP</option>
+            </select>
+            <input type="text" class="tw-input" id="rwi_fw_port" inputmode="numeric" placeholder="Порт" aria-label="Порт" autocomplete="off">
+            <div class="rwi-fw-scope" role="group" aria-label="Откуда">
+              <button type="button" data-scope="all" class="is-on">Отовсюду</button>
+              <button type="button" data-scope="ips">Только IP</button>
+            </div>
+            <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" id="rwi_fw_add">Добавить</button>
+          </div>
+          <input type="text" class="tw-input font-mono text-[13px]" id="rwi_fw_ips" hidden
+                 placeholder="1.1.1.1, 8.8.8.8" aria-label="IP адреса" autocomplete="off" spellcheck="false">
+          <div id="rwi_fw_list" class="rwi-fw-list"></div>
+          <div class="text-[11px] text-muted2 leading-relaxed" id="rwi_fw_hint">
+            Необязательно. Пока список пуст, файрвол на сервере не меняется.
+            Порт SSH и порт ноды, если их нет в списке, откроются по TCP для всех.
+          </div>
+        </div>
+
+        <div id="rwi_install_progress" style="display:none;" class="space-y-2 pt-2">
+          <div>
+            <div class="flex justify-between mb-1 text-[12px] text-subtle2">
+              <span id="rwi_progress_label">Прогресс</span>
+              <span id="rwi_progress_pct">0%</span>
+            </div>
+            <div class="w-full h-2 rounded-full overflow-hidden" style="background: var(--admin-bg-soft);">
+              <div id="rwi_progress_bar" class="h-full transition-all duration-300" style="width:0%; background: var(--color-brand-500);"></div>
+            </div>
+          </div>
+          <div>
+            <label class="block text-[12px] text-subtle2 mb-1">Логи установки</label>
+            <div id="rwi_install_logs" class="rounded-[8px] tw-scroll text-[11px] font-mono whitespace-pre-wrap p-3"
+                 style="max-height: 220px; overflow-y: auto; background: #0f1117; color: #4ade80; border: 1px solid rgb(var(--admin-border));"></div>
+          </div>
+        </div>
+      </form>
+    </div>
+    <div class="px-4 py-3 border-t flex justify-end gap-2 flex-wrap"
+         style="border-color: rgb(var(--admin-border)); background: var(--admin-bg-soft);">
+      <button type="button" class="tw-btn tw-btn-ghost tw-btn-sm" onclick="rwNodeInstallClose()" id="rwNodeInstallCancelBtn">Отмена</button>
+      <button type="button" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5" id="rwNodeInstallStartBtn" onclick="rwNodeInstallStart()">
+        <i data-lucide="play" class="w-3.5 h-3.5"></i> Начать установку
+      </button>
+    </div>
+  </div>
+</div>
+
+<style>
+.rwi-mode-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+.rwi-mode-tab {
+  padding: 7px 12px; border-radius: 10px; border: 1px solid rgb(var(--admin-border));
+  background: var(--admin-bg-soft); font-size: 12px; font-weight: 600;
+  color: var(--admin-text-muted); cursor: pointer;
+}
+.rwi-mode-tab.active {
+  background: rgb(var(--admin-accent) / .12);
+  border-color: rgb(var(--admin-accent) / .4);
+  color: rgb(var(--admin-accent));
+}
+.rwi-mode-pane { display: none; }
+.rwi-mode-pane.active { display: block; }
+.rwi-tpl-card {
+  border: 1px solid rgb(var(--admin-border)); border-radius: 10px; padding: 10px 12px;
+  background: var(--admin-bg-soft); transition: border-color .12s, background .12s;
+}
+.rwi-tpl-card.is-active {
+  border-color: rgb(var(--admin-accent) / .45);
+  background: rgb(var(--admin-accent) / .08);
+}
+.rwi-tpl-card.is-disabled { opacity: .45; cursor: not-allowed; }
+label.rwi-tpl-card:has(input:checked) {
+  border-color: rgb(var(--admin-accent) / .45);
+  background: rgb(var(--admin-accent) / .08);
+}
+.rwi-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.rwi-tag {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 28px; padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgb(var(--admin-border));
+  background: var(--admin-bg-soft);
+  color: var(--admin-text-muted);
+  font-size: 12px; font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  cursor: pointer;
+}
+.rwi-tag:has(input:checked) {
+  border-color: rgb(var(--admin-brand-rgb) / .45);
+  background: rgb(var(--admin-brand-rgb) / .12);
+  color: var(--admin-text-base);
+}
+.rwi-tag input { accent-color: var(--color-brand-500); }
+.rwi-fw-add {
+  display: grid;
+  grid-template-columns: 132px 88px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+.rwi-fw-scope { display: flex; gap: 4px; min-width: 0; }
+.rwi-fw-scope button {
+  flex: 1; height: 34px; padding: 0 8px;
+  border-radius: 8px; border: 1px solid rgb(var(--admin-border));
+  background: var(--admin-bg-soft); color: var(--admin-text-muted);
+  font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.rwi-fw-scope button.is-on {
+  border-color: rgb(var(--admin-brand-rgb) / .45);
+  background: rgb(var(--admin-brand-rgb) / .12);
+  color: var(--admin-text-base);
+}
+.rwi-fw-list { display: flex; flex-direction: column; gap: 6px; }
+.rwi-fw-list:empty { display: none; }
+.rwi-fw-rule {
+  display: flex; align-items: center; gap: 8px;
+  min-height: 34px; padding: 4px 6px 4px 10px;
+  border-radius: 10px; border: 1px solid rgb(var(--admin-border));
+  background: var(--admin-bg-soft);
+}
+.rwi-fw-proto {
+  flex-shrink: 0; font-size: 11px; font-weight: 700;
+  letter-spacing: .02em; color: var(--color-brand-500);
+  min-width: 72px;
+}
+.rwi-fw-port {
+  flex-shrink: 0; font-size: 13px; font-weight: 650;
+  font-variant-numeric: tabular-nums; color: var(--admin-text-base);
+  min-width: 42px;
+}
+.rwi-fw-src {
+  flex: 1; min-width: 0; font-size: 12px; color: var(--admin-text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.rwi-fw-x {
+  flex-shrink: 0; width: 26px; height: 26px; border: 0; border-radius: 7px;
+  background: transparent; color: var(--admin-text-subtle); cursor: pointer; font-size: 16px;
+}
+.rwi-fw-x:hover { background: rgb(244 63 94 / .12); color: #e11d48; }
+@media (max-width: 640px) {
+  .rwi-fw-add { grid-template-columns: 1fr 88px; }
+  .rwi-fw-scope, #rwi_fw_add { grid-column: 1 / -1; }
+}
+</style>
+
+<script src="{{ url_for('admin.admin_static', filename='js/admin_info.js') }}?v={{ pwa_cache_version }}"></script>
+<script src="{{ url_for('admin.admin_static', filename='info/remnanode_compose.js') }}?v={{ pwa_cache_version }}"></script>
+<script src="{{ url_for('admin.admin_static', filename='info/rw_node_noob_install.js') }}?v={{ pwa_cache_version }}"></script>
+<script src="{{ url_for('admin.admin_static', filename='js/admin_countries.js') }}?v={{ pwa_cache_version }}"></script>
+<script>
+/* ────────────────────────────────────────────────────────────────────────── */
+/* Forматтеры                                                                  */
+/* ────────────────────────────────────────────────────────────────────────── */
+
+function rwFmtBitsPerSec(bps) {
+  bps = Number(bps) || 0;
+  if (bps < 1000)            return { value: Math.round(bps).toString(),       unit: 'bps' };
+  if (bps < 1_000_000)       return { value: Math.round(bps / 1e3).toString(), unit: 'Kbps' };
+  if (bps < 1_000_000_000)   return { value: Math.round(bps / 1e6).toString(), unit: 'Mbps' };
+  return                            { value: (bps / 1e9).toFixed(2),           unit: 'Gbps' };
+}
+
+/** Накопительные байты (SI: KB/MB/GB/TB как в панели Remnawave) */
+function rwFmtBytesSI(bytes) {
+  bytes = Number(bytes);
+  if (!bytes || bytes < 0 || !isFinite(bytes)) return null;
+  const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  let v = bytes;
+  while (v >= 1000 && i < u.length - 1) {
+    v /= 1000;
+    i++;
+  }
+  if (i === 0) return Math.round(v) + ' B';
+  const decimals = i >= 3 ? 2 : (i >= 2 ? 1 : 0);
+  const t = Math.round(v * Math.pow(10, decimals)) / Math.pow(10, decimals);
+  return t + ' ' + u[i];
+}
+
+/** Компактный формат для сводки (короткая плашка «Потребление») */
+function rwFmtBytesSIShort(bytes) {
+  bytes = Number(bytes);
+  if (!bytes || bytes < 0 || !isFinite(bytes)) return '—';
+  if (bytes >= 1e12) {
+    const tb = bytes / 1e12;
+    return (tb >= 100 ? Math.round(tb) : Math.round(tb * 10) / 10) + ' TB';
+  }
+  if (bytes >= 1e9) {
+    const gb = bytes / 1e9;
+    return (gb >= 100 ? Math.round(gb) : Math.round(gb * 10) / 10) + ' GB';
+  }
+  return rwFmtBytesSI(bytes) || '—';
+}
+
+function rwBuildBandwidthBreakdownHtml(agg) {
+  if (!agg) return '';
+  const tbps = agg.total_bandwidth_bps || 0;
+  const ifaceRx = Number(agg.interface_rx_total || 0);
+  const ifaceTx = Number(agg.interface_tx_total || 0);
+  const ifaceSum = Number(agg.interface_total_bytes || 0) || (ifaceRx + ifaceTx);
+  const hasIfaceAgg = ifaceSum > 0;
+  const hasRt = tbps > 1e-3;
+
+  if (!hasRt && !hasIfaceAgg) {
+    return '<span class="rw-bd-muted">Σ без realtime</span>';
+  }
+
+  let speedsHtml = '';
+  if (hasRt) {
+    const up = rwFmtBitsPerSec(agg.total_upload_bps || 0);
+    const dn = rwFmtBitsPerSec(agg.total_download_bps || 0);
+    speedsHtml = `
+      <div class="rw-bandwidth-bd-speeds">
+        <span class="rw-bd-item" title="Текущая скорость приёма (realtime)">
+          <i data-lucide="arrow-down" class="w-2.5 h-2.5 shrink-0" style="color:#10b981;"></i>
+          <span>RX <b>${dn.value}</b><span class="rw-bd-unit">${dn.unit}</span></span>
+        </span>
+        <span class="rw-bd-item" title="Текущая скорость передачи (realtime)">
+          <i data-lucide="arrow-up" class="w-2.5 h-2.5 shrink-0" style="color:var(--color-brand-500);"></i>
+          <span>TX <b>${up.value}</b><span class="rw-bd-unit">${up.unit}</span></span>
+        </span>
+      </div>`;
+  }
+
+  let totalsHtml = '';
+  if (hasIfaceAgg) {
+    const rxT = rwFmtBytesSIShort(ifaceRx);
+    const txT = rwFmtBytesSIShort(ifaceTx);
+    const sumT = rwFmtBytesSIShort(ifaceSum);
+    const tip = `Накопительно по интерфейсам всех нод: RX ${rwFmtBytesSI(ifaceRx) || '—'}, TX ${rwFmtBytesSI(ifaceTx) || '—'}, всего ${rwFmtBytesSI(ifaceSum) || '—'}`;
+    totalsHtml = `
+      <div class="rw-bandwidth-bd-totals" title="${rwEscHtml(tip)}">
+        <span class="rw-bd-total"><span class="rw-bd-lbl">↓</span>${rwEscHtml(rxT)}</span>
+        <span class="rw-bd-total"><span class="rw-bd-lbl">↑</span>${rwEscHtml(txT)}</span>
+        <span class="rw-bd-total rw-bd-total-sum"><span class="rw-bd-lbl">Σ</span>${rwEscHtml(sumT)}</span>
+      </div>`;
+  }
+
+  return speedsHtml + totalsHtml;
+}
+
+/** Накопительные байты из метрик Prometheus/Xray (IEC KiB/MiB…) */
+function rwFmtBytesIEC(bytes) {
+  bytes = Number(bytes);
+  if (!bytes || bytes < 0 || !isFinite(bytes)) return null;
+  const u = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+  let i = 0;
+  let v = bytes;
+  while (v >= 1024 && i < u.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  if (i === 0) return Math.round(v) + ' B';
+  const t = Math.round(v * 100) / 100;
+  return t + ' ' + u[i];
+}
+
+function rwFmtNumber(n) {
+  if (n === null || n === undefined) return '0';
+  try { return Number(n).toLocaleString('ru-RU'); } catch (e) { return String(n); }
+}
+
+function rwLoadColor(p) {
+  p = Number(p) || 0;
+  if (p >= 80) return '#f43f5e';
+  if (p >= 65) return '#f59e0b';
+  return 'var(--color-brand-500)';
+}
+
+function rwSecretFromUrl() {
+  const parts = window.location.pathname.split('/').filter(Boolean);
+  return parts.length > 0 ? parts[0] : '';
+}
+
+function rwCountryDisplay(code) {
+  if (typeof AdminCountries !== 'undefined' && AdminCountries.label) {
+    return AdminCountries.label(code);
+  }
+  return String(code || '').toUpperCase();
+}
+
+function rwFmtRenewalDate(iso) {
+  const s = String(iso || '');
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[3]}.${m[2]}.${m[1]}` : s;
+}
+
+function rwProviderFaviconHtml(provider, sizeClass) {
+  const link = provider && provider.favicon_link ? String(provider.favicon_link) : '';
+  const cls = sizeClass || 'w-3.5 h-3.5';
+  if (link) {
+    return `<img src="${rwEscHtml(link)}" alt="" class="${cls} rounded-sm object-contain shrink-0 rw-provider-favicon" referrerpolicy="no-referrer" onerror="this.classList.add('is-broken')">`;
+  }
+  return `<span class="inline-block w-1.5 h-1.5 rounded-full shrink-0" style="background:#94a3b8;"></span>`;
+}
+
+function rwProviderOptionsHtml(selectedUuid) {
+  const sel = selectedUuid ? String(selectedUuid) : '';
+  let html = `<option value="">— Не назначен</option>`;
+  for (const p of (Array.isArray(_rwProviders) ? _rwProviders : [])) {
+    const uid = String(p.uuid || '');
+    if (!uid) continue;
+    html += `<option value="${rwEscHtml(uid)}"${uid === sel ? ' selected' : ''}>${rwEscHtml(p.name || uid)}</option>`;
+  }
+  return html;
+}
+
+/* ────────────────────────────────────────────────────────────────────────── */
+/* Toasts                                                                       */
+/* ────────────────────────────────────────────────────────────────────────── */
+
+function rwToast(message, kind) {
+  // Inline-toast в стиле settings_servers.html.
+  // kind ∈ {success, error, warning, info}
+  kind = kind || 'success';
+  const el = document.createElement('div');
+  const isErr = (kind === 'error');
+  const isWarn = (kind === 'warning');
+  el.className = 'tw-toast tw-toast-' + (isErr ? 'error' : 'success');
+  const icon = isErr ? 'alert-triangle' : (isWarn ? 'alert-circle' : 'check-circle-2');
+  el.innerHTML = `<i data-lucide="${icon}" class="w-4 h-4"></i><span></span>`;
+  el.querySelector('span').textContent = message;
+  document.body.appendChild(el);
+  if (window.lucide && lucide.createIcons) lucide.createIcons();
+  setTimeout(() => { el.style.transition = 'opacity .3s'; el.style.opacity = '0'; }, 2700);
+  setTimeout(() => { el.remove(); }, 3100);
+}
+
+/* ────────────────────────────────────────────────────────────────────────── */
+/* Рендер карточки ноды                                                         */
+/* ────────────────────────────────────────────────────────────────────────── */
+
+function rwFmtRenewalBadge(node) {
+  if (!node || !node.renewal_date) return '';
+  const days = Number(node.renewal_days_left);
+  if (node.renewal_soon) {
+    const label = days === 0
+      ? 'Скоро ожидается продление — сегодня'
+      : `Скоро ожидается продление — через ${days} дн.`;
+    return `<div class="rw-renewal-badge"><i data-lucide="calendar-clock" class="w-3 h-3"></i>${label}</div>`;
+  }
+  if (node.renewal_overdue) {
+    const overdue = Math.abs(days);
+    const word = overdue === 1 ? 'день' : (overdue >= 2 && overdue <= 4 ? 'дня' : 'дней');
+    return `<div class="rw-renewal-badge"><i data-lucide="alert-circle" class="w-3 h-3"></i>Продление просрочено на ${overdue} ${word}</div>`;
+  }
+  return '';
+}
+
+function rwNodeCardClasses(node) {
+  const classes = ['tw-surface', 'rounded-[var(--radius-card)]', 'p-3', 'flex', 'flex-col'];
+  if (node && node.renewal_soon) classes.push('rw-node-renewal-soon');
+  if (node && node.renewal_overdue) classes.push('rw-node-renewal-overdue');
+  return classes.join(' ');
+}
+
+const RW_NODES_SORT_KEY = 'rw_nodes_sort';
+
+function rwCmpNodeName(a, b) {
+  return String(a.name || '').localeCompare(String(b.name || ''), 'ru');
+}
+
+function rwNodeUsersCount(n) {
+  return Number(n?.connected_users ?? n?.users_online ?? 0) || 0;
+}
+
+/** Нагрузка сервера: очередь процессов (loadAvg/ядра), RAM, сеть */
+function rwNodeLoadScore(n) {
+  const load = Number(n?.load_avg_1);
+  const cores = Number(n?.cpu_count);
+  const ram = Number(n?.memory_usage);
+  const netBps = (Number(n?.network_upload || 0) + Number(n?.network_download || 0)) * 8;
+  const loadVal = Number.isFinite(load) && cores > 0
+    ? (load / cores) * 100
+    : (Number.isFinite(load) ? load * 100 : 0);
+  const ramVal = Number.isFinite(ram) ? ram : 0;
+  return Math.max(loadVal, ramVal) * 1000 + (loadVal + ramVal) * 10 + netBps / 1e6;
+}
+
+function rwSortNodes(nodes, mode) {
+  if (!Array.isArray(nodes)) return [];
+  const copy = nodes.slice();
+  const sortMode = mode || 'renewal';
+
+  if (sortMode === 'online') {
+    copy.sort((a, b) => {
+      const ua = rwNodeUsersCount(a);
+      const ub = rwNodeUsersCount(b);
+      if (ua !== ub) return ub - ua;
+      return rwCmpNodeName(a, b);
+    });
+    return copy;
+  }
+
+  if (sortMode === 'load') {
+    copy.sort((a, b) => {
+      const la = rwNodeLoadScore(a);
+      const lb = rwNodeLoadScore(b);
+      if (la !== lb) return lb - la;
+      return rwCmpNodeName(a, b);
+    });
+    return copy;
+  }
+
+  copy.sort((a, b) => {
+    const ad = a.renewal_date || '';
+    const bd = b.renewal_date || '';
+    if (ad && bd) {
+      if (ad !== bd) return ad < bd ? -1 : 1;
+      return rwCmpNodeName(a, b);
+    }
+    if (ad && !bd) return -1;
+    if (!ad && bd) return 1;
+    return rwCmpNodeName(a, b);
+  });
+  return copy;
+}
+
+function rwEscHtml(s) {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+let _rwRenewalEditUuid = null;
+
+function rwDefaultRenewalInputDate(node) {
+  if (node && node.renewal_date) return node.renewal_date;
+  const d = new Date();
+  d.setDate(d.getDate() + 30);
+  return d.toISOString().slice(0, 10);
+}
+
+function rwRenewalCloseModal() {
+  const m = document.getElementById('rwRenewalModal');
+  if (!m) return;
+  m.classList.remove('is-open');
+  m.setAttribute('aria-hidden', 'true');
+  m.style.setProperty('display', 'none', 'important');
+  _rwRenewalEditUuid = null;
+  if (!document.querySelector('.tw-modal.is-open')) {
+    document.body.style.overflow = '';
+  }
+}
+
+function rwRenewalOpenModal(uuid, ev) {
+  if (ev) {
+    ev.preventDefault();
+    ev.stopPropagation();
+  }
+  const node = _rwAllNodes.find(n => n.uuid === uuid);
+  if (!node) return;
+  _rwRenewalEditUuid = uuid;
+  const nameEl = document.getElementById('rwRenewalNodeName');
+  const inp = document.getElementById('rwRenewalDateInput');
+  if (nameEl) nameEl.textContent = node.name || '—';
+  if (inp) inp.value = rwDefaultRenewalInputDate(node);
+  const m = document.getElementById('rwRenewalModal');
+  if (!m) return;
+  m.classList.add('is-open');
+  m.setAttribute('aria-hidden', 'false');
+  document.body.style.overflow = 'hidden';
+  m.style.setProperty('display', 'flex', 'important');
+  m.style.setProperty('opacity', '1', 'important');
+  m.style.setProperty('visibility', 'visible', 'important');
+  m.style.setProperty('pointer-events', 'auto', 'important');
+  if (window.lucide && lucide.createIcons) lucide.createIcons();
+  if (inp) {
+    setTimeout(() => {
+      inp.focus();
+      try { inp.showPicker(); } catch (_) { /* Safari */ }
+    }, 50);
+  }
+}
+
+async function rwSaveRenewalDate() {
+  const uuid = _rwRenewalEditUuid;
+  if (!uuid) return;
+  const inp = document.getElementById('rwRenewalDateInput');
+  const btnEl = document.getElementById('rwRenewalSaveBtn');
+  if (!inp || !inp.value) {
+    rwToast('Выберите дату', 'warning');
+    return;
+  }
+  const node = _rwAllNodes.find(n => n.uuid === uuid);
+  const original = btnEl ? btnEl.innerHTML : '';
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.innerHTML = '<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i> Сохранение…';
+    if (window.lucide && lucide.createIcons) lucide.createIcons();
+  }
+  try {
+    const secret = rwSecretFromUrl();
+    const r = await fetch(`/${secret}/api/remnawave/nodes/${uuid}/renewal-date`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ date: inp.value, name: node ? node.name : '' }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!data.ok) {
+      rwToast('❌ ' + (data.error || 'Ошибка'), 'error');
+      return;
+    }
+    const idx = _rwAllNodes.findIndex(n => n.uuid === uuid);
+    if (idx >= 0) {
+      _rwAllNodes[idx].name = data.name;
+      _rwAllNodes[idx].renewal_date = data.renewal_date;
+      _rwAllNodes[idx].renewal_days_left = data.renewal_days_left;
+      _rwAllNodes[idx].renewal_soon = !!data.renewal_soon;
+      _rwAllNodes[idx].renewal_overdue = !!data.renewal_overdue;
+    }
+    rwRenewalCloseModal();
+    rwUpdateNodesGrid(_rwAllNodes);
+    rwToast('✅ Дата продления обновлена', 'success');
+  } catch (e) {
+    rwToast('Сеть: ' + e.message, 'error');
+  } finally {
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.innerHTML = original;
+      if (window.lucide && lucide.createIcons) lucide.createIcons();
+    }
+  }
+}
+
+let _rwNameEditUuid = null;
+let _rwNameHosts = [];
+let _rwNameApplying = false;
+let _rwNameCountriesReady = false;
+
+function rwNameRenewalBlock(name) {
+  const m = String(name || '').match(/\[\d{2}\.\d{2}\.\d{4}\]/);
+  return m ? m[0] : '';
+}
+
+function rwNameWithRenewal(base, originalName) {
+  const block = rwNameRenewalBlock(originalName);
+  let text = String(base || '').trim();
+  if (block && text.indexOf(block) === -1) {
+    const room = RWI_NODE_NAME_MAX - block.length - 1;
+    if (room >= 3) text = text.slice(0, room).replace(/\s+$/, '') + ' ' + block;
+  }
+  return text.slice(0, RWI_NODE_NAME_MAX);
+}
+
+function rwNameInitCountries(code) {
+  const sel = document.getElementById('rwNameCountry');
+  const nameEl = document.getElementById('rwNameInput');
+  const menu = document.getElementById('rwNameFlagMenu');
+  if (!sel || !nameEl || typeof AdminCountries === 'undefined') return;
+  if (!_rwNameCountriesReady) {
+    AdminCountries.fillFlagMenu(menu, function (pick) {
+      const node = _rwAllNodes.find(n => n.uuid === _rwNameEditUuid);
+      nameEl.value = rwNameWithRenewal((pick.flag + ' ' + pick.name).trim(), node && node.name);
+      nameEl.dataset.manual = '1';
+      if (pick.code) {
+        _rwNameApplying = true;
+        sel.value = pick.code;
+        _rwNameApplying = false;
+      }
+      nameEl.focus();
+    });
+    sel.addEventListener('change', function () {
+      if (_rwNameApplying) return;
+      const node = _rwAllNodes.find(n => n.uuid === _rwNameEditUuid);
+      const label = typeof AdminCountries !== 'undefined' ? AdminCountries.label(sel.value) : sel.value;
+      nameEl.value = rwNameWithRenewal(label, node && node.name);
+      nameEl.dataset.manual = '1';
+    });
+    nameEl.addEventListener('input', function () {
+      nameEl.dataset.manual = nameEl.value.trim() ? '1' : '';
+    });
+    _rwNameCountriesReady = true;
+  }
+  _rwNameApplying = true;
+  AdminCountries.fillSelect(sel, code || 'XX');
+  _rwNameApplying = false;
+}
+
+function rwNameHostPlural(n, one, few, many) {
+  const n10 = n % 10;
+  const n100 = n % 100;
+  if (n10 === 1 && n100 !== 11) return one;
+  if (n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14)) return few;
+  return many;
+}
+
+function rwNameClearHosts() {
+  _rwNameHosts = [];
+  const box = document.getElementById('rwNameHosts');
+  const list = document.getElementById('rwNameHostsList');
+  if (box) box.classList.add('hidden');
+  if (list) list.replaceChildren();
+}
+
+function rwNamePortText(value) {
+  const n = parseInt(value, 10);
+  return Number.isFinite(n) && n > 0 ? String(n) : '';
+}
+
+function rwNameSyncHostRow(row) {
+  const addrEl = row.querySelector('.rw-name-host-addr');
+  const portEl = row.querySelector('.rw-name-host-port');
+  const addr = (addrEl && addrEl.value || '').trim();
+  const port = rwNamePortText(portEl && portEl.value);
+  const dirty = addr !== (row.dataset.address || '') || port !== (row.dataset.port || '');
+  row.classList.toggle('is-dirty', dirty);
+  const reset = row.querySelector('.rw-name-host-reset');
+  if (reset) reset.hidden = !dirty;
+}
+
+function rwNameRenderHosts() {
+  const box = document.getElementById('rwNameHosts');
+  const list = document.getElementById('rwNameHostsList');
+  const countEl = document.getElementById('rwNameHostsCount');
+  if (!box || !list) return;
+  if (!_rwNameHosts.length) {
+    box.classList.add('hidden');
+    list.replaceChildren();
+    return;
+  }
+  box.classList.remove('hidden');
+  if (countEl) countEl.textContent = String(_rwNameHosts.length);
+  list.replaceChildren();
+  _rwNameHosts.forEach((host) => {
+    const row = document.createElement('div');
+    row.className = 'rw-name-host';
+    row.dataset.uuid = host.uuid || '';
+    row.dataset.address = host.address || '';
+    row.dataset.port = rwNamePortText(host.port);
+    row.dataset.remark = host.remark || '';
+
+    const meta = document.createElement('div');
+    meta.className = 'rw-name-host-meta';
+    const remark = document.createElement('div');
+    remark.className = 'rw-name-host-remark';
+    remark.textContent = host.remark || 'без названия';
+    if (host.remark) remark.title = host.remark;
+    meta.appendChild(remark);
+    const bits = [];
+    if (host.is_disabled) bits.push('выключен');
+    if (host.is_hidden) bits.push('скрыт');
+    if (host.other_nodes) {
+      bits.push('ещё на ' + host.other_nodes + ' ' + rwNameHostPlural(host.other_nodes, 'ноде', 'нодах', 'нодах'));
+    }
+    if (bits.length) {
+      const extra = document.createElement('div');
+      extra.className = 'rw-name-host-extra';
+      extra.textContent = bits.join(' · ');
+      meta.appendChild(extra);
+    }
+
+    const addr = document.createElement('input');
+    addr.type = 'text';
+    addr.className = 'tw-input rw-name-host-addr';
+    addr.value = host.address || '';
+    addr.maxLength = 255;
+    addr.autocomplete = 'off';
+    addr.spellcheck = false;
+    addr.setAttribute('aria-label', 'Адрес ' + (host.remark || 'хоста'));
+
+    const port = document.createElement('input');
+    port.type = 'number';
+    port.className = 'tw-input rw-name-host-port';
+    port.min = '1';
+    port.max = '65535';
+    port.step = '1';
+    port.inputMode = 'numeric';
+    port.value = rwNamePortText(host.port);
+    port.setAttribute('aria-label', 'Порт ' + (host.remark || 'хоста'));
+
+    const reset = document.createElement('button');
+    reset.type = 'button';
+    reset.className = 'tw-btn tw-btn-ghost tw-btn-icon-sm rw-name-host-reset';
+    reset.title = 'Вернуть адрес и порт';
+    reset.hidden = true;
+    reset.innerHTML = '<i data-lucide="undo-2" class="w-3.5 h-3.5"></i>';
+    reset.addEventListener('click', function () {
+      addr.value = row.dataset.address || '';
+      port.value = row.dataset.port || '';
+      rwNameSyncHostRow(row);
+    });
+    addr.addEventListener('input', function () { rwNameSyncHostRow(row); });
+    port.addEventListener('input', function () { rwNameSyncHostRow(row); });
+
+    row.append(meta, addr, port, reset);
+    list.appendChild(row);
+  });
+  if (window.lucide && lucide.createIcons) lucide.createIcons();
+}
+
+async function rwNameLoadHosts(uuid) {
+  const box = document.getElementById('rwNameHosts');
+  const list = document.getElementById('rwNameHostsList');
+  if (!box || !list) return;
+  box.classList.add('hidden');
+  list.replaceChildren();
+  try {
+    const secret = rwSecretFromUrl();
+    const r = await fetch('/' + secret + '/api/remnawave/nodes/' + encodeURIComponent(uuid) + '/hosts', {
+      headers: { 'X-Requested-With': 'fetch' },
+    });
+    const data = await r.json().catch(() => ({}));
+    if (_rwNameEditUuid !== uuid) return;
+    if (!data.ok) {
+      rwToast(data.error || 'Хосты ноды не загрузились', 'warning');
+      return;
+    }
+    _rwNameHosts = Array.isArray(data.hosts) ? data.hosts : [];
+    rwNameRenderHosts();
+  } catch (e) {
+    if (_rwNameEditUuid !== uuid) return;
+    rwToast('Хосты ноды не загрузились', 'warning');
+  }
+}
+
+function rwNameApplyAddressToHosts() {
+  const addrEl = document.getElementById('rwNameAddress');
+  const address = (addrEl && addrEl.value || '').trim();
+  if (address.length < 2) {
+    rwToast('Сначала укажите адрес ноды', 'warning');
+    return;
+  }
+  const rows = document.querySelectorAll('#rwNameHostsList .rw-name-host');
+  if (!rows.length) return;
+  rows.forEach(function (row) {
+    const input = row.querySelector('.rw-name-host-addr');
+    if (input) input.value = address;
+    rwNameSyncHostRow(row);
+  });
+  rwToast('Адрес подставлен. Порты не менялись, сохранятся только изменённые хосты.', 'success');
+}
+
+function rwNameCollectHostEdits() {
+  const rows = document.querySelectorAll('#rwNameHostsList .rw-name-host');
+  const out = [];
+  for (const row of rows) {
+    const addr = (row.querySelector('.rw-name-host-addr').value || '').trim();
+    const portText = rwNamePortText(row.querySelector('.rw-name-host-port').value);
+    if (addr === (row.dataset.address || '') && portText === (row.dataset.port || '')) continue;
+    const remark = row.dataset.remark || 'хост';
+    const port = parseInt(portText, 10);
+    if (addr.length < 2) {
+      rwToast('Адрес хоста «' + remark + '» короче 2 символов', 'warning');
+      return null;
+    }
+    if (!Number.isFinite(port) || port < 1 || port > 65535) {
+      rwToast('Порт хоста «' + remark + '» — от 1 до 65535', 'warning');
+      return null;
+    }
+    out.push({
+      uuid: row.dataset.uuid,
+      remark: remark,
+      address: addr,
+      port: port,
+    });
+  }
+  return out;
+}
+
+function rwNameCloseModal() {
+  const m = document.getElementById('rwNameModal');
+  if (!m) return;
+  m.classList.remove('is-open');
+  m.setAttribute('aria-hidden', 'true');
+  m.style.setProperty('display', 'none', 'important');
+  const menu = document.getElementById('rwNameFlagMenu');
+  if (menu) menu.classList.add('hidden');
+  _rwNameEditUuid = null;
+  rwNameClearHosts();
+  if (!document.querySelector('.tw-modal.is-open')) {
+    document.body.style.overflow = '';
+  }
+}
+
+function rwNamePortValue(port) {
+  const n = parseInt(port, 10);
+  return Number.isFinite(n) && n > 0 ? String(n) : '';
+}
+
+function rwNameOpenModal(uuid, ev) {
+  if (ev) {
+    ev.preventDefault();
+    ev.stopPropagation();
+  }
+  const node = _rwAllNodes.find(n => n.uuid === uuid);
+  if (!node) return;
+  _rwNameEditUuid = uuid;
+  const nameEl = document.getElementById('rwNameInput');
+  const addrEl = document.getElementById('rwNameAddress');
+  const portEl = document.getElementById('rwNamePort');
+  const socksEl = document.getElementById('rwNameSocks');
+  if (nameEl) {
+    nameEl.value = node.name || '';
+    nameEl.dataset.manual = nameEl.value.trim() ? '1' : '';
+  }
+  if (addrEl) addrEl.value = node.address || '';
+  if (portEl) portEl.value = rwNamePortValue(node.port);
+  if (socksEl) socksEl.value = node.proxy_url || '';
+  rwNameInitCountries(node.country_code || 'XX');
+  const m = document.getElementById('rwNameModal');
+  if (!m) return;
+  m.classList.add('is-open');
+  m.setAttribute('aria-hidden', 'false');
+  document.body.style.overflow = 'hidden';
+  m.style.setProperty('display', 'flex', 'important');
+  m.style.setProperty('opacity', '1', 'important');
+  m.style.setProperty('visibility', 'visible', 'important');
+  m.style.setProperty('pointer-events', 'auto', 'important');
+  if (window.lucide && lucide.createIcons) lucide.createIcons();
+  rwNameLoadHosts(uuid);
+  if (addrEl) setTimeout(() => addrEl.focus(), 50);
+}
+
+async function rwNameApplyGeo() {
+  const node = _rwAllNodes.find(n => n.uuid === _rwNameEditUuid);
+  if (!node) return;
+  const addrEl = document.getElementById('rwNameAddress');
+  const ip = rwExtractNodeIp(addrEl && addrEl.value);
+  if (!ip) {
+    rwToast('Для Geo нужен IP-адрес ноды', 'warning');
+    return;
+  }
+  const btn = document.getElementById('rwNameGeoBtn');
+  const original = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i> Geo…';
+    if (window.lucide && lucide.createIcons) lucide.createIcons();
+  }
+  try {
+    const secret = rwSecretFromUrl();
+    const r = await fetch(`/${secret}/api/ip_lookup?ip=${encodeURIComponent(ip)}`, {
+      headers: { 'X-Requested-With': 'fetch' },
+    });
+    const data = await r.json();
+    if (!data || !data.ok || !data.info || !data.info.code) {
+      rwToast('Страна по IP не определилась', 'warning');
+      return;
+    }
+    const sel = document.getElementById('rwNameCountry');
+    const nameEl = document.getElementById('rwNameInput');
+    let code = String(data.info.code).toUpperCase().slice(0, 2);
+    if (sel && !Array.from(sel.options).some(o => o.value === code)) code = 'XX';
+    if (sel) {
+      _rwNameApplying = true;
+      sel.value = code;
+      _rwNameApplying = false;
+    }
+    if (nameEl) {
+      const asnName = data.info.asn && data.info.asn.name;
+      nameEl.value = rwNameWithRenewal(rwAutoNodeName(code, asnName, ip), node.name);
+      nameEl.dataset.manual = '';
+    }
+  } catch (e) {
+    rwToast('Сеть: ' + e.message, 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = original;
+      if (window.lucide && lucide.createIcons) lucide.createIcons();
+    }
+  }
+}
+
+async function rwSaveNodeName() {
+  const uuid = _rwNameEditUuid;
+  if (!uuid) return;
+  const nameEl = document.getElementById('rwNameInput');
+  const sel = document.getElementById('rwNameCountry');
+  const addrEl = document.getElementById('rwNameAddress');
+  const portEl = document.getElementById('rwNamePort');
+  const socksEl = document.getElementById('rwNameSocks');
+  const btnEl = document.getElementById('rwNameSaveBtn');
+  const node = _rwAllNodes.find(n => n.uuid === uuid);
+  const hadProxy = !!(node && node.proxy_url);
+  const name = (nameEl && nameEl.value || '').trim();
+  const address = (addrEl && addrEl.value || '').trim();
+  const port = parseInt(portEl && portEl.value, 10);
+  const proxy = (socksEl && socksEl.value || '').trim();
+  if (name.length < 3) {
+    rwToast('Имя не короче 3 символов', 'warning');
+    return;
+  }
+  if (name.length > RWI_NODE_NAME_MAX) {
+    rwToast('Имя длиннее 30 символов', 'warning');
+    return;
+  }
+  if (address.length < 2) {
+    rwToast('Укажите IP или хост', 'warning');
+    return;
+  }
+  if (!Number.isFinite(port) || port < 1 || port > 65535) {
+    rwToast('Порт от 1 до 65535', 'warning');
+    return;
+  }
+  if (proxy && !/^socks5:\/\/(?:[^:@/\s]+(?::[^@/\s]*)?@)?[^:@/\s]+:\d{1,5}$/.test(proxy)) {
+    rwToast('SOCKS в формате socks5://хост:порт', 'warning');
+    return;
+  }
+  const hostEdits = rwNameCollectHostEdits();
+  if (hostEdits === null) return;
+  const original = btnEl ? btnEl.innerHTML : '';
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.innerHTML = '<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i> Сохранение…';
+    if (window.lucide && lucide.createIcons) lucide.createIcons();
+  }
+  try {
+    const secret = rwSecretFromUrl();
+    const r = await fetch(`/${secret}/api/remnawave/nodes/${uuid}/name`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        name: name,
+        country_code: sel ? sel.value : '',
+        address: address,
+        port: port,
+        proxy_url: proxy,
+        clear_proxy: hadProxy && !proxy,
+        hosts: hostEdits,
+      }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!data.ok) {
+      rwToast(data.error || 'Ошибка', 'error');
+      return;
+    }
+    const idx = _rwAllNodes.findIndex(n => n.uuid === uuid);
+    if (idx >= 0) {
+      _rwAllNodes[idx].name = data.name;
+      if (data.country_code) _rwAllNodes[idx].country_code = data.country_code;
+      _rwAllNodes[idx].address = data.address || address;
+      _rwAllNodes[idx].port = data.port || port;
+      _rwAllNodes[idx].proxy_url = data.proxy_url || '';
+      _rwAllNodes[idx].renewal_date = data.renewal_date;
+      _rwAllNodes[idx].renewal_days_left = data.renewal_days_left;
+      _rwAllNodes[idx].renewal_soon = !!data.renewal_soon;
+      _rwAllNodes[idx].renewal_overdue = !!data.renewal_overdue;
+    }
+    rwNameCloseModal();
+    rwUpdateNodesGrid(_rwAllNodes);
+    const failed = Array.isArray(data.hosts_failed) ? data.hosts_failed : [];
+    if (failed.length) {
+      const names = failed.map(function (item) { return item.remark || 'хост'; }).join(', ');
+      rwToast('Нода сохранена. Не обновились хосты: ' + names, 'warning');
+    } else if (data.hosts_updated) {
+      const n = data.hosts_updated;
+      rwToast('Нода и ' + n + ' ' + rwNameHostPlural(n, 'хост', 'хоста', 'хостов') + ' обновлены', 'success');
+    } else {
+      rwToast('Нода обновлена', 'success');
+    }
+  } catch (e) {
+    rwToast('Сеть: ' + e.message, 'error');
+  } finally {
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.innerHTML = original;
+      if (window.lucide && lucide.createIcons) lucide.createIcons();
+    }
+  }
+}
+
+function rwBuildNodeCard(node) {
+  const uuid = node.uuid || '';
+  const name = node.name || 'Без имени';
+  const addr = node.address ? `${node.address}${node.port ? ':' + node.port : ''}` : '';
+  const isDisabled = !!node.is_disabled;
+  const isOnline = node.is_connected === true;
+  const isConnecting = node.is_connecting === true;
+
+  const usersCount = node.connected_users ?? node.users_online ?? 0;
+  const usersCountLabel = rwFmtNumber(Math.round(Number(usersCount) || 0));
+
+  // Status chip
+  let statusChip;
+  if (isDisabled) {
+    statusChip = `<span class="tw-chip" style="background: rgb(148 163 184 / .15); color:#94a3b8; border:1px solid rgb(148 163 184 / .25);">
+                    <i data-lucide="pause-circle" class="w-3 h-3"></i> Выключена
+                  </span>`;
+  } else if (isOnline) {
+    statusChip = `<span class="rw-node-online-chip" title="Онлайн на ноде">${usersCountLabel}</span>`;
+  } else if (isConnecting) {
+    statusChip = `<span class="tw-chip" style="background: rgb(245 158 11 / .15); color:#f59e0b; border:1px solid rgb(245 158 11 / .25);">
+                    <i data-lucide="loader-2" class="w-3 h-3 animate-spin"></i> Подключение
+                  </span>`;
+  } else {
+    statusChip = `<span class="tw-chip" style="background: rgb(244 63 94 / .15); color:#f43f5e; border:1px solid rgb(244 63 94 / .25);">
+                    <i data-lucide="x-circle" class="w-3 h-3"></i> Офлайн
+                  </span>`;
+  }
+
+  // Status dot
+  const dotColor = isDisabled ? '#94a3b8' : (isOnline ? '#10b981' : '#f43f5e');
+
+  // Очередь процессов (loadAvg) / RAM
+  const load1 = (node.load_avg_1 !== null && node.load_avg_1 !== undefined) ? Number(node.load_avg_1) : null;
+  const load5 = (node.load_avg_5 !== null && node.load_avg_5 !== undefined) ? Number(node.load_avg_5) : null;
+  const load15 = (node.load_avg_15 !== null && node.load_avg_15 !== undefined) ? Number(node.load_avg_15) : null;
+  const ramVal = (node.memory_usage !== null && node.memory_usage !== undefined) ? Number(node.memory_usage) : null;
+  const cpuCount = node.cpu_count || null;
+  const ramTotal = node.total_ram || null;
+
+  const metric = (label, val, sub, icon) => {
+    const has = val !== null && val !== undefined && !isNaN(Number(val));
+    const num = has ? Number(val) : 0;
+    const display = has ? `${num.toFixed(1)}<span class="text-[11px] text-muted2 font-normal">%</span>` : '<span class="text-muted2 text-[12px]">—</span>';
+    return `
+      <div class="rounded-[10px] p-2" style="background: var(--admin-bg-soft);">
+        <div class="flex items-center gap-1 text-[10.5px] text-subtle2 uppercase tracking-wider">
+          <i data-lucide="${icon}" class="w-3 h-3"></i>${label}
+          ${sub ? `<span class="ml-auto text-[9px] text-muted2 normal-case truncate" title="${String(sub)}">${sub}</span>` : ''}
+        </div>
+        <div class="mt-0.5 text-[14px] font-semibold leading-none" style="color:var(--admin-text-base);">${display}</div>
+        <div class="mt-1 h-1 rounded-full overflow-hidden" style="background: rgba(0,0,0,.05);">
+          <div class="h-full" style="width:${has ? num : 0}%; background:${rwLoadColor(num)};"></div>
+        </div>
+      </div>`;
+  };
+
+  /** Без процентов: только железо из API нод (Remnawave 2.7 не отдаёт load по ноде в metrics). */
+  const metricStatic = (label, valueText, icon) => `
+      <div class="rounded-[10px] p-2" style="background: var(--admin-bg-soft);">
+        <div class="flex items-center gap-1 text-[10.5px] text-subtle2 uppercase tracking-wider">
+          <i data-lucide="${icon}" class="w-3 h-3"></i>${label}
+        </div>
+        <div class="mt-0.5 text-[13px] font-semibold leading-tight truncate" style="color:var(--admin-text-base);" title="${valueText}">${valueText}</div>
+        <div class="mt-1 h-1 rounded-full overflow-hidden" style="background: rgba(0,0,0,.05);">
+          <div class="h-full w-0"></div>
+        </div>
+      </div>`;
+
+  const loadTitleParts = [];
+  if (load1 !== null && !isNaN(load1)) loadTitleParts.push(`1м ${load1.toFixed(2)}`);
+  if (load5 !== null && !isNaN(load5)) loadTitleParts.push(`5м ${load5.toFixed(2)}`);
+  if (load15 !== null && !isNaN(load15)) loadTitleParts.push(`15м ${load15.toFixed(2)}`);
+  const loadTitle = loadTitleParts.length
+    ? `Очередь процессов (loadAvg), не % CPU. ${loadTitleParts.join(' · ')}`
+    : 'Очередь процессов (loadAvg за 1 мин). Remnawave не отдаёт загрузку CPU.';
+
+  const metricLoad = () => {
+    const has = load1 !== null && !isNaN(load1);
+    const cores = Number(cpuCount);
+    const pressure = (has && cores > 0) ? (load1 / cores) * 100 : null;
+    const bar = pressure == null ? 0 : Math.min(100, Math.max(0, pressure));
+    const sub = [has ? '1 мин' : '', cores ? `${cores} ядер` : ''].filter(Boolean).join(' · ');
+    const display = has
+      ? `${load1.toFixed(2)}`
+      : (cores ? `${cores} ядер` : '<span class="text-muted2 text-[12px]">—</span>');
+    return `
+      <div class="rounded-[10px] p-2" style="background: var(--admin-bg-soft);" title="${rwEscHtml(loadTitle)}">
+        <div class="flex items-center gap-1 text-[10.5px] text-subtle2 uppercase tracking-wider">
+          <i data-lucide="layers" class="w-3 h-3"></i>Очередь
+          ${sub ? `<span class="ml-auto text-[9px] text-muted2 normal-case truncate">${sub}</span>` : ''}
+        </div>
+        <div class="mt-0.5 text-[14px] font-semibold leading-none" style="color:var(--admin-text-base);">${display}</div>
+        <div class="mt-1 h-1 rounded-full overflow-hidden" style="background: rgba(0,0,0,.05);">
+          <div class="h-full" style="width:${bar}%; background:${rwLoadColor(pressure == null ? 0 : pressure)};"></div>
+        </div>
+      </div>`;
+  };
+
+  // Network: скорость с интерфейса (realtime) + накопительный трафик rxTotal/txTotal
+  const upBps = (Number(node.network_upload || 0) * 8);
+  const dnBps = (Number(node.network_download || 0) * 8);
+  const hasRt = (upBps + dnBps) > 1e-3;
+  const ifaceName = String(node.interface_name || '').trim();
+  const ifaceRxTotal = Number(node.interface_rx_total || 0);
+  const ifaceTxTotal = Number(node.interface_tx_total || 0);
+  const hasIfaceTotal = (ifaceRxTotal + ifaceTxTotal) > 0;
+  const mInUp = Number(node.metrics_inbound_upload_bytes || 0);
+  const mInDn = Number(node.metrics_inbound_download_bytes || 0);
+  const hasMet = (mInUp + mInDn) > 1e-3;
+
+  let dnFmt = rwFmtBitsPerSec(dnBps);
+  let upFmt = rwFmtBitsPerSec(upBps);
+  let dnNote = '—';
+  let upNote = '—';
+  let dnTitle = 'Текущая скорость приёма (интерфейс, realtime)';
+  let upTitle = 'Текущая скорость передачи (интерфейс, realtime)';
+
+  if (hasIfaceTotal) {
+    const rxTotalFmt = rwFmtBytesSI(ifaceRxTotal);
+    const txTotalFmt = rwFmtBytesSI(ifaceTxTotal);
+    if (rxTotalFmt) {
+      dnNote = `Всего: ${rxTotalFmt}`;
+      dnTitle += ` · накопительно RX: ${rxTotalFmt}`;
+    }
+    if (txTotalFmt) {
+      upNote = `Всего: ${txTotalFmt}`;
+      upTitle += ` · накопительно TX: ${txTotalFmt}`;
+    }
+  } else if (!hasRt && hasMet) {
+    dnTitle = 'Накопительный счётчик (Σ download по инбаундам, /system/nodes/metrics)';
+    upTitle = 'Накопительный счётчик (Σ upload по инбаундам, /system/nodes/metrics)';
+    const fd = rwFmtBytesIEC(mInDn);
+    const fu = rwFmtBytesIEC(mInUp);
+    if (fd) dnFmt = { value: fd, unit: '' };
+    if (fu) upFmt = { value: fu, unit: '' };
+    dnNote = 'Σ метрики';
+    upNote = dnNote;
+  } else if (hasRt && hasMet && !hasIfaceTotal) {
+    const fd = rwFmtBytesIEC(mInDn);
+    const fu = rwFmtBytesIEC(mInUp);
+    if (fd) dnNote = `Σ↓ ${fd}`;
+    if (fu) upNote = `Σ↑ ${fu}`;
+  }
+
+  const sumFmt = hasIfaceTotal ? rwFmtBytesSI(ifaceRxTotal + ifaceTxTotal) : '';
+  const metricNet = () => `
+      <div class="rw-metric-tile rounded-[10px] p-2" style="background: var(--admin-bg-soft);">
+        <div class="flex items-center gap-1 text-[10.5px] text-subtle2 uppercase tracking-wider min-w-0">
+          <i data-lucide="network" class="w-3 h-3 shrink-0"></i>Сеть
+          ${ifaceName ? `<code class="ml-auto font-mono text-[9px] normal-case tracking-normal px-1 rounded truncate" style="background: rgba(0,0,0,.04); color: var(--admin-text-muted);">${rwEscHtml(ifaceName)}</code>` : ''}
+        </div>
+        ${sumFmt ? `<div class="mt-0.5 text-[11px] font-semibold truncate" style="color:var(--admin-text-base);" title="RX + TX всего">Σ ${rwEscHtml(sumFmt)}</div>` : ''}
+        <div class="mt-1 grid grid-cols-2 gap-1 min-w-0">
+          <div class="min-w-0" title="${rwEscHtml(dnTitle)}">
+            <div class="flex items-center gap-0.5 text-[9px] uppercase tracking-wide text-subtle2">
+              <i data-lucide="arrow-down" class="w-3 h-3 text-emerald-500"></i>RX
+            </div>
+            <div class="text-[12px] font-semibold leading-tight truncate" style="color:var(--admin-text-base);">${dnFmt.value}<span class="text-[9px] text-muted2 font-normal ml-0.5">${dnFmt.unit}</span></div>
+            <div class="text-[9px] text-subtle2 truncate">${rwEscHtml(dnNote)}</div>
+          </div>
+          <div class="min-w-0" title="${rwEscHtml(upTitle)}">
+            <div class="flex items-center gap-0.5 text-[9px] uppercase tracking-wide text-subtle2">
+              <i data-lucide="arrow-up" class="w-3 h-3" style="color: var(--color-brand-500);"></i>TX
+            </div>
+            <div class="text-[12px] font-semibold leading-tight truncate" style="color:var(--admin-text-base);">${upFmt.value}<span class="text-[9px] text-muted2 font-normal ml-0.5">${upFmt.unit}</span></div>
+            <div class="text-[9px] text-subtle2 truncate">${rwEscHtml(upNote)}</div>
+          </div>
+        </div>
+      </div>`;
+
+  const uptimeStr = node.uptime_display || '';
+  const nodeVer = String(node.node_version || '').trim();
+  const metricInfo = () => `
+      <div class="rw-metric-tile rounded-[10px] p-2" style="background: var(--admin-bg-soft);">
+        <div class="flex items-center gap-1 text-[10.5px] text-subtle2 uppercase tracking-wider">
+          <i data-lucide="info" class="w-3 h-3"></i>Инфо
+        </div>
+        <div class="mt-1 space-y-0.5 text-[11px] leading-tight" style="color:var(--admin-text-base);">
+          <div class="flex items-center gap-1 min-w-0" title="Подключённые пользователи на ноде">
+            <i data-lucide="users" class="w-3 h-3 text-muted2 shrink-0"></i>
+            <span class="text-subtle2 shrink-0">Онлайн</span>
+            <span class="ml-auto font-bold tabular-nums truncate" style="color:#059669;">${usersCountLabel}</span>
+          </div>
+          <div class="flex items-center gap-1 min-w-0" title="Uptime ноды">
+            <i data-lucide="clock" class="w-3 h-3 text-muted2 shrink-0"></i>
+            <span class="text-subtle2 shrink-0">Аптайм</span>
+            <span class="ml-auto font-semibold truncate">${rwEscHtml(uptimeStr || '—')}</span>
+          </div>
+          <div class="flex items-center gap-1 min-w-0" title="Версия Remnawave Node">
+            <i data-lucide="package" class="w-3 h-3 text-muted2 shrink-0"></i>
+            <span class="text-subtle2 shrink-0">Версия</span>
+            <span class="ml-auto font-semibold truncate">${rwEscHtml(nodeVer || '—')}</span>
+          </div>
+        </div>
+      </div>`;
+
+  let ramHtml;
+  if (ramVal !== null && !isNaN(ramVal)) {
+    ramHtml = metric('RAM', ramVal, ramTotal || '', 'memory-stick');
+  } else if (ramTotal) {
+    ramHtml = metricStatic('RAM', String(ramTotal), 'memory-stick');
+  } else {
+    ramHtml = metric('RAM', null, '', 'memory-stick');
+  }
+
+  const metricsHtml = `<div class="grid grid-cols-2 gap-1.5 mb-2" title="${rwEscHtml(loadTitle)}">${metricLoad()}${ramHtml}${metricNet()}${metricInfo()}</div>`;
+
+  const provider = node.provider && typeof node.provider === 'object' ? node.provider : null;
+  const providerUuid = String(node.provider_uuid || (provider && provider.uuid) || '');
+  const providerRowHtml = `
+    <div class="rw-node-provider-row mb-2">
+      <div class="rw-node-provider-pick min-w-0">
+        ${rwProviderFaviconHtml(provider, 'w-3.5 h-3.5')}
+        <select class="tw-select rw-node-provider-select" title="Инфраструктурный провайдер"
+                onchange="rwAssignProvider('${uuid}', this)" onclick="event.stopPropagation()">
+          ${rwProviderOptionsHtml(providerUuid)}
+        </select>
+      </div>
+      <button type="button" class="rw-renewal-cal-btn shrink-0" onclick="rwRenewalOpenModal('${uuid}', event)" title="Изменить дату продления [ДД.ММ.ГГГГ]">
+        <i data-lucide="calendar" class="w-3.5 h-3.5"></i>
+        <span class="rw-renewal-cal-label">${node.renewal_date ? rwEscHtml(rwFmtRenewalDate(node.renewal_date)) : 'Дата'}</span>
+      </button>
+    </div>`;
+
+  const profileLabel = rwNodeProfileLabel(node);
+  const inboundHint = (node.active_inbounds || [])
+    .map(ib => ib.tag || ib.type || '')
+    .filter(Boolean)
+    .join(', ');
+  const profileTitle = inboundHint
+    ? `Профиль ${profileLabel}. Инбаунды: ${inboundHint}`
+    : `Профиль ${profileLabel}`;
+  const powerBtn = isDisabled
+    ? `<button type="button" class="rw-node-icon-btn rw-node-icon-on" onclick="rwAction('${uuid}','enable',this)" title="Включить" aria-label="Включить">
+         <i data-lucide="power" class="w-4 h-4"></i>
+       </button>`
+    : `<button type="button" class="rw-node-icon-btn rw-node-icon-off" onclick="rwAction('${uuid}','disable',this)" title="Выключить" aria-label="Выключить">
+         <i data-lucide="square" class="w-3.5 h-3.5"></i>
+       </button>`;
+  const actionsHtml = `
+    <div class="rw-node-actions">
+      <button type="button" class="rw-node-profile-btn" onclick="rwProfileOpen('${uuid}', event)" title="${rwEscHtml(profileTitle)}">
+        <i data-lucide="box" class="w-3.5 h-3.5 shrink-0"></i>
+        <span>${rwEscHtml(profileLabel)}</span>
+      </button>
+      <button type="button" class="rw-node-icon-btn rw-node-icon-info" onclick="rwTrafficOpen('${uuid}', event)" title="Трафик по инбаундам и аутбаундам" aria-label="Трафик">
+        <i data-lucide="info" class="w-4 h-4"></i>
+      </button>
+      <button type="button" class="rw-node-icon-btn rw-node-icon-restart" onclick="rwAction('${uuid}','restart',this)" title="Перезапустить Xray" aria-label="Перезапустить">
+        <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+      </button>
+      ${powerBtn}
+      <button type="button" class="rw-node-icon-btn rw-node-icon-delete" onclick="rwAction('${uuid}','delete',this)" title="Удалить ноду" aria-label="Удалить ноду">
+        <i data-lucide="trash-2" class="w-4 h-4"></i>
+      </button>
+    </div>`;
+
+  const renewalBadge = rwFmtRenewalBadge(node);
+  const country = node.country_code ? rwCountryDisplay(node.country_code) : '';
+  const addrLine = [addr, country].filter(Boolean).join(' ');
+
+  return `
+    <div class="${rwNodeCardClasses(node)}" data-node-uuid="${uuid}" id="rw-node-${uuid}">
+      <div class="flex items-start gap-2 mb-2 min-w-0">
+        <span class="w-2 h-2 rounded-full shrink-0 mt-1.5" style="background:${dotColor};"></span>
+        <div class="flex-1 min-w-0">
+          <div class="rw-node-name-row">
+            <div class="rw-node-name-text text-[14px] font-semibold leading-tight truncate" style="color:var(--admin-text-base);" title="${rwEscHtml(name)}">${rwEscHtml(name)}</div>
+            <button type="button" class="rw-node-name-edit" onclick="rwNameOpenModal('${uuid}', event)" title="Изменить ноду" aria-label="Изменить ноду">
+              <i data-lucide="pencil" class="w-3 h-3"></i>
+            </button>
+          </div>
+          ${addrLine ? `<div class="rw-node-addr text-[11px] text-muted2 truncate whitespace-nowrap mt-0.5" title="${rwEscHtml(addrLine)}">${rwEscHtml(addrLine)}</div>` : ''}
+          ${renewalBadge}
+        </div>
+        ${statusChip}
+      </div>
+      ${metricsHtml}
+      ${rwNodeTagsHtml(node)}
+      ${providerRowHtml}
+      ${actionsHtml}
+    </div>`;
+}
+
+/* ────────────────────────────────────────────────────────────────────────── */
+/* Обновление UI                                                                */
+/* ────────────────────────────────────────────────────────────────────────── */
+
+function rwNodesOnlineWarnVisible(usersOnline, nodesOnline) {
+  const u = Number(usersOnline) || 0;
+  const n = Number(nodesOnline) || 0;
+  return n >= 100 && u > 0 && n >= u * 2;
+}
+
+function rwUpdateNodesOnlineWarn(usersOnline, nodesOnline) {
+  const el = document.getElementById('rwNodesOnlineWarn');
+  if (!el) return;
+  const show = rwNodesOnlineWarnVisible(usersOnline, nodesOnline);
+  el.classList.toggle('hidden', !show);
+  if (show && window.lucide && lucide.createIcons) {
+    lucide.createIcons({ nodes: [el] });
+  }
+}
+
+function rwUpdateAggregates(systemStats, agg) {
+  const $ = id => document.getElementById(id);
+  if (agg) {
+    if ($('rwAggOnlineNodes')) $('rwAggOnlineNodes').textContent = String(agg.online_nodes || 0);
+    if ($('rwAggTotalNodes'))  $('rwAggTotalNodes').textContent  = String(agg.total_nodes  || 0);
+
+    const totalEl = $('rwTotalBandwidth');
+    const bdEl    = $('rwBandwidthBreakdown');
+    if (totalEl) {
+      const tbps = agg.total_bandwidth_bps || 0;
+      if (tbps > 1e-3) {
+        const total = rwFmtBitsPerSec(tbps);
+        totalEl.innerHTML = `${total.value}<span class="text-[12px] text-muted2 font-normal ml-1">${total.unit}</span>`;
+      } else {
+        const miu = Number(agg.metrics_inbound_upload_bytes || 0);
+        const mid = Number(agg.metrics_inbound_download_bytes || 0);
+        const fu = rwFmtBytesIEC(miu);
+        const fd = rwFmtBytesIEC(mid);
+        if (fu || fd) {
+          const line = [fu ? ('↑ ' + fu) : '', fd ? ('↓ ' + fd) : ''].filter(Boolean).join(' · ');
+          totalEl.innerHTML = `<span class="text-[15px]">${line}</span><span class="text-[10px] text-muted2 font-normal ml-1 block leading-tight">Σ инбаунды</span>`;
+        } else {
+          const total = rwFmtBitsPerSec(0);
+          totalEl.innerHTML = `${total.value}<span class="text-[12px] text-muted2 font-normal ml-1">${total.unit}</span>`;
+        }
+      }
+    }
+    if (bdEl) {
+      bdEl.innerHTML = rwBuildBandwidthBreakdownHtml(agg);
+      if (window.lucide && lucide.createIcons) lucide.createIcons({ nodes: [bdEl] });
+    }
+  }
+  if (systemStats) {
+    if ($('rwOnlineNow')) $('rwOnlineNow').textContent = rwFmtNumber(systemStats.online_now);
+    if ($('rwTotalUsers')) $('rwTotalUsers').textContent = rwFmtNumber(systemStats.total_users);
+  }
+  if (agg && $('rwOnlineOnNodes')) {
+    $('rwOnlineOnNodes').textContent = rwFmtNumber(agg.total_users || 0);
+  }
+  const usersOnline = systemStats ? Number(systemStats.online_now) || 0 : 0;
+  const nodesOnline = agg ? Number(agg.total_users) || 0 : 0;
+  rwUpdateNodesOnlineWarn(usersOnline, nodesOnline);
+}
+
+/* Состояние табов и кэш последних нод */
+let _rwAllNodes = [];
+let _rwConfigProfiles = [];
+let _rwProfileEditUuid = null;
+
+function rwProfileOf(uuid) {
+  const key = String(uuid || '').toLowerCase();
+  if (!key) return null;
+  return _rwConfigProfiles.find(p => String(p.uuid || '').toLowerCase() === key) || null;
+}
+
+function rwNodeProfileLabel(node) {
+  const profile = rwProfileOf(node && node.config_profile_uuid);
+  return (profile && profile.name) ? profile.name : 'Профиль';
+}
+
+function rwProfileShowError(message) {
+  const el = document.getElementById('rwProfileError');
+  if (!el) return;
+  if (!message) {
+    el.classList.add('hidden');
+    el.textContent = '';
+    return;
+  }
+  el.textContent = message;
+  el.classList.remove('hidden');
+}
+
+function rwProfileClose() {
+  const m = document.getElementById('rwProfileModal');
+  if (!m) return;
+  m.classList.remove('is-open');
+  m.setAttribute('aria-hidden', 'true');
+  m.style.setProperty('display', 'none', 'important');
+  _rwProfileEditUuid = null;
+  if (!document.querySelector('.tw-modal.is-open')) document.body.style.overflow = '';
+}
+
+function rwProfileSyncAll() {
+  const all = document.getElementById('rwProfileAll');
+  const boxes = [...document.querySelectorAll('#rwProfileInbounds input[type="checkbox"]')];
+  if (!all) return;
+  if (!boxes.length) {
+    all.checked = false;
+    all.indeterminate = false;
+    all.disabled = true;
+    return;
+  }
+  all.disabled = false;
+  const on = boxes.filter(box => box.checked).length;
+  all.checked = on === boxes.length;
+  all.indeterminate = on > 0 && on < boxes.length;
+}
+
+function rwProfileRenderInbounds() {
+  const list = document.getElementById('rwProfileInbounds');
+  const sel = document.getElementById('rwProfileSelect');
+  const node = _rwAllNodes.find(n => n.uuid === _rwProfileEditUuid);
+  const profile = rwProfileOf(sel && sel.value);
+  if (!list) return;
+  if (!profile || !Array.isArray(profile.inbounds) || !profile.inbounds.length) {
+    list.innerHTML = '<p class="text-[12px] tw-text-muted2">В этом профиле нет инбаундов.</p>';
+    rwProfileSyncAll();
+    return;
+  }
+  const same = String(node && node.config_profile_uuid || '').toLowerCase() === String(profile.uuid || '').toLowerCase();
+  const active = new Set((node && node.active_inbounds || []).map(ib => String(ib.uuid || '').toLowerCase()));
+  const hits = profile.inbounds.some(ib => active.has(String(ib.uuid || '').toLowerCase()));
+  const checkAll = !same || !hits;
+  list.innerHTML = profile.inbounds.map(ib => {
+    const uid = String(ib.uuid || '');
+    const on = checkAll || active.has(uid.toLowerCase());
+    const meta = [ib.type, ib.network, ib.security].filter(Boolean).join(' · ');
+    return `<label>
+      <input type="checkbox" value="${rwEscHtml(uid)}" ${on ? 'checked' : ''}>
+      <span class="min-w-0 truncate"><code>${rwEscHtml(ib.tag || uid.slice(0, 8))}</code>${meta ? ` <span class="tw-text-muted2">${rwEscHtml(meta)}</span>` : ''}</span>
+    </label>`;
+  }).join('');
+  list.querySelectorAll('input').forEach(box => box.addEventListener('change', rwProfileSyncAll));
+  rwProfileSyncAll();
+}
+
+async function rwProfileLoadCatalog() {
+  const secret = rwSecretFromUrl();
+  const r = await fetch(`/${secret}/api/remnawave/config-profiles`, { headers: { Accept: 'application/json' } });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok || !data.ok || !Array.isArray(data.profiles)) {
+    throw new Error(data.error || 'Не удалось загрузить профили');
+  }
+  _rwConfigProfiles = data.profiles;
+}
+
+async function rwProfileOpen(uuid, ev) {
+  if (ev) {
+    ev.preventDefault();
+    ev.stopPropagation();
+  }
+  const node = _rwAllNodes.find(n => n.uuid === uuid);
+  if (!node) return;
+  _rwProfileEditUuid = uuid;
+  const m = document.getElementById('rwProfileModal');
+  const nameEl = document.getElementById('rwProfileNodeName');
+  const sel = document.getElementById('rwProfileSelect');
+  if (nameEl) nameEl.textContent = node.name || 'Без имени';
+  rwProfileShowError('');
+  if (sel) sel.innerHTML = '<option value="">Загрузка…</option>';
+  m.classList.add('is-open');
+  m.setAttribute('aria-hidden', 'false');
+  m.style.setProperty('display', 'flex', 'important');
+  document.body.style.overflow = 'hidden';
+  if (window.lucide && lucide.createIcons) lucide.createIcons({ nodes: [m] });
+  try {
+    await rwProfileLoadCatalog();
+  } catch (e) {
+    if (!_rwConfigProfiles.length) {
+      rwProfileShowError(e.message || 'Профили не загрузились');
+      if (sel) sel.innerHTML = '<option value="">Нет профилей</option>';
+      return;
+    }
+  }
+  if (!sel) return;
+  if (!_rwConfigProfiles.length) {
+    sel.innerHTML = '<option value="">Нет профилей</option>';
+    rwProfileShowError('В панели нет config-профилей');
+    return;
+  }
+  const current = String(node.config_profile_uuid || '').toLowerCase();
+  sel.innerHTML = _rwConfigProfiles.map(p => {
+    const selected = String(p.uuid || '').toLowerCase() === current ? ' selected' : '';
+    return `<option value="${rwEscHtml(p.uuid)}"${selected}>${rwEscHtml(p.name || p.uuid)}</option>`;
+  }).join('');
+  if (!sel.value && _rwConfigProfiles[0]) sel.value = _rwConfigProfiles[0].uuid;
+  rwProfileRenderInbounds();
+}
+
+async function rwProfileSave() {
+  const uuid = _rwProfileEditUuid;
+  const sel = document.getElementById('rwProfileSelect');
+  const btn = document.getElementById('rwProfileSave');
+  if (!uuid || !sel || !sel.value) {
+    rwProfileShowError('Выберите профиль');
+    return;
+  }
+  const inboundUuids = [...document.querySelectorAll('#rwProfileInbounds input:checked')].map(box => box.value);
+  if (!inboundUuids.length) {
+    rwProfileShowError('Выберите хотя бы один инбаунд');
+    return;
+  }
+  btn.disabled = true;
+  rwProfileShowError('');
+  try {
+    const secret = rwSecretFromUrl();
+    const r = await fetch(`/${secret}/api/remnawave/nodes/${uuid}/config-profile`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ profileUuid: sel.value, inboundUuids }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok || !data.ok) {
+      rwProfileShowError(data.error || 'Не удалось сохранить');
+      return;
+    }
+    const idx = _rwAllNodes.findIndex(n => n.uuid === uuid);
+    if (idx >= 0) {
+      _rwAllNodes[idx].config_profile_uuid = data.config_profile_uuid || sel.value;
+      _rwAllNodes[idx].active_inbounds = data.active_inbounds || [];
+    }
+    rwProfileClose();
+    rwRenderNodes();
+    rwToast('✅ Профиль ноды обновлён', 'success');
+  } catch (e) {
+    rwProfileShowError('Сеть: ' + e.message);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+let _rwProviders = {{ providers|default([])|tojson }};
+let _rwActiveTab = 'all'; // 'all' | 'online' | 'offline'
+let _rwProviderTab = 'all'; // 'all' | 'none' | uuid
+let _rwTagTab = 'all'; // 'all' | 'none' | tag
+let _rwProfileTab = 'all'; // 'all' | 'none' | uuid
+let _rwSortMode = 'renewal'; // 'renewal' | 'online' | 'load'
+
+function rwIsNodeOnline(n) {
+  return !n.is_disabled && n.is_connected === true;
+}
+
+function rwCountByTab(nodes) {
+  let online = 0, offline = 0;
+  for (const n of nodes) {
+    if (rwIsNodeOnline(n)) online++; else offline++;
+  }
+  return { all: nodes.length, online, offline };
+}
+
+function rwFilterByTab(nodes, tab) {
+  if (tab === 'online')  return nodes.filter(rwIsNodeOnline);
+  if (tab === 'offline') return nodes.filter(n => !rwIsNodeOnline(n));
+  return nodes;
+}
+
+function rwNodeProviderUuid(n) {
+  if (!n) return '';
+  if (n.provider_uuid) return String(n.provider_uuid);
+  if (n.provider && n.provider.uuid) return String(n.provider.uuid);
+  return '';
+}
+
+function rwNodeTags(n) {
+  if (!n) return [];
+  const raw = n.tags;
+  if (Array.isArray(raw)) {
+    const out = [];
+    const seen = {};
+    for (const item of raw) {
+      const tag = String(item || '').trim();
+      if (!tag || seen[tag]) continue;
+      seen[tag] = true;
+      out.push(tag);
+    }
+    return out;
+  }
+  const one = String(raw || '').trim();
+  return one ? [one] : [];
+}
+
+function rwFilterByProvider(nodes, tab) {
+  if (!tab || tab === 'all') return nodes;
+  if (tab === 'none') return nodes.filter(n => !rwNodeProviderUuid(n));
+  return nodes.filter(n => rwNodeProviderUuid(n) === tab);
+}
+
+function rwFilterByTag(nodes, tab) {
+  if (!tab || tab === 'all') return nodes;
+  if (tab === 'none') return nodes.filter(n => rwNodeTags(n).length === 0);
+  return nodes.filter(n => rwNodeTags(n).indexOf(tab) !== -1);
+}
+
+function rwNodeProfileUuid(n) {
+  return String(n && n.config_profile_uuid || '').trim().toLowerCase();
+}
+
+function rwFilterByProfile(nodes, tab) {
+  if (!tab || tab === 'all') return nodes;
+  if (tab === 'none') return nodes.filter(n => !rwNodeProfileUuid(n));
+  const want = String(tab).toLowerCase();
+  return nodes.filter(n => rwNodeProfileUuid(n) === want);
+}
+
+function rwSetTab(tab) {
+  _rwActiveTab = tab;
+  document.querySelectorAll('.rw-status-tab').forEach(b => {
+    b.classList.toggle('rw-tab-active', b.dataset.tab === tab);
+  });
+  rwRenderNodes();
+}
+
+function rwSetProviderTab(tab) {
+  _rwProviderTab = tab || 'all';
+  document.querySelectorAll('.rw-provider-tab').forEach(b => {
+    b.classList.toggle('rw-tab-active', b.dataset.provider === _rwProviderTab);
+  });
+  rwRenderNodes();
+}
+
+function rwSetTagTab(tab) {
+  _rwTagTab = tab || 'all';
+  document.querySelectorAll('.rw-tag-tab').forEach(b => {
+    b.classList.toggle('rw-tab-active', b.dataset.tag === _rwTagTab);
+  });
+  rwRenderNodes();
+}
+
+function rwSetProfileTab(tab) {
+  _rwProfileTab = tab || 'all';
+  document.querySelectorAll('.rw-profile-tab').forEach(b => {
+    b.classList.toggle('rw-tab-active', b.dataset.profile === _rwProfileTab);
+  });
+  rwRenderNodes();
+}
+
+function rwRenderProviderTabs() {
+  const wrap = document.getElementById('rwProviderTabsWrap') || document.getElementById('rwProviderTabs');
+  const inner = document.getElementById('rwProviderTabs');
+  if (!inner) return;
+  const known = Array.isArray(_rwProviders) ? _rwProviders : [];
+  const counts = {};
+  let noneCount = 0;
+  for (const n of _rwAllNodes) {
+    const uid = rwNodeProviderUuid(n);
+    if (!uid) { noneCount++; continue; }
+    counts[uid] = (counts[uid] || 0) + 1;
+  }
+  const hasAny = known.length > 0 || Object.keys(counts).length > 0;
+  if (wrap) wrap.hidden = !hasAny;
+  if (!hasAny) {
+    inner.innerHTML = '';
+    return;
+  }
+  if (_rwProviderTab !== 'all' && _rwProviderTab !== 'none' && !known.some(p => String(p.uuid) === _rwProviderTab) && !counts[_rwProviderTab]) {
+    _rwProviderTab = 'all';
+  }
+  const tabBtn = (id, label, count, extra) => `
+    <button type="button" class="rw-tab rw-provider-tab tw-btn tw-btn-sm${_rwProviderTab === id ? ' rw-tab-active' : ''}"
+            data-provider="${rwEscHtml(id)}" onclick="rwSetProviderTab('${id}')">
+      ${extra || ''}
+      ${label} <span class="ml-1 text-[10.5px] opacity-70">${count}</span>
+    </button>`;
+  let html = tabBtn('all', 'Все', _rwAllNodes.length, '');
+  for (const p of known) {
+    const uid = String(p.uuid || '');
+    if (!uid) continue;
+    html += tabBtn(uid, rwEscHtml(p.name || uid), counts[uid] || 0, rwProviderFaviconHtml(p, 'w-3.5 h-3.5 mr-1'));
+  }
+  if (noneCount > 0) {
+    html += tabBtn('none', 'Без провайдера', noneCount, '<span class="inline-block w-1.5 h-1.5 rounded-full mr-1 align-middle" style="background:#94a3b8;"></span>');
+  }
+  inner.innerHTML = html;
+}
+
+function rwRenderTagTabs() {
+  const wrap = document.getElementById('rwTagTabsWrap');
+  const inner = document.getElementById('rwTagTabs');
+  if (!inner) return;
+  const counts = {};
+  let noneCount = 0;
+  for (const n of _rwAllNodes) {
+    const tags = rwNodeTags(n);
+    if (!tags.length) { noneCount++; continue; }
+    for (const tag of tags) {
+      counts[tag] = (counts[tag] || 0) + 1;
+    }
+  }
+  const names = Object.keys(counts).sort((a, b) => a.localeCompare(b, 'en'));
+  const hasAny = names.length > 0;
+  if (wrap) wrap.hidden = !hasAny;
+  if (!hasAny) {
+    inner.innerHTML = '';
+    _rwTagTab = 'all';
+    return;
+  }
+  if (_rwTagTab !== 'all' && _rwTagTab !== 'none' && !counts[_rwTagTab]) {
+    _rwTagTab = 'all';
+  }
+  const tabBtn = (id, label, count, extra) => `
+    <button type="button" class="rw-tab rw-tag-tab tw-btn tw-btn-sm${_rwTagTab === id ? ' rw-tab-active' : ''}"
+            data-tag="${rwEscHtml(id)}" onclick="rwSetTagTab('${rwEscHtml(id)}')">
+      ${extra || ''}
+      ${label} <span class="ml-1 text-[10.5px] opacity-70">${count}</span>
+    </button>`;
+  let html = tabBtn('all', 'Все', _rwAllNodes.length, '');
+  for (const tag of names) {
+    html += tabBtn(tag, rwEscHtml(tag), counts[tag] || 0,
+      '<span class="rw-tag-dot" aria-hidden="true"></span>');
+  }
+  if (noneCount > 0) {
+    html += tabBtn('none', 'Без тега', noneCount,
+      '<span class="inline-block w-1.5 h-1.5 rounded-full mr-1 align-middle" style="background:#94a3b8;"></span>');
+  }
+  inner.innerHTML = html;
+}
+
+function rwRenderProfileTabs() {
+  const wrap = document.getElementById('rwProfileTabsWrap');
+  const inner = document.getElementById('rwProfileTabs');
+  if (!inner) return;
+  const known = Array.isArray(_rwConfigProfiles) ? _rwConfigProfiles : [];
+  const counts = {};
+  let noneCount = 0;
+  for (const n of _rwAllNodes) {
+    const uid = rwNodeProfileUuid(n);
+    if (!uid) { noneCount++; continue; }
+    counts[uid] = (counts[uid] || 0) + 1;
+  }
+  const seen = {};
+  const tabs = [];
+  for (const p of known) {
+    const uid = String(p.uuid || '').trim().toLowerCase();
+    if (!uid || seen[uid]) continue;
+    seen[uid] = true;
+    tabs.push({ id: uid, label: p.name || uid.slice(0, 8) });
+  }
+  Object.keys(counts).sort().forEach(uid => {
+    if (seen[uid]) return;
+    seen[uid] = true;
+    tabs.push({ id: uid, label: uid.slice(0, 8) });
+  });
+  const hasAny = tabs.length > 0;
+  if (wrap) wrap.hidden = !hasAny;
+  if (!hasAny) {
+    inner.innerHTML = '';
+    _rwProfileTab = 'all';
+    return;
+  }
+  if (_rwProfileTab !== 'all' && _rwProfileTab !== 'none' && !seen[_rwProfileTab]) {
+    _rwProfileTab = 'all';
+  }
+  const tabBtn = (id, label, count, extra) => `
+    <button type="button" class="rw-tab rw-profile-tab tw-btn tw-btn-sm${_rwProfileTab === id ? ' rw-tab-active' : ''}"
+            data-profile="${rwEscHtml(id)}" onclick="rwSetProfileTab('${id}')">
+      ${extra || ''}
+      ${label} <span class="ml-1 text-[10.5px] opacity-70">${count}</span>
+    </button>`;
+  let html = tabBtn('all', 'Все', _rwAllNodes.length, '');
+  for (const tab of tabs) {
+    html += tabBtn(tab.id, rwEscHtml(tab.label), counts[tab.id] || 0, '');
+  }
+  if (noneCount > 0) {
+    html += tabBtn('none', 'Без профиля', noneCount,
+      '<span class="inline-block w-1.5 h-1.5 rounded-full mr-1 align-middle" style="background:#94a3b8;"></span>');
+  }
+  inner.innerHTML = html;
+}
+
+function rwKnownTags() {
+  const seen = {};
+  const out = [];
+  for (const n of _rwAllNodes) {
+    for (const tag of rwNodeTags(n)) {
+      if (seen[tag]) continue;
+      seen[tag] = true;
+      out.push(tag);
+    }
+  }
+  out.sort((a, b) => a.localeCompare(b, 'en'));
+  return out;
+}
+
+function rwNodeTagsHtml(node) {
+  const uuid = node.uuid || '';
+  const tags = rwNodeTags(node);
+  const known = rwKnownTags();
+  const have = {};
+  for (const t of tags) have[t] = true;
+  const available = known.filter(t => !have[t]);
+  if (!tags.length && !available.length) return '';
+  const chips = tags.map(tag => {
+    const active = _rwTagTab === tag ? ' is-active' : '';
+    const esc = rwEscHtml(tag);
+    return `<span class="rw-node-tag${active}">
+      <button type="button" class="rw-node-tag-name" title="Ноды с тегом ${esc}"
+              onclick="event.stopPropagation(); rwSetTagTab('${esc}')">${esc}</button>
+      <button type="button" class="rw-node-tag-x" title="Снять тег" aria-label="Снять тег ${esc}"
+              onclick="event.stopPropagation(); rwRemoveNodeTag('${uuid}', '${esc}', this)">×</button>
+    </span>`;
+  }).join('');
+  let add = '';
+  if (tags.length < 10 && available.length) {
+    add = `<select class="tw-select rw-node-tag-select" title="Назначить существующий тег"
+                   onchange="rwAddNodeTag('${uuid}', this)" onclick="event.stopPropagation()">
+      <option value="">+ тег</option>
+      ${available.map(t => `<option value="${rwEscHtml(t)}">${rwEscHtml(t)}</option>`).join('')}
+    </select>`;
+  }
+  return `<div class="rw-node-tags">${chips}${add}</div>`;
+}
+
+async function rwSaveNodeTags(uuid, tags, ctl) {
+  const node = _rwAllNodes.find(n => n.uuid === uuid);
+  const prev = node ? rwNodeTags(node) : [];
+  if (ctl) ctl.disabled = true;
+  try {
+    const secret = rwSecretFromUrl();
+    const r = await fetch(`/${secret}/api/remnawave/nodes/${uuid}/tags`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-Requested-With': 'fetch'},
+      body: JSON.stringify({ tags }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!data.ok) {
+      rwToast('❌ ' + (data.error || 'Не удалось сохранить теги'), 'error');
+      return;
+    }
+    const next = Array.isArray(data.tags) ? data.tags : tags;
+    const idx = _rwAllNodes.findIndex(n => n.uuid === uuid);
+    if (idx >= 0) _rwAllNodes[idx].tags = next;
+    rwReplaceNodeCard(uuid);
+    rwToast('Теги обновлены', 'success');
+  } catch (e) {
+    rwToast('Сеть: ' + e.message, 'error');
+    const idx = _rwAllNodes.findIndex(n => n.uuid === uuid);
+    if (idx >= 0) _rwAllNodes[idx].tags = prev;
+  } finally {
+    if (ctl) ctl.disabled = false;
+  }
+}
+
+function rwAddNodeTag(uuid, sel) {
+  if (!sel) return;
+  const tag = String(sel.value || '').trim();
+  sel.value = '';
+  if (!tag) return;
+  const node = _rwAllNodes.find(n => n.uuid === uuid);
+  const cur = node ? rwNodeTags(node) : [];
+  if (cur.indexOf(tag) !== -1) return;
+  if (cur.length >= 10) {
+    rwToast('Не больше 10 тегов на ноду', 'error');
+    return;
+  }
+  rwSaveNodeTags(uuid, cur.concat([tag]), sel);
+}
+
+function rwRemoveNodeTag(uuid, tag, btn) {
+  const node = _rwAllNodes.find(n => n.uuid === uuid);
+  const cur = node ? rwNodeTags(node) : [];
+  rwSaveNodeTags(uuid, cur.filter(t => t !== tag), btn);
+}
+
+function rwSetSort(mode) {
+  _rwSortMode = mode || 'renewal';
+  try { localStorage.setItem(RW_NODES_SORT_KEY, _rwSortMode); } catch (e) { /* ignore */ }
+  const sel = document.getElementById('rwNodesSort');
+  if (sel && sel.value !== _rwSortMode) sel.value = _rwSortMode;
+  _rwAllNodes = rwSortNodes(_rwAllNodes, _rwSortMode);
+  rwRenderNodes();
+}
+
+function rwInitSortMode() {
+  try {
+    const saved = localStorage.getItem(RW_NODES_SORT_KEY);
+    if (saved === 'online' || saved === 'load' || saved === 'renewal') _rwSortMode = saved;
+  } catch (e) { /* ignore */ }
+  const sel = document.getElementById('rwNodesSort');
+  if (sel) sel.value = _rwSortMode;
+}
+
+let _rwSearch = '';
+function rwSetSearch(value) {
+  _rwSearch = String(value || '').trim().toLowerCase();
+  rwRenderNodes();
+}
+// Строка, по которой ищем: имя, адрес:порт, код страны и её название
+function rwNodeSearchText(node) {
+  const code = String(node.country_code || '').trim();
+  return [
+    node.name,
+    node.address,
+    node.address && node.port ? `${node.address}:${node.port}` : '',
+    code,
+    code ? rwCountryDisplay(code) : '',
+    code && typeof AdminCountries !== 'undefined' && AdminCountries.labelRu ? AdminCountries.labelRu(code) : '',
+  ].filter(Boolean).join(' ').toLowerCase();
+}
+function rwFilterBySearch(nodes, query) {
+  const words = String(query || '').split(/\s+/).filter(Boolean);
+  if (!words.length) return nodes;
+  return nodes.filter(n => {
+    const text = rwNodeSearchText(n);
+    return words.every(w => text.includes(w));
+  });
+}
+
+function rwRenderNodes() {
+  const grid = document.getElementById('rwNodesGrid');
+  if (!grid) return;
+  const counts = rwCountByTab(_rwAllNodes);
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+  set('rwCountAll',     counts.all);
+  set('rwCountAllChip', counts.all);
+  set('rwCountOnline',  counts.online);
+  set('rwCountOffline', counts.offline);
+
+  rwRenderProviderTabs();
+  rwRenderTagTabs();
+  rwRenderProfileTabs();
+  const filtered = rwFilterBySearch(rwFilterByProfile(
+    rwFilterByTag(
+      rwFilterByProvider(rwFilterByTab(_rwAllNodes, _rwActiveTab), _rwProviderTab),
+      _rwTagTab
+    ),
+    _rwProfileTab
+  ), _rwSearch);
+  if (filtered.length === 0 && _rwSearch && _rwAllNodes.length) {
+    grid.innerHTML = `<div class="col-span-full"><div class="tw-surface rounded-[var(--radius-card)] p-6 text-center text-[13px] text-muted2">Ничего не найдено по запросу «${rwEscHtml(_rwSearch)}».</div></div>`;
+    return;
+  }
+  if (filtered.length === 0) {
+    let emptyText = 'Нет добавленных нод.';
+    const onlyStatus = _rwProviderTab === 'all' && _rwTagTab === 'all' && _rwProfileTab === 'all';
+    if (_rwProfileTab !== 'all' && _rwActiveTab === 'all' && _rwProviderTab === 'all' && _rwTagTab === 'all') {
+      emptyText = _rwProfileTab === 'none' ? 'Нет нод без профиля.' : 'Нет нод с этим профилем.';
+    } else if (_rwTagTab !== 'all' && _rwActiveTab === 'all' && _rwProviderTab === 'all' && _rwProfileTab === 'all') {
+      emptyText = _rwTagTab === 'none' ? 'Нет нод без тега.' : 'Нет нод с этим тегом.';
+    } else if (_rwProviderTab !== 'all' && _rwActiveTab === 'all' && _rwTagTab === 'all' && _rwProfileTab === 'all') {
+      emptyText = 'Нет нод у этого провайдера.';
+    } else if (_rwActiveTab === 'online' && onlyStatus) {
+      emptyText = 'Нет онлайн-нод.';
+    } else if (_rwActiveTab === 'offline' && onlyStatus) {
+      emptyText = 'Нет офлайн-нод. Все работают штатно.';
+    } else if (_rwTagTab !== 'all' || _rwProviderTab !== 'all' || _rwProfileTab !== 'all') {
+      emptyText = 'Нет нод по выбранным фильтрам.';
+    }
+    grid.innerHTML = `<div class="col-span-full"><div class="tw-surface rounded-[var(--radius-card)] p-6 text-center text-[13px] text-muted2">${emptyText}</div></div>`;
+    return;
+  }
+  grid.innerHTML = filtered.map(rwBuildNodeCard).join('');
+  if (window.lucide && lucide.createIcons) lucide.createIcons();
+}
+
+let _rwTrafficUuid = null;
+let _rwTrafficKind = 'in';
+
+function rwFmtCounter(bytes) {
+  const n = Number(bytes) || 0;
+  if (n <= 0) return '0 B';
+  return rwFmtBytesIEC(n) || '0 B';
+}
+
+function rwTrafficClose() {
+  const m = document.getElementById('rwTrafficModal');
+  if (!m) return;
+  m.classList.remove('is-open');
+  m.setAttribute('aria-hidden', 'true');
+  m.style.setProperty('display', 'none', 'important');
+  _rwTrafficUuid = null;
+  if (!document.querySelector('.tw-modal.is-open')) document.body.style.overflow = '';
+}
+
+function rwTrafficOpen(uuid, ev) {
+  if (ev) {
+    ev.preventDefault();
+    ev.stopPropagation();
+  }
+  _rwTrafficUuid = uuid;
+  _rwTrafficKind = 'in';
+  const m = document.getElementById('rwTrafficModal');
+  if (!m) return;
+  m.classList.add('is-open');
+  m.setAttribute('aria-hidden', 'false');
+  m.style.setProperty('display', 'flex', 'important');
+  document.body.style.overflow = 'hidden';
+  rwTrafficRender();
+  if (window.lucide && lucide.createIcons) lucide.createIcons({ nodes: [m] });
+}
+
+function rwTrafficRender() {
+  const node = _rwAllNodes.find(n => n.uuid === _rwTrafficUuid);
+  const nameEl = document.getElementById('rwTrafficNodeName');
+  const tabs = document.getElementById('rwTrafficTabs');
+  const body = document.getElementById('rwTrafficBody');
+  if (!nameEl || !tabs || !body) return;
+  if (!node) {
+    body.innerHTML = '<p class="text-[13px] tw-text-muted2">Нода не найдена.</p>';
+    return;
+  }
+  nameEl.textContent = node.name || 'Нода';
+  const inbound = Array.isArray(node.inbound_stats) ? node.inbound_stats : [];
+  const outbound = Array.isArray(node.outbound_stats) ? node.outbound_stats : [];
+  const kinds = [
+    { id: 'in', label: 'Инбаунды', count: inbound.length },
+    { id: 'out', label: 'Аутбаунды', count: outbound.length },
+  ];
+  tabs.innerHTML = kinds.map(item => `
+    <button type="button" class="rw-traf-tab${_rwTrafficKind === item.id ? ' is-on' : ''}" data-kind="${item.id}">
+      ${item.label} · ${item.count}
+    </button>`).join('');
+  tabs.querySelectorAll('[data-kind]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      _rwTrafficKind = btn.dataset.kind || 'in';
+      rwTrafficRender();
+    });
+  });
+  const rows = _rwTrafficKind === 'out' ? outbound : inbound;
+  const empty = _rwTrafficKind === 'out' ? 'Счётчиков по аутбаундам нет.' : 'Счётчиков по инбаундам нет.';
+  if (!rows.length) {
+    body.innerHTML = `<p class="text-[13px] tw-text-muted2">${empty}</p>`;
+    return;
+  }
+  const max = Math.max(...rows.map(row => (Number(row.download) || 0) + (Number(row.upload) || 0)), 1);
+  let sumDn = 0;
+  let sumUp = 0;
+  const html = rows.map(row => {
+    const dn = Number(row.download) || 0;
+    const up = Number(row.upload) || 0;
+    sumDn += dn;
+    sumUp += up;
+    const width = Math.max(2, Math.round(((dn + up) / max) * 100));
+    return `<div class="rw-traf-row">
+      <div class="rw-traf-tag" title="${rwEscHtml(row.tag)}">${rwEscHtml(row.tag || '—')}</div>
+      <div class="rw-traf-bar"><span style="width:${width}%"></span></div>
+      <div class="rw-traf-meta"><span>↓ <b>${rwFmtCounter(dn)}</b></span><span>↑ <b>${rwFmtCounter(up)}</b></span></div>
+    </div>`;
+  }).join('');
+  body.innerHTML = `<div class="rw-traf-list">${html}</div>
+    <div class="rw-traf-sum"><span>Всего ↓ <b>${rwFmtCounter(sumDn)}</b></span><span>Всего ↑ <b>${rwFmtCounter(sumUp)}</b></span></div>`;
+}
+
+function rwUpdateNodesGrid(nodes) {
+  _rwAllNodes = rwSortNodes(Array.isArray(nodes) ? nodes : [], _rwSortMode);
+  rwRenderNodes();
+  const traffic = document.getElementById('rwTrafficModal');
+  if (traffic && traffic.classList.contains('is-open') && typeof rwTrafficRender === 'function') rwTrafficRender();
+}
+
+function rwNodeMatchesFilters(n) {
+  return rwFilterByProfile(
+    rwFilterByTag(
+      rwFilterByProvider(rwFilterByTab([n], _rwActiveTab), _rwProviderTab),
+      _rwTagTab
+    ),
+    _rwProfileTab
+  ).length > 0;
+}
+
+function rwReplaceNodeCard(uuid) {
+  const node = _rwAllNodes.find(n => n.uuid === uuid);
+  if (!node || !rwNodeMatchesFilters(node)) {
+    rwRenderNodes();
+    return;
+  }
+  const card = document.getElementById('rw-node-' + uuid);
+  if (!card) {
+    rwRenderNodes();
+    return;
+  }
+  const tmp = document.createElement('div');
+  tmp.innerHTML = rwBuildNodeCard(node);
+  const next = tmp.firstElementChild;
+  if (next) card.replaceWith(next);
+  rwRenderProviderTabs();
+  rwRenderTagTabs();
+  if (window.lucide && lucide.createIcons) lucide.createIcons();
+}
+
+async function rwAssignProvider(uuid, sel) {
+  if (!sel) return;
+  const providerUuid = sel.value || '';
+  const node = _rwAllNodes.find(n => n.uuid === uuid);
+  const prev = node ? rwNodeProviderUuid(node) : '';
+  if (providerUuid === prev) return;
+  sel.disabled = true;
+  try {
+    const secret = rwSecretFromUrl();
+    const r = await fetch(`/${secret}/api/remnawave/nodes/${uuid}/provider`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-Requested-With': 'fetch'},
+      body: JSON.stringify({ provider_uuid: providerUuid || null }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!data.ok) {
+      sel.value = prev;
+      rwToast('❌ ' + (data.error || 'Не удалось назначить провайдера'), 'error');
+      return;
+    }
+    if (Array.isArray(data.providers) && data.providers.length) _rwProviders = data.providers;
+    const idx = _rwAllNodes.findIndex(n => n.uuid === uuid);
+    if (idx >= 0) {
+      _rwAllNodes[idx].provider_uuid = data.provider_uuid || null;
+      _rwAllNodes[idx].provider = data.provider || null;
+    }
+    rwReplaceNodeCard(uuid);
+    rwToast('Провайдер обновлён', 'success');
+  } catch (e) {
+    sel.value = prev;
+    rwToast('Сеть: ' + e.message, 'error');
+  } finally {
+    sel.disabled = false;
+  }
+}
+
+/* ────────────────────────────────────────────────────────────────────────── */
+/* Запросы                                                                      */
+/* ────────────────────────────────────────────────────────────────────────── */
+
+let _rwRefreshing = false;
+
+async function rwRefresh() {
+  if (_rwRefreshing) return;
+  _rwRefreshing = true;
+  const btn = document.getElementById('rwRefreshBtn');
+  if (btn) btn.disabled = true;
+  try {
+    const r = await fetch('{{ url_for("admin.remnawave_stats_api") }}', { headers: {'X-Requested-With': 'fetch'} });
+    const data = await r.json();
+    if (!data.ok) {
+      rwToast('Ошибка обновления: ' + (data.error || 'unknown'), 'error');
+      return;
+    }
+    if (Array.isArray(data.providers)) _rwProviders = data.providers;
+    rwUpdateAggregates(data.system_stats, data.agg);
+    rwUpdateNodesGrid(data.nodes || []);
+  } catch (e) {
+    rwToast('Сеть: ' + e.message, 'error');
+  } finally {
+    _rwRefreshing = false;
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function rwAction(uuid, action, btnEl) {
+  if (!uuid) return;
+  // Подтверждения для опасных действий
+  if (action === 'disable' && !confirm('Выключить ноду? Клиенты, подключённые через неё, потеряют связь.')) return;
+  if (action === 'restart' && !confirm('Перезапустить Xray на ноде? Кратковременный разрыв соединений.')) return;
+  if (action === 'delete') {
+    const card = document.getElementById('rw-node-' + uuid);
+    const name = card ? ((card.querySelector('.font-semibold') || {}).textContent || '').trim() : '';
+    const label = name ? '«' + name + '»' : 'эту ноду';
+    if (!confirm('Удалить ноду ' + label + ' из Remnawave?\n\nНода исчезнет из панели. Действие необратимо.')) return;
+  }
+
+  const original = btnEl ? btnEl.innerHTML : '';
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.innerHTML = '<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i>';
+    if (window.lucide && lucide.createIcons) lucide.createIcons();
+  }
+  try {
+    const secret = rwSecretFromUrl();
+    const url = `/${secret}/api/remnawave/nodes/${uuid}/${action}`;
+    const r = await fetch(url, { method: 'POST', headers: {'Content-Type': 'application/json'} });
+    const data = await r.json().catch(() => ({}));
+    if (data.ok) {
+      const labels = { restart: 'Перезапуск', enable: 'Включена', disable: 'Выключена', delete: 'Нода удалена' };
+      rwToast(`✅ ${labels[action] || 'Готово'}`, 'success');
+      // Слегка ждём чтобы панель успела записать состояние
+      setTimeout(rwRefresh, 1200);
+    } else {
+      rwToast('❌ ' + (data.error || 'Ошибка'), 'error');
+      if (btnEl) {
+        btnEl.disabled = false;
+        btnEl.innerHTML = original;
+        if (window.lucide && lucide.createIcons) lucide.createIcons();
+      }
+    }
+  } catch (e) {
+    rwToast('Сеть: ' + e.message, 'error');
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.innerHTML = original;
+      if (window.lucide && lucide.createIcons) lucide.createIcons();
+    }
+  }
+}
+
+async function rwRestartAll() {
+  if (!confirm('Перезапустить Xray на ВСЕХ нодах одновременно? Это вызовет кратковременный разрыв соединений у всех пользователей.')) return;
+  try {
+    const secret = rwSecretFromUrl();
+    const r = await fetch(`/${secret}/api/remnawave/nodes/restart-all`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ force_restart: false })
+    });
+    const data = await r.json().catch(() => ({}));
+    if (data.ok) {
+      rwToast('✅ Перезапуск всех нод запущен', 'success');
+      setTimeout(rwRefresh, 1500);
+    } else {
+      rwToast('❌ ' + (data.error || 'Ошибка'), 'error');
+    }
+  } catch (e) {
+    rwToast('Сеть: ' + e.message, 'error');
+  }
+}
+
+/* ────────────────────────────────────────────────────────────────────────── */
+/* SSH-установка Remnawave Node                                                 */
+/* ────────────────────────────────────────────────────────────────────────── */
+
+let _rwiProfiles = [];
+let _rwiTaskId = null;
+let _rwiPollTimer = null;
+let _rwiLogIndex = 0;
+let _rwiCountriesInited = false;
+let _rwiInstallMode = 'node_only';
+let _rwiGeoTimer = null;
+let _rwiGeoLastIp = '';
+let _rwiGeoSeq = 0;
+let _rwiGeoAsn = '';
+const RWI_NODE_NAME_MAX = 30;
+const RWI_TLS_TEMPLATES = new Set(['vless_tcp_tls', 'hysteria_udp_tls', 'vless_ws_tls_cf']);
+const RWI_DOMAIN_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
+
+function rwIpNodeSuffix(ip) {
+  const s = String(ip || '').trim();
+  const m = s.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m) return '';
+  return m[1] + '-' + m[4];
+}
+
+function rwAsnBrand(asnName) {
+  const first = String(asnName || '').trim().split(/\s+/)[0] || '';
+  const brand = (first.split(/[-_]/)[0] || '').replace(/[^A-Za-z0-9]/g, '');
+  return brand.toUpperCase();
+}
+
+function rwAutoNodeName(code, asnName, ip) {
+  const flag = (typeof AdminCountries !== 'undefined' ? AdminCountries.flag(code) : '').trim();
+  const country = (
+    (typeof AdminCountries !== 'undefined' ? AdminCountries.name(code) : '') ||
+    String(code || '')
+  ).trim();
+  const asn = rwAsnBrand(asnName);
+  const suffix = rwIpNodeSuffix(ip);
+  const head = flag ? flag + ' ' : '';
+  const parts = [country, asn, suffix].filter(Boolean);
+  let name = head + parts.join(' ');
+  if (name.length <= RWI_NODE_NAME_MAX) return name;
+  const tail = (asn ? ' ' + asn : '') + (suffix ? ' ' + suffix : '');
+  const countryMax = Math.max(1, RWI_NODE_NAME_MAX - head.length - tail.length);
+  return (head + country.slice(0, countryMax).replace(/\s+$/, '') + tail).slice(0, RWI_NODE_NAME_MAX);
+}
+
+function rwSyncHostCountry(code) {
+  const hostSel = document.getElementById('rwi_host_country');
+  if (hostSel && typeof AdminCountries !== 'undefined' && typeof AdminCountries.fillSelectRu === 'function') {
+    AdminCountries.fillSelectRu(hostSel, code);
+  }
+}
+
+function rwExtractNodeIp(raw) {
+  let s = String(raw || '').trim();
+  if (!s) return '';
+  const br = s.match(/^\[([0-9a-fA-F:.]+)\](?::\d+)?$/);
+  if (br) s = br[1];
+  else if (/^(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?$/.test(s)) s = s.split(':')[0];
+  if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(s)) {
+    const parts = s.split('.').map(Number);
+    if (parts.length === 4 && parts.every(n => n >= 0 && n <= 255)) return s;
+    return '';
+  }
+  if (/^[0-9a-fA-F:]+$/.test(s) && (s.match(/:/g) || []).length >= 2) return s;
+  return '';
+}
+
+async function rwLookupNodeAddressGeo() {
+  const addr = document.getElementById('rwi_node_address');
+  const sel = document.getElementById('rwi_country_code');
+  const nameEl = document.getElementById('rwi_node_name');
+  if (!addr || !sel) return;
+  const ip = rwExtractNodeIp(addr.value);
+  if (!ip) return;
+  if (ip === _rwiGeoLastIp) return;
+  const seq = ++_rwiGeoSeq;
+  try {
+    const secret = rwSecretFromUrl();
+    const r = await fetch(`/${secret}/api/ip_lookup?ip=${encodeURIComponent(ip)}`, {
+      headers: { 'X-Requested-With': 'fetch' },
+    });
+    const data = await r.json();
+    if (seq !== _rwiGeoSeq) return;
+    if (!data || !data.ok || !data.info || !data.info.code) return;
+    _rwiGeoLastIp = ip;
+    let code = String(data.info.code).toUpperCase().slice(0, 2);
+    const hasOpt = Array.from(sel.options).some(o => o.value === code);
+    if (!hasOpt) code = 'XX';
+    sel.value = code;
+    rwSyncHostCountry(code);
+    if (nameEl && (!nameEl.dataset.manual || !nameEl.value.trim())) {
+      const asnName = data.info.asn && data.info.asn.name;
+      _rwiGeoAsn = asnName || '';
+      nameEl.value = rwAutoNodeName(code, asnName, ip).slice(0, RWI_NODE_NAME_MAX);
+      nameEl.dataset.manual = '';
+    }
+  } catch (_) { /* lookup необязателен */ }
+}
+
+function rwScheduleNodeAddressGeo() {
+  if (_rwiGeoTimer) clearTimeout(_rwiGeoTimer);
+  _rwiGeoTimer = setTimeout(rwLookupNodeAddressGeo, 400);
+}
+
+function rwNodeInstallTlsDomain(installMode) {
+  const mode = installMode || _rwiInstallMode;
+  if (mode === 'full_stack') {
+    const tpl = rwNodeInstallSelectedTemplate();
+    if (!RWI_TLS_TEMPLATES.has(tpl)) return '';
+    return (document.getElementById('rwi_tls_domain')?.value || '').trim().toLowerCase();
+  }
+  return (document.getElementById('rwi_node_ssl_domain')?.value || '').trim().toLowerCase();
+}
+
+function rwNodeInstallValidateDomain(domain, required) {
+  if (!domain) return required ? 'Укажите корректный домен (A-запись → IP сервера)' : null;
+  if (domain.length > 253 || !RWI_DOMAIN_RE.test(domain)) {
+    return 'Укажите корректный домен (A-запись → IP сервера)';
+  }
+  return null;
+}
+
+function rwNodeInstallSelectedTemplate() {
+  return document.querySelector('input[name="rwi_template"]:checked')?.value || 'vless_tcp_reality';
+}
+
+function rwNodeInstallSyncTemplateFields() {
+  const tpl = rwNodeInstallSelectedTemplate();
+  const isTls = RWI_TLS_TEMPLATES.has(tpl);
+  const domainWrap = document.getElementById('rwi_tls_domain_wrap');
+  if (domainWrap) domainWrap.classList.toggle('hidden', !isTls);
+  const cfHint = document.getElementById('rwi_tls_cf_hint');
+  if (cfHint) cfHint.classList.toggle('hidden', tpl !== 'vless_ws_tls_cf');
+  document.querySelectorAll('label.rwi-tpl-card').forEach(card => {
+    card.classList.toggle('is-active', !!card.querySelector('input:checked'));
+  });
+  if (window.lucide && lucide.createIcons) lucide.createIcons();
+}
+
+function rwNodeInstallSetMode(mode) {
+  _rwiInstallMode = mode === 'full_stack' ? 'full_stack' : 'node_only';
+  document.querySelectorAll('.rwi-mode-tab').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.rwiMode === _rwiInstallMode);
+  });
+  const paneNode = document.getElementById('rwi_pane_node_only');
+  const paneFull = document.getElementById('rwi_pane_full_stack');
+  if (paneNode) {
+    paneNode.classList.toggle('active', _rwiInstallMode === 'node_only');
+    paneNode.hidden = _rwiInstallMode !== 'node_only';
+  }
+  if (paneFull) {
+    paneFull.classList.toggle('active', _rwiInstallMode === 'full_stack');
+    paneFull.hidden = _rwiInstallMode !== 'full_stack';
+  }
+  const prof = document.getElementById('rwi_config_profile');
+  if (prof) prof.required = _rwiInstallMode === 'node_only';
+}
+
+function rwNodeInstallInitModeTabs() {
+  document.querySelectorAll('.rwi-mode-tab').forEach(btn => {
+    btn.addEventListener('click', () => rwNodeInstallSetMode(btn.dataset.rwiMode || 'node_only'));
+  });
+  rwNodeInstallSetMode('node_only');
+}
+
+function rwNodeInstallSyncHostNameFields() {
+  const mode = document.querySelector('input[name="rwi_host_name_mode"]:checked')?.value || 'country';
+  const countryWrap = document.getElementById('rwi_host_country_wrap');
+  const customWrap = document.getElementById('rwi_host_custom_wrap');
+  if (countryWrap) countryWrap.style.display = mode === 'country' ? '' : 'none';
+  if (customWrap) customWrap.style.display = mode === 'custom' ? '' : 'none';
+}
+
+function rwNodeInstallHostRemark() {
+  const mode = document.querySelector('input[name="rwi_host_name_mode"]:checked')?.value || 'country';
+  if (mode === 'custom') {
+    return (document.getElementById('rwi_host_custom')?.value || '').trim().slice(0, 40);
+  }
+  const sel = document.getElementById('rwi_host_country');
+  if (sel && typeof AdminCountries !== 'undefined' && AdminCountries.labelRu) {
+    return AdminCountries.labelRu(sel.value).slice(0, 40);
+  }
+  return '';
+}
+
+function rwNodeInstallInitHostCountries() {
+  const sel = document.getElementById('rwi_host_country');
+  if (!sel || typeof AdminCountries === 'undefined') return;
+  const nodeCountry = document.getElementById('rwi_country_code')?.value || 'DE';
+  AdminCountries.fillSelectRu(sel, nodeCountry);
+}
+
+function rwNodeInstallInitCountries() {
+  const sel = document.getElementById('rwi_country_code');
+  const nameEl = document.getElementById('rwi_node_name');
+  const menu = document.getElementById('rwi_flag_dropdown_menu');
+  if (!sel || !nameEl || typeof AdminCountries === 'undefined') return;
+
+  if (!_rwiCountriesInited) {
+    AdminCountries.fillSelect(sel, 'DE');
+    AdminCountries.fillFlagMenu(menu, function (pick) {
+      nameEl.value = (pick.flag + ' ' + pick.name).trim().slice(0, RWI_NODE_NAME_MAX);
+      nameEl.dataset.manual = '1';
+      if (pick.code) sel.value = pick.code;
+      nameEl.focus();
+    });
+    sel.addEventListener('change', function () {
+      if (!nameEl.dataset.manual || !nameEl.value.trim()) {
+        nameEl.value = rwAutoNodeName(
+          sel.value,
+          _rwiGeoAsn,
+          rwExtractNodeIp(document.getElementById('rwi_node_address')?.value)
+        ).slice(0, RWI_NODE_NAME_MAX);
+        nameEl.dataset.manual = '';
+      }
+      rwSyncHostCountry(sel.value);
+    });
+    nameEl.addEventListener('input', function () {
+      nameEl.dataset.manual = nameEl.value.trim() ? '1' : '';
+    });
+    document.addEventListener('click', function (e) {
+      const modal = document.getElementById('rwNodeInstallModal');
+      if (!modal || !modal.classList.contains('is-open')) return;
+      if (e.target.closest('.tw-dropdown')) return;
+      modal.querySelectorAll('.tw-dropdown-menu').forEach(m => m.classList.add('hidden'));
+    });
+    _rwiCountriesInited = true;
+  } else {
+    AdminCountries.fillSelect(sel, sel.value || 'DE');
+  }
+}
+
+let _rwiFwRules = [];
+let _rwiFwScope = 'all';
+
+function rwFwProtoLabel(proto) {
+  if (proto === 'tcp') return 'TCP';
+  if (proto === 'udp') return 'UDP';
+  return 'TCP+UDP';
+}
+
+function rwFwValidSource(token) {
+  if (/^(\d{1,3}\.){3}\d{1,3}(\/(3[0-2]|[12]?\d))?$/.test(token)) return true;
+  return /^[0-9a-fA-F:]+(\/\d{1,3})?$/.test(token) && token.includes(':');
+}
+
+function rwFwRender() {
+  const box = document.getElementById('rwi_fw_list');
+  if (!box) return;
+  box.innerHTML = _rwiFwRules.map((rule, idx) => {
+    const src = rule.anywhere ? 'отовсюду' : rule.ips.join(', ');
+    return `<div class="rwi-fw-rule">
+      <span class="rwi-fw-proto">${rwFwProtoLabel(rule.proto)}</span>
+      <span class="rwi-fw-port">${rule.port}</span>
+      <span class="rwi-fw-src" title="${rwEscHtml(src)}">${rwEscHtml(src)}</span>
+      <button type="button" class="rwi-fw-x" data-fw-remove="${idx}" aria-label="Удалить правило">×</button>
+    </div>`;
+  }).join('');
+}
+
+function rwFwSetScope(scope) {
+  _rwiFwScope = scope === 'ips' ? 'ips' : 'all';
+  document.querySelectorAll('.rwi-fw-scope button').forEach(btn => {
+    btn.classList.toggle('is-on', btn.getAttribute('data-scope') === _rwiFwScope);
+  });
+  const ips = document.getElementById('rwi_fw_ips');
+  if (!ips) return;
+  ips.hidden = _rwiFwScope !== 'ips';
+  if (_rwiFwScope === 'ips') ips.focus();
+}
+
+function rwFwAddFromDraft(force) {
+  const portRaw = (document.getElementById('rwi_fw_port')?.value || '').trim();
+  if (!portRaw) {
+    if (force) rwToast('Укажите порт', 'warning');
+    return !force;
+  }
+  const port = Number(portRaw);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    rwToast('Порт от 1 до 65535', 'warning');
+    return false;
+  }
+  const proto = document.getElementById('rwi_fw_proto')?.value || 'both';
+  let ips = [];
+  if (_rwiFwScope === 'ips') {
+    ips = (document.getElementById('rwi_fw_ips')?.value || '').split(/[\s,]+/).map(s => s.trim()).filter(Boolean);
+    if (!ips.length) {
+      rwToast('Укажите хотя бы один IP', 'warning');
+      return false;
+    }
+    const bad = ips.find(ip => !rwFwValidSource(ip));
+    if (bad) {
+      rwToast('Не похоже на IP: ' + bad, 'warning');
+      return false;
+    }
+  }
+  if (_rwiFwRules.length >= 40) {
+    rwToast('Не больше 40 правил', 'warning');
+    return false;
+  }
+  const anywhere = _rwiFwScope !== 'ips';
+  const key = proto + '|' + port + '|' + (anywhere ? '*' : ips.slice().sort().join(','));
+  if (_rwiFwRules.some(rule => rule.key === key)) {
+    rwToast('Такое правило уже есть', 'warning');
+    return false;
+  }
+  _rwiFwRules.push({ proto, port, anywhere, ips, key });
+  const portEl = document.getElementById('rwi_fw_port');
+  if (portEl) portEl.value = '';
+  rwFwRender();
+  if (portEl) portEl.focus();
+  return true;
+}
+
+function rwFirewallSerialize() {
+  return _rwiFwRules.map(rule => {
+    const src = rule.anywhere ? 'all' : rule.ips.join(', ');
+    return `${rule.proto} ${src} ${rule.port}`;
+  }).join('\n');
+}
+
+function rwFwEsc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+}
+
+function rwFwIpLine(label, host, ips) {
+  const ipText = (ips && ips.length) ? ips.map(rwFwEsc).join(', ') : 'не удалось определить';
+  const hostText = host ? ` <span class="font-mono">${rwFwEsc(host)}</span>` : '';
+  return `<div><span class="font-semibold tw-text-base2">${rwFwEsc(label)}</span>${hostText}: <span class="font-mono">${ipText}</span></div>`;
+}
+
+async function rwFirewallLoadPeers() {
+  const box = document.getElementById('rwi_fw_peers');
+  if (!box) return;
+  box.textContent = 'Адреса для файрвола…';
+  try {
+    const secret = rwSecretFromUrl();
+    const r = await fetch(`/${secret}/api/remnawave/firewall-peers`, {
+      headers: { 'X-Requested-With': 'fetch' },
+    });
+    const data = await r.json();
+    if (!r.ok || !data.ok) throw new Error(data.error || 'Ошибка');
+    const rm = data.rm_only || {};
+    const panel = data.remnawave || {};
+    let html = rwFwIpLine('RM-Only', rm.host, rm.ips);
+    if (!panel.host) {
+      html += '<div>Remnawave Base URL не задан</div>';
+    } else if (panel.local) {
+      const same = (rm.ips && rm.ips.length) ? rm.ips.map(rwFwEsc).join(', ') : 'не удалось определить';
+      html += `<div>Remnawave имеет тот же IP, что и RM-Only: <span class="font-mono">${same}</span></div>`;
+    } else {
+      html += rwFwIpLine('Remnawave', panel.host, panel.ips);
+    }
+    box.innerHTML = html;
+  } catch (e) {
+    box.textContent = 'Не удалось определить IP для файрвола';
+  }
+}
+
+function rwFirewallInit() {
+  const root = document.querySelector('.rwi-fw-scope');
+  if (!root || root.dataset.bound) return;
+  root.dataset.bound = '1';
+  root.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-scope]');
+    if (!btn) return;
+    rwFwSetScope(btn.getAttribute('data-scope'));
+  });
+  document.getElementById('rwi_fw_add')?.addEventListener('click', () => rwFwAddFromDraft(true));
+  document.getElementById('rwi_fw_list')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-fw-remove]');
+    if (!btn) return;
+    const idx = Number(btn.getAttribute('data-fw-remove'));
+    if (!Number.isInteger(idx)) return;
+    _rwiFwRules.splice(idx, 1);
+    rwFwRender();
+  });
+  ['rwi_fw_port', 'rwi_fw_ips'].forEach(id => {
+    document.getElementById(id)?.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      rwFwAddFromDraft(true);
+    });
+  });
+}
+
+function rwNodeInstallSelectedTags() {
+  return Array.from(document.querySelectorAll('#rwi_tags input:checked')).map(el => el.value);
+}
+
+function rwNodeInstallFillProviderAndTags() {
+  const sel = document.getElementById('rwi_provider');
+  if (sel && typeof rwProviderOptionsHtml === 'function') {
+    const current = sel.value || '';
+    sel.innerHTML = rwProviderOptionsHtml(current);
+  }
+  const box = document.getElementById('rwi_tags');
+  if (!box) return;
+  const prev = new Set(rwNodeInstallSelectedTags());
+  const tags = (typeof rwKnownTags === 'function') ? rwKnownTags() : [];
+  if (!tags.length) {
+    box.innerHTML = '<span class="text-[12px] text-muted2">На нодах пока нет тегов.</span>';
+    return;
+  }
+  box.innerHTML = tags.map(tag => {
+    const esc = rwEscHtml(tag);
+    return `<label class="rwi-tag"><input type="checkbox" value="${esc}"${prev.has(tag) ? ' checked' : ''}><span>${esc}</span></label>`;
+  }).join('');
+  if (!box.dataset.bound) {
+    box.dataset.bound = '1';
+    box.addEventListener('change', (e) => {
+      if (rwNodeInstallSelectedTags().length <= 10) return;
+      if (e.target && e.target.checked) e.target.checked = false;
+      rwToast('Не больше 10 тегов на ноду', 'warning');
+    });
+  }
+}
+
+function rwNodeInstallClose() {
+  const m = document.getElementById('rwNodeInstallModal');
+  if (!m) return;
+  if (_rwiPollTimer) {
+    clearInterval(_rwiPollTimer);
+    _rwiPollTimer = null;
+  }
+  m.classList.remove('is-open');
+  m.setAttribute('aria-hidden', 'true');
+  m.style.setProperty('display', 'none', 'important');
+  if (!document.querySelector('.tw-modal.is-open')) {
+    document.body.style.overflow = '';
+  }
+}
+
+async function rwNodeInstallLoadImageTags() {
+  const sel = document.getElementById('rwi_node_image_tag');
+  if (!sel) return;
+  const current = sel.value || 'latest';
+  try {
+    const secret = rwSecretFromUrl();
+    const r = await fetch(`/${secret}/api/remnawave/nodes/image-tags`);
+    const data = await r.json();
+    const tags = (data.ok && Array.isArray(data.tags) && data.tags.length) ? data.tags : ['latest'];
+    sel.innerHTML = tags.map(t => {
+      const label = t === 'latest' ? 'latest (по умолчанию)' : t;
+      const esc = String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+      return `<option value="${esc}">${label}</option>`;
+    }).join('');
+    sel.value = tags.includes(current) ? current : 'latest';
+  } catch (e) {
+    sel.innerHTML = '<option value="latest" selected>latest (по умолчанию)</option>';
+  }
+}
+
+async function rwNodeInstallOpen() {
+  const m = document.getElementById('rwNodeInstallModal');
+  if (!m) return;
+  m.style.removeProperty('display');
+  m.classList.add('is-open');
+  m.setAttribute('aria-hidden', 'false');
+  document.body.style.overflow = 'hidden';
+
+  document.getElementById('rwi_install_progress').style.display = 'none';
+  document.getElementById('rwi_install_logs').innerHTML = '';
+  document.getElementById('rwNodeInstallStartBtn').disabled = false;
+  document.getElementById('rwNodeInstallCancelBtn').disabled = false;
+  _rwiTaskId = null;
+  _rwiLogIndex = 0;
+
+  rwNodeInstallInitModeTabs();
+  rwNodeInstallInitHostCountries();
+  document.querySelectorAll('input[name="rwi_host_name_mode"]').forEach(r => {
+    r.onchange = rwNodeInstallSyncHostNameFields;
+  });
+  document.querySelectorAll('input[name="rwi_template"]').forEach(r => {
+    r.onchange = rwNodeInstallSyncTemplateFields;
+  });
+  rwNodeInstallSyncHostNameFields();
+  rwNodeInstallSyncTemplateFields();
+
+  rwNodeInstallInitCountries();
+  if (window.AdminInfo && typeof AdminInfo.init === 'function') {
+    AdminInfo.init(m);
+  }
+  rwFirewallInit();
+  rwFirewallLoadPeers();
+  rwNodeInstallFillProviderAndTags();
+  rwNodeInstallLoadImageTags();
+  const nameEl = document.getElementById('rwi_node_name');
+  if (nameEl) {
+    nameEl.dataset.manual = '';
+    if (!nameEl.value.trim()) {
+      const sel = document.getElementById('rwi_country_code');
+      if (sel && typeof AdminCountries !== 'undefined') {
+        nameEl.value = rwAutoNodeName(
+          sel.value || 'DE',
+          _rwiGeoAsn,
+          rwExtractNodeIp(document.getElementById('rwi_node_address')?.value)
+        ).slice(0, RWI_NODE_NAME_MAX);
+      }
+    }
+  }
+
+  document.querySelectorAll('input[name="rwi_auth"]').forEach(r => {
+    r.onchange = rwNodeInstallSyncAuthFields;
+  });
+  rwNodeInstallSyncAuthFields();
+
+  const addr = document.getElementById('rwi_node_address');
+  const sshHost = document.getElementById('rwi_ssh_host');
+  _rwiGeoLastIp = '';
+  if (addr) {
+    addr.oninput = () => {
+      if (sshHost && !sshHost.dataset.manual) sshHost.value = addr.value;
+      rwScheduleNodeAddressGeo();
+    };
+    addr.onpaste = () => { setTimeout(rwLookupNodeAddressGeo, 0); };
+    addr.onblur = rwLookupNodeAddressGeo;
+  }
+  if (sshHost) {
+    sshHost.oninput = () => { sshHost.dataset.manual = sshHost.value.trim() ? '1' : ''; };
+  }
+  if (addr && rwExtractNodeIp(addr.value)) rwScheduleNodeAddressGeo();
+
+  const sel = document.getElementById('rwi_config_profile');
+  sel.innerHTML = '<option value="">Загрузка…</option>';
+  try {
+    const secret = rwSecretFromUrl();
+    const r = await fetch(`/${secret}/api/remnawave/config-profiles`, { headers: {'X-Requested-With': 'fetch'} });
+    const data = await r.json();
+    if (!data.ok || !Array.isArray(data.profiles)) {
+      sel.innerHTML = '<option value="">Ошибка загрузки</option>';
+      rwToast(data.error || 'Не удалось загрузить профили', 'error');
+      return;
+    }
+    _rwiProfiles = data.profiles;
+    sel.innerHTML = '<option value="">— выберите профиль —</option>' +
+      _rwiProfiles.map(p => `<option value="${p.uuid}">${(p.name || p.uuid).replace(/"/g, '&quot;')}</option>`).join('');
+    sel.onchange = rwNodeInstallRenderInbounds;
+    if (_rwiProfiles.length === 1) {
+      sel.value = _rwiProfiles[0].uuid;
+      rwNodeInstallRenderInbounds();
+    }
+  } catch (e) {
+    sel.innerHTML = '<option value="">Ошибка</option>';
+    rwToast('Профили: ' + e.message, 'error');
+  }
+  if (window.lucide && lucide.createIcons) lucide.createIcons();
+}
+
+function rwNodeInstallSyncAuthFields() {
+  const mode = document.querySelector('input[name="rwi_auth"]:checked')?.value || 'password';
+  document.getElementById('rwi_ssh_password_wrap').style.display = mode === 'password' ? '' : 'none';
+  document.getElementById('rwi_ssh_key_wrap').style.display = mode === 'key' ? '' : 'none';
+}
+
+function rwNodeInstallRenderInbounds() {
+  const uuid = document.getElementById('rwi_config_profile').value;
+  const wrap = document.getElementById('rwi_inbounds_wrap');
+  const list = document.getElementById('rwi_inbounds_list');
+  const prof = _rwiProfiles.find(p => p.uuid === uuid);
+  if (!prof || !prof.inbounds || !prof.inbounds.length) {
+    wrap.style.display = 'none';
+    list.innerHTML = '';
+    return;
+  }
+  wrap.style.display = '';
+  list.innerHTML = prof.inbounds.map(ib => `
+    <label class="flex items-center gap-2 text-[12px] cursor-pointer">
+      <input type="checkbox" class="rwi-inbound-cb" value="${ib.uuid}" checked style="accent-color: var(--color-brand-500);">
+      <span><code>${(ib.tag || '').replace(/</g, '')}</code> <span class="text-muted2">${ib.type || ''}</span></span>
+    </label>`).join('');
+}
+
+function rwNodeInstallAppendLogs(logs) {
+  if (!Array.isArray(logs)) return;
+  const box = document.getElementById('rwi_install_logs');
+  const slice = logs.slice(_rwiLogIndex);
+  slice.forEach(l => {
+    let timeStr = '';
+    let msgStr = '';
+    if (l && typeof l === 'object') {
+      msgStr = String(l.message ?? l.msg ?? '');
+      if (l.time) {
+        const d = new Date(l.time);
+        timeStr = isNaN(d) ? String(l.time) : d.toTimeString().slice(0, 8);
+      }
+    } else {
+      msgStr = String(l ?? '');
+    }
+    const line = document.createElement('div');
+    line.style.lineHeight = '1.45';
+    line.textContent = (timeStr ? `[${timeStr}] ` : '') + msgStr;
+    box.appendChild(line);
+  });
+  _rwiLogIndex = logs.length;
+  box.scrollTop = box.scrollHeight;
+}
+
+async function rwNodeInstallPoll() {
+  if (!_rwiTaskId) return;
+  try {
+    const secret = rwSecretFromUrl();
+    const r = await fetch(`/${secret}/api/remnawave/nodes/install-status/${_rwiTaskId}`);
+    const data = await r.json();
+    if (!data.ok) return;
+
+    const pct = Number(data.progress || 0);
+    document.getElementById('rwi_progress_bar').style.width = pct + '%';
+    document.getElementById('rwi_progress_pct').textContent = pct + '%';
+    if (data.message) document.getElementById('rwi_progress_label').textContent = data.message;
+
+    rwNodeInstallAppendLogs(data.logs);
+
+    if (data.status === 'completed' || data.status === 'error') {
+      clearInterval(_rwiPollTimer);
+      _rwiPollTimer = null;
+      const bar = document.getElementById('rwi_progress_bar');
+      bar.style.background = data.status === 'completed' ? '#10b981' : '#ef4444';
+      document.getElementById('rwNodeInstallStartBtn').disabled = false;
+      document.getElementById('rwNodeInstallCancelBtn').disabled = false;
+      if (data.status === 'completed') {
+        rwToast(_rwiInstallMode === 'full_stack'
+          ? '✅ Node Noob установлен'
+          : '✅ Remnawave Node установлена', 'success');
+        setTimeout(rwRefresh, 1500);
+      } else {
+        rwToast('❌ ' + (data.error || 'Ошибка установки'), 'error');
+      }
+    }
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+async function rwNodeInstallStart() {
+  const form = document.getElementById('rwNodeInstallForm');
+  if (!form.checkValidity()) { form.reportValidity(); return; }
+
+  const nodeAddress = document.getElementById('rwi_node_address').value.trim();
+  const nodePort = parseInt(document.getElementById('rwi_node_port').value, 10) || 2222;
+  const nodeName = document.getElementById('rwi_node_name').value.trim();
+  const countryCode = document.getElementById('rwi_country_code').value;
+  const installMode = _rwiInstallMode;
+  const profileUuid = document.getElementById('rwi_config_profile').value;
+  const inboundUuids = Array.from(document.querySelectorAll('.rwi-inbound-cb:checked')).map(el => el.value);
+  const templateKey = rwNodeInstallSelectedTemplate();
+  const tlsDomain = rwNodeInstallTlsDomain(installMode);
+  const hostRemark = installMode === 'full_stack' ? rwNodeInstallHostRemark() : '';
+  const hostEnabled = !!document.getElementById('rwi_host_enabled')?.checked;
+
+  let sshHost = document.getElementById('rwi_ssh_host').value.trim();
+  if (!sshHost) sshHost = nodeAddress;
+  const sshPort = parseInt(document.getElementById('rwi_ssh_port').value, 10) || 22;
+  const sshUser = document.getElementById('rwi_ssh_user').value.trim() || 'root';
+  const authMode = document.querySelector('input[name="rwi_auth"]:checked')?.value || 'password';
+  const sshPassword = document.getElementById('rwi_ssh_password').value;
+  const sshKey = document.getElementById('rwi_ssh_private_key').value.trim();
+
+  if (installMode === 'node_only') {
+    if (!profileUuid) { rwToast('Выберите config profile', 'warning'); return; }
+    if (!inboundUuids.length) { rwToast('Выберите хотя бы один inbound', 'warning'); return; }
+    const sslDomainErr = rwNodeInstallValidateDomain(tlsDomain, false);
+    if (sslDomainErr) { rwToast(sslDomainErr, 'warning'); return; }
+  } else {
+    if (!hostRemark) { rwToast('Укажите имя Host', 'warning'); return; }
+    if (RWI_TLS_TEMPLATES.has(templateKey)) {
+      const domainErr = rwNodeInstallValidateDomain(tlsDomain, true);
+      if (domainErr) { rwToast(domainErr, 'warning'); return; }
+    }
+  }
+  if (authMode === 'password' && !sshPassword) { rwToast('Укажите SSH пароль', 'warning'); return; }
+  if (authMode === 'key' && !sshKey) { rwToast('Вставьте приватный ключ', 'warning'); return; }
+  if (!rwFwAddFromDraft()) return;
+
+  const btn = document.getElementById('rwNodeInstallStartBtn');
+  btn.disabled = true;
+  document.getElementById('rwNodeInstallCancelBtn').disabled = true;
+  document.getElementById('rwi_install_progress').style.display = 'block';
+  document.getElementById('rwi_install_logs').innerHTML = '';
+  _rwiLogIndex = 0;
+  document.getElementById('rwi_progress_bar').style.width = '0%';
+  document.getElementById('rwi_progress_bar').style.background = 'var(--color-brand-500)';
+
+  try {
+    const secret = rwSecretFromUrl();
+    const r = await fetch(`/${secret}/api/remnawave/nodes/install-via-ssh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        install_mode: installMode,
+        template_key: installMode === 'full_stack' ? templateKey : undefined,
+        tls_domain: tlsDomain || undefined,
+        host_remark: installMode === 'full_stack' ? hostRemark : undefined,
+        host_enabled: hostEnabled,
+        host: sshHost,
+        ssh_port: sshPort,
+        ssh_username: sshUser,
+        ssh_auth_method: authMode,
+        ssh_password: authMode === 'password' ? sshPassword : '',
+        ssh_private_key: authMode === 'key' ? sshKey : '',
+        ssh_use_sudo: authMode === 'key' && !!document.getElementById('rwi_ssh_sudo')?.checked,
+        node_name: nodeName,
+        node_address: nodeAddress,
+        node_port: nodePort,
+        node_image_tag: document.getElementById('rwi_node_image_tag')?.value || 'latest',
+        provider_uuid: document.getElementById('rwi_provider')?.value || '',
+        tags: rwNodeInstallSelectedTags(),
+        firewall_rules: rwFirewallSerialize(),
+        disable_ipv6: !!document.getElementById('rwi_disable_ipv6')?.checked,
+        country_code: countryCode,
+        config_profile_uuid: profileUuid,
+        inbound_uuids: inboundUuids,
+      }),
+    });
+    const data = await r.json();
+    if (data.ok && data.task_id) {
+      _rwiTaskId = data.task_id;
+      _rwiPollTimer = setInterval(rwNodeInstallPoll, 2000);
+      rwNodeInstallPoll();
+    } else {
+      rwToast(data.error || 'Не удалось запустить', 'error');
+      btn.disabled = false;
+      document.getElementById('rwNodeInstallCancelBtn').disabled = false;
+    }
+  } catch (e) {
+    rwToast('Сеть: ' + e.message, 'error');
+    btn.disabled = false;
+    document.getElementById('rwNodeInstallCancelBtn').disabled = false;
+  }
+}
+
+/* ────────────────────────────────────────────────────────────────────────── */
+/* Инициализация + автообновление                                               */
+/* ────────────────────────────────────────────────────────────────────────── */
+
+(function rwInit() {
+  rwInitSortMode();
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const m = document.getElementById('rwRenewalModal');
+    if (m && m.classList.contains('is-open')) rwRenewalCloseModal();
+    const nm = document.getElementById('rwNameModal');
+    if (nm && nm.classList.contains('is-open')) rwNameCloseModal();
+    const pm = document.getElementById('rwProfileModal');
+    if (pm && pm.classList.contains('is-open')) rwProfileClose();
+    const tm = document.getElementById('rwTrafficModal');
+    if (tm && tm.classList.contains('is-open')) rwTrafficClose();
+    const im = document.getElementById('rwNodeInstallModal');
+    if (im && im.classList.contains('is-open')) rwNodeInstallClose();
+  });
+
+  const profileSel = document.getElementById('rwProfileSelect');
+  if (profileSel) profileSel.addEventListener('change', rwProfileRenderInbounds);
+  const profileAll = document.getElementById('rwProfileAll');
+  if (profileAll) profileAll.addEventListener('change', () => {
+    document.querySelectorAll('#rwProfileInbounds input[type="checkbox"]').forEach((box) => {
+      box.checked = profileAll.checked;
+    });
+    profileAll.indeterminate = false;
+  });
+  document.getElementById('rwProfileSave')?.addEventListener('click', rwProfileSave);
+
+  // Server-side данные (если есть) сразу заливаем в UI, чтобы не было «Загрузка...»
+  {% if config_profiles is defined %}
+  try { _rwConfigProfiles = {{ config_profiles|tojson }}; } catch (e) { console.error(e); }
+  {% endif %}
+  {% if agg %}
+  try { rwUpdateAggregates({{ (system_stats|tojson) if system_stats else 'null' }}, {{ agg|tojson }}); } catch(e) { console.error(e); }
+  {% endif %}
+  {% if nodes %}
+  try { rwUpdateNodesGrid({{ nodes|tojson }}); } catch(e) { console.error(e); }
+  {% endif %}
+  if (window.AdminInfo && typeof AdminInfo.init === 'function') AdminInfo.init();
+  if (window.lucide && lucide.createIcons) lucide.createIcons();
+
+  // Автообновление каждые 30 секунд
+  if (!window._rwAutoRefreshTimer) {
+    window._rwAutoRefreshTimer = setInterval(rwRefresh, 30000);
+  }
+  window.addEventListener('beforeunload', () => {
+    if (window._rwAutoRefreshTimer) {
+      clearInterval(window._rwAutoRefreshTimer);
+      window._rwAutoRefreshTimer = null;
+    }
+  });
+})();
+</script>
+{% endblock %}

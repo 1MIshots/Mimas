@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="ru" class="theme-dark dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>{{ project_name }} — Настройка iOS</title>
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+    <link rel="stylesheet" href="/static/vendor/inter.css">
+    <link rel="stylesheet" href="/static/css/tailwind-built.css">
+    <script src="/static/telegram-web-app.js"></script>
+</head>
+<body class="bg-apple-bgLight dark:bg-[#09090B] text-black dark:text-white antialiased transition-colors duration-300 min-h-screen pb-12">
+    <div class="sub-bg-glow" aria-hidden="true"></div>
+    <div id="toast-container" class="fixed bottom-0 left-0 right-0 z-[9999] flex flex-col items-center gap-2 px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pointer-events-none"></div>
+
+    <div class="relative z-[1] w-full max-w-[520px] mx-auto pt-[calc(1rem+env(safe-area-inset-top))] px-4">
+        <div class="premium-card animate-premiumIn rounded-[24px] p-3.5 mb-5">
+            <div class="flex justify-between items-start gap-3 pb-3 mb-3 border-b border-black/10 dark:border-white/10">
+                <div class="text-[22px] font-extrabold tracking-tight truncate min-w-0 flex-1 pt-0.5">Настройка iOS</div>
+                <div class="flex items-center gap-2 shrink-0">
+                    {% if is_active %}
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-apple-green/15 text-apple-green text-[11px] font-bold uppercase tracking-wide">
+                            <span class="w-1.5 h-1.5 rounded-full bg-current animate-pulse"></span>Активна
+                        </span>
+                    {% else %}
+                        <span class="inline-flex items-center px-2.5 py-1 rounded-full bg-apple-red/15 text-apple-red text-[11px] font-bold uppercase tracking-wide">Неактивна</span>
+                    {% endif %}
+                    <div class="flex items-center bg-apple-control dark:bg-apple-controlDark rounded-full p-0.5">
+                        <button onclick="setTheme('theme-light')" id="btn-light" class="w-7 h-6 flex items-center justify-center rounded-full text-[12px] transition-all duration-300">☀️</button>
+                        <button onclick="setTheme('theme-dark')" id="btn-dark" class="w-7 h-6 flex items-center justify-center rounded-full text-[12px] transition-all duration-300">🌙</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5">
+                <div class="client-stat flex flex-col rounded-[16px] px-3 py-2 {% if not sub_details.has_limit_ip_info %}col-span-2{% endif %}">
+                    <span class="text-[11px] font-medium text-apple-gray uppercase tracking-wider mb-0.5">Пользователь</span>
+                    <span class="font-semibold truncate text-[15px]">{{ sub_details.username or '—' }}</span>
+                </div>
+                {% if sub_details.has_limit_ip_info %}
+                <div class="client-stat flex flex-col text-right rounded-[16px] px-3 py-2">
+                    <span class="text-[11px] font-medium text-apple-gray uppercase tracking-wider mb-0.5">Лимит устройств</span>
+                    <span class="font-semibold text-[15px] tabular-nums">{{ sub_details.limit_ip_display or 'Без лимита' }}</span>
+                </div>
+                {% endif %}
+
+                {% if is_active and sub_details.days_left is defined and sub_details.days_left >= 0 %}
+                    <div class="status-panel flex flex-col col-span-2 rounded-[18px] p-3.5 mt-0.5">
+                        <div class="flex justify-between items-center">
+                            <div>
+                                <span class="text-[11px] font-medium text-apple-blue/80 dark:text-apple-teal/90 uppercase tracking-wider block mb-0.5">Осталось</span>
+                                <span class="text-[18px] font-bold tabular-nums {% if sub_details.days_left <= 3 %}text-apple-orange{% endif %}">
+                                    {% if sub_details.days_left == 0 %}Менее 24 ч.{% else %}{{ sub_details.days_left }} дн.{% endif %}
+                                </span>
+                            </div>
+                            <div class="text-right">
+                                <span class="text-[11px] font-medium text-apple-blue/80 dark:text-apple-teal/90 uppercase tracking-wider block mb-0.5">Действует до</span>
+                                <span class="text-[14px] font-semibold text-black/80 dark:text-white/90">{{ sub_details.end_date_msk_str or '—' }}</span>
+                            </div>
+                        </div>
+                    </div>
+                {% else %}
+                    <div class="status-panel expired flex flex-col col-span-2 rounded-[18px] p-3.5 mt-0.5">
+                        <div class="flex justify-between items-center">
+                            <div>
+                                <span class="text-[11px] font-medium text-apple-red/80 dark:text-[#FF453A]/90 uppercase tracking-wider block mb-0.5">Осталось</span>
+                                <span class="text-[18px] font-bold tabular-nums text-apple-red">Подписка истекла</span>
+                            </div>
+                            <div class="text-right">
+                                <span class="text-[11px] font-medium text-apple-red/80 dark:text-[#FF453A]/90 uppercase tracking-wider block mb-0.5">Статус</span>
+                                <span class="text-[14px] font-semibold text-apple-red/90">{{ sub_details.end_date_msk_str or '—' }}</span>
+                            </div>
+                        </div>
+                    </div>
+                {% endif %}
+            </div>
+
+            {% if traffic_limit_bytes > 0 %}
+            <div class="mt-4" data-used="{{ traffic_used_bytes }}" data-limit="{{ traffic_limit_bytes }}" id="traffic-block">
+                <div class="flex justify-between items-center mb-1.5">
+                    <span class="text-[13px] font-semibold">Использовано трафика</span>
+                    <span id="traffic-percent" class="text-[13px] font-bold text-apple-gray">0%</span>
+                </div>
+                <div class="w-full h-2 bg-apple-control dark:bg-apple-controlDark rounded-full overflow-hidden">
+                    <div id="traffic-bar" class="h-full w-0 bg-apple-blue rounded-full transition-all duration-1000 ease-out"></div>
+                </div>
+                <div class="flex justify-between mt-1.5 text-[11px] font-medium text-apple-gray">
+                    <span>{{ traffic_used }}</span>
+                    <span>{{ traffic_limit }}</span>
+                </div>
+            </div>
+            {% endif %}
+        </div>
+
+        {% if not is_active %}
+        <div class="inactive-alert animate-premiumIn rounded-[20px] p-4 mb-5">
+            <div class="text-[15px] font-bold text-apple-red mb-1">Подписка не активна</div>
+            <div class="text-[13px] leading-snug text-black/70 dark:text-white/75">
+                Подключение VPN временно недоступно. Продлите подписку в боте.
+            </div>
+        </div>
+        {% endif %}
+
+        <div id="connect-section" class="{% if not is_active %}connect-disabled{% endif %}">
+        <div class="premium-section animate-rowIn rounded-[24px] overflow-hidden mb-5">
+            <div class="px-4 py-3 border-b border-black/10 dark:border-white/10">
+                <p class="text-[11px] font-semibold uppercase tracking-widest text-apple-gray">Подключение · iOS</p>
+            </div>
+            <div class="cab-connect-steps">
+                {% set show_happ_ios = (link_ios and link_ios != '#') or (link_ios_global and link_ios_global != '#') %}
+                {% set show_incy_ios = link_incy_ios and link_incy_ios != '#' %}
+                {% if show_happ_ios or show_incy_ios %}
+                <!-- Шаг 1: выбор приложения -->
+                <div class="px-4 py-4 flex gap-4">
+                    <div class="flex flex-col items-center shrink-0">
+                        <span class="w-6 h-6 rounded-full border border-black/15 dark:border-white/20 flex items-center justify-center text-[11px] font-semibold text-apple-gray">1</span>
+                        <div class="w-px flex-1 bg-black/10 dark:bg-white/10 mt-2 min-h-[24px]"></div>
+                    </div>
+                    <div class="flex-1 min-w-0 pb-1">
+                        <p class="text-[14px] font-semibold text-black dark:text-white mb-0.5">Выберите приложение</p>
+                        <p id="clientTabHint" class="text-[11px] text-apple-gray mb-3 leading-snug">Happ или INCY — активное подсвечено зелёным</p>
+                        <div class="app-client-tabs mb-3" id="clientTabBar" role="tablist" aria-label="Выбор приложения">
+                            {% if show_happ_ios %}
+                            <button type="button" onclick="switchClientTab('happ')" id="clientTab-happ" class="app-client-card" role="tab" aria-selected="false">
+                                <div class="app-client-icon-wrap"><img src="/static/happ.svg" class="w-[22px] h-[22px] rounded-[6px]" alt=""></div>
+                                <span class="app-client-label">Happ</span>
+                            </button>
+                            {% endif %}
+                            {% if show_incy_ios %}
+                            <button type="button" onclick="switchClientTab('incy')" id="clientTab-incy" class="app-client-card" role="tab" aria-selected="false">
+                                <div class="app-client-icon-wrap"><img src="/static/incy.svg" class="w-[22px] h-[22px] rounded-[6px]" alt=""></div>
+                                <span class="app-client-label">INCY</span>
+                            </button>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Шаг 2: скачать клиент -->
+                <div class="px-4 py-4 flex gap-4">
+                    <div class="flex flex-col items-center shrink-0">
+                        <span class="w-6 h-6 rounded-full border border-black/15 dark:border-white/20 flex items-center justify-center text-[11px] font-semibold text-apple-gray">2</span>
+                        <div class="w-px flex-1 bg-black/10 dark:bg-white/10 mt-2 min-h-[24px]"></div>
+                    </div>
+                    <div class="flex-1 min-w-0 pb-1">
+                        <p class="text-[14px] font-semibold text-black dark:text-white mb-0.5">Скачайте клиент</p>
+                        <p class="text-[11px] text-apple-gray mb-3 leading-snug">App Store для iPhone и iPad</p>
+
+                        {% if show_happ_ios %}
+                        <div id="platformSection-happ" class="platform-section hidden">
+                            <div class="app-links-panel">
+                                {% if link_ios and link_ios != '#' %}
+                                <a href="{{ link_ios }}" class="app-dl-btn">
+                                    <div class="app-dl-icon-wrap"><img src="/static/app.png" class="w-4 h-4" alt=""></div>
+                                    <div class="app-dl-text"><span class="app-dl-store">App Store</span><span class="app-dl-sub">🇷🇺 Happ · Россия</span></div>
+                                    <svg class="app-dl-arrow" viewBox="0 0 16 16" fill="none"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                </a>
+                                {% endif %}
+                                {% if link_ios_global and link_ios_global != '#' %}
+                                <a href="{{ link_ios_global }}" class="app-dl-btn">
+                                    <div class="app-dl-icon-wrap"><img src="/static/app.png" class="w-4 h-4" alt=""></div>
+                                    <div class="app-dl-text"><span class="app-dl-store">App Store</span><span class="app-dl-sub">🇪🇺 Happ · Global</span></div>
+                                    <svg class="app-dl-arrow" viewBox="0 0 16 16" fill="none"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                </a>
+                                {% endif %}
+                            </div>
+                        </div>
+                        {% endif %}
+
+                        {% if show_incy_ios %}
+                        <div id="platformSection-incy" class="platform-section hidden">
+                            {% if link_incy_ios and link_incy_ios != '#' %}
+                            <div class="app-links-panel">
+                                <a href="{{ link_incy_ios }}" class="app-dl-btn">
+                                    <div class="app-dl-icon-wrap"><img src="/static/app.png" class="w-4 h-4" alt=""></div>
+                                    <div class="app-dl-text"><span class="app-dl-store">App Store</span><span class="app-dl-sub">INCY для iOS</span></div>
+                                    <svg class="app-dl-arrow" viewBox="0 0 16 16" fill="none"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                </a>
+                            </div>
+                            {% endif %}
+                        </div>
+                        {% endif %}
+                    </div>
+                </div>
+                {% endif %}
+
+                <!-- Шаг 3: автодобавление -->
+                <div class="px-4 py-4 flex gap-4">
+                    <div class="flex flex-col items-center shrink-0">
+                        <span class="w-6 h-6 rounded-full border border-black/15 dark:border-white/20 flex items-center justify-center text-[11px] font-semibold text-apple-gray">3</span>
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <p class="text-[14px] font-semibold text-black dark:text-white mb-0.5">Добавьте подписку в клиент</p>
+                        <p class="text-[11px] text-apple-gray mb-3 leading-snug">После установки нажмите автодобавление — подписка откроется в выбранном приложении</p>
+                        <button type="button" id="btnAutoAdd" onclick="triggerAutoAdd()"
+                                class="btn-autoadd w-full inline-flex items-center justify-center gap-2 text-[13px] font-semibold px-4 py-3 rounded-2xl transition-transform duration-200 active:scale-95">
+                            <svg class="w-4 h-4 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 6H5.25A2.25 2.25 0 003 8.25v10.5A2.25 2.25 0 005.25 21h10.5A2.25 2.25 0 0018 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25"/></svg>
+                            <span id="btnAutoAddLabel">Автодобавление в Happ</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        </div>
+
+        {% if support_url and support_url != '#' %}
+        <div class="premium-section animate-rowIn rounded-[20px] overflow-hidden mb-5">
+            <a href="{{ support_url }}" target="_blank" rel="noopener" class="support-link press-row relative flex items-center p-3 active:bg-black/5 dark:active:bg-white/5">
+                <div class="flex-1">
+                    <div class="font-semibold text-[15px]">Поддержка</div>
+                    <div class="text-[12px] text-apple-gray mt-0.5">Если не получается подключиться</div>
+                </div>
+                <div class="row-chevron">›</div>
+            </a>
+        </div>
+        {% endif %}
+    </div>
+
+    <script>
+        const CLIENT_AUTO_ADD = {
+            happ: {{ auto_add_link | tojson }},
+            incy: {{ incy_auto_add_link | tojson }}
+        };
+        const CLIENT_LABELS = { happ: 'Happ', incy: 'INCY' };
+        let _activeClient = 'happ';
+
+        function haptic(style = 'light') {
+            try {
+                const hf = window.Telegram?.WebApp?.HapticFeedback;
+                if (!hf) return;
+                if (['success', 'error', 'warning'].includes(style)) hf.notificationOccurred(style);
+                else hf.impactOccurred(style);
+            } catch(e) {}
+        }
+
+        let _tch = 0;
+        document.addEventListener('touchstart', (e) => {
+            const now = Date.now();
+            if (now - _tch < 50) return;
+            if (e.target.closest('button, a, .app-dl-btn')) haptic('light');
+            _tch = now;
+        }, { passive: true });
+
+        let _themeTimer = null;
+        function setTheme(theme) {
+            haptic('medium');
+            const root = document.documentElement;
+            const isDark = theme === 'theme-dark';
+            clearTimeout(_themeTimer);
+            root.classList.add('theme-switching');
+            requestAnimationFrame(() => {
+                root.classList.toggle('dark', isDark);
+                localStorage.setItem('apple_sub_theme', theme);
+                document.getElementById('btn-light').className = `w-7 h-6 flex items-center justify-center rounded-full text-[12px] transition-all duration-300 ${!isDark ? 'bg-apple-cardLight shadow-sm scale-105' : 'text-apple-gray hover:text-black dark:hover:text-white'}`;
+                document.getElementById('btn-dark').className = `w-7 h-6 flex items-center justify-center rounded-full text-[12px] transition-all duration-300 ${isDark ? 'bg-apple-cardDark shadow-sm scale-105' : 'text-apple-gray hover:text-black dark:hover:text-white'}`;
+                try {
+                    const tg = window.Telegram?.WebApp;
+                    if (tg) { tg.setHeaderColor(isDark ? '#09090B' : '#F2F2F7'); tg.setBackgroundColor(isDark ? '#09090B' : '#F2F2F7'); }
+                } catch(e) {}
+                _themeTimer = setTimeout(() => root.classList.remove('theme-switching'), 520);
+            });
+        }
+        setTheme(localStorage.getItem('apple_sub_theme') || 'theme-dark');
+
+        function isTelegramMiniApp() {
+            try { return !!(window.Telegram?.WebApp?.initData); } catch (e) { return false; }
+        }
+
+        function showToast(text, type = 'success') {
+            const container = document.getElementById('toast-container');
+            if (!container) return;
+            container.querySelectorAll('.toast-bubble').forEach(el => el.remove());
+            const el = document.createElement('div');
+            el.className = 'toast-bubble pointer-events-auto backdrop-blur-xl px-4 py-3 rounded-2xl flex items-center gap-3 text-[14px] font-bold opacity-0 transition-all duration-300';
+            el.style.transform = 'translateY(18px) scale(0.94)';
+            el.innerHTML = `<span class="w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${type === 'success' ? 'bg-apple-green text-white' : 'bg-apple-red text-white'} text-[13px] font-black">${type === 'success' ? '✓' : '!'}</span><span>${text}</span>`;
+            container.appendChild(el);
+            requestAnimationFrame(() => { el.style.opacity = '1'; el.style.transform = 'translateY(0) scale(1)'; haptic(type === 'success' ? 'success' : 'error'); });
+            setTimeout(() => { el.style.opacity = '0'; el.style.transform = 'translateY(14px) scale(0.96)'; setTimeout(() => el.remove(), 320); }, 2400);
+        }
+
+        function switchClientTab(client) {
+            haptic('selection');
+            _activeClient = client;
+            document.querySelectorAll('.app-client-card').forEach(el => {
+                el.classList.remove('active');
+                el.setAttribute('aria-selected', 'false');
+            });
+            const btn = document.getElementById('clientTab-' + client);
+            if (btn) {
+                btn.classList.add('active');
+                btn.setAttribute('aria-selected', 'true');
+            }
+            document.querySelectorAll('.platform-section').forEach(el => el.classList.add('hidden'));
+            const section = document.getElementById('platformSection-' + client);
+            if (section) section.classList.remove('hidden');
+            const label = document.getElementById('btnAutoAddLabel');
+            if (label) label.textContent = 'Автодобавление в ' + (CLIENT_LABELS[client] || client);
+        }
+
+        function detectDevice() {
+            const ua = navigator.userAgent.toLowerCase();
+            if (ua.includes('iphone') || ua.includes('ipod') || ua.includes('ipad')) return 'ios';
+            if (ua.includes('mac os') || ua.includes('macintosh')) return navigator.maxTouchPoints > 1 ? 'ios' : 'macos';
+            if (ua.includes('android')) return 'android';
+            if (ua.includes('windows')) return 'windows';
+            return 'unknown';
+        }
+
+        function initClientTabs() {
+            const first = document.querySelector('#clientTabBar .app-client-card');
+            if (first) switchClientTab(first.id.replace('clientTab-', ''));
+        }
+
+        function triggerAutoAdd() {
+            haptic('medium');
+            const url = CLIENT_AUTO_ADD[_activeClient];
+            if (!url) { showToast('Ссылка автодобавления недоступна', 'error'); return; }
+            showToast('Подтвердите открытие ' + (CLIENT_LABELS[_activeClient] || 'приложения'));
+            openAutoAddRedirect(url);
+            setTimeout(() => showToast('Не открылось? Нажмите автодобавление ещё раз', 'error'), 2000);
+        }
+
+        function initTraffic() {
+            const block = document.getElementById('traffic-block');
+            if (!block) return;
+            const used = parseInt(block.dataset.used || '0', 10);
+            const limit = parseInt(block.dataset.limit || '0', 10);
+            if (limit <= 0) return;
+            const percent = Math.min(100, Math.round((used / limit) * 100));
+            document.getElementById('traffic-percent').innerText = `${percent}%`;
+            const bar = document.getElementById('traffic-bar');
+            setTimeout(() => {
+                bar.style.width = `${percent}%`;
+                if (percent >= 90) bar.className = 'h-full bg-apple-red rounded-full transition-all duration-1000 ease-out';
+                else if (percent >= 75) bar.className = 'h-full bg-apple-orange rounded-full transition-all duration-1000 ease-out';
+            }, 200);
+        }
+        initTraffic();
+
+        function openAutoAddRedirect(url) {
+            if (!url) return;
+            try { const tg = window.Telegram?.WebApp; if (tg) { tg.ready?.(); tg.expand?.(); } } catch (e) {}
+            if (isTelegramMiniApp()) {
+                try { window.Telegram.WebApp.openLink(url, { try_instant_view: false }); return; } catch (e) {}
+            }
+            window.location.href = url;
+        }
+
+        function openExternalLink(url) {
+            if (!url || url === '#') return;
+            haptic('light');
+            try { const tg = window.Telegram?.WebApp; if (tg?.openLink) { tg.openLink(url, { try_instant_view: false }); return; } } catch(e) {}
+            window.open(url, '_blank', 'noopener,noreferrer');
+        }
+
+        document.addEventListener('click', (e) => {
+            const link = e.target.closest('a.app-dl-btn[href]');
+            if (!link) return;
+            const href = link.getAttribute('href');
+            if (!href || href.startsWith('#')) return;
+            e.preventDefault();
+            openExternalLink(href);
+            showToast('После установки вернитесь и нажмите автодобавление');
+        });
+
+        document.addEventListener('DOMContentLoaded', () => {
+            try { const tg = window.Telegram?.WebApp; if (tg) { tg.ready(); tg.expand(); } } catch (e) {}
+            initClientTabs();
+        });
+    </script>
+</body>
+</html>

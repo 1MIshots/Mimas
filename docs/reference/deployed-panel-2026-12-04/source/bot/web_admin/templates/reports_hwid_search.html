@@ -1,0 +1,298 @@
+{% extends "base.html" %}
+{% from '_partials/page_title_icon.html' import page_title_icon %}
+
+{% block title %}Поиск по HWID — Отчёты{% endblock %}
+
+{% block content %}
+<div class="tw-anim space-y-4 pt-2" id="rhsRoot">
+
+  <div class="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-3">
+    <div class="min-w-0">
+      <h1 class="text-[22px] font-semibold tracking-tight tw-text-base2 flex items-center gap-2 flex-wrap">
+        {{ page_title_icon('search') }}
+        <span>Поиск клиентов по HWID</span>
+      </h1>
+      <p class="text-[13px] tw-text-muted2 mt-1">
+        Все UUID из <span class="tw-kbd">devices.db</span> с указанным HWID — включая клиентов, которых уже нет в основной БД (<strong>Удалён</strong>).
+      </p>
+    </div>
+    <a href="{{ url_for('admin.reports_index') }}" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5 shrink-0 self-start lg:self-auto">
+      <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+      Отчёты
+    </a>
+  </div>
+
+  <div class="tw-card p-4">
+    <form id="rhsSearchForm" class="flex flex-col sm:flex-row gap-2 sm:items-end">
+      <div class="flex-1 min-w-0">
+        <label for="rhsHwidInput" class="text-[11px] font-semibold uppercase tracking-wider tw-text-subtle2">HWID</label>
+        <input type="search" id="rhsHwidInput" class="tw-input tw-input-sm w-full mt-1 font-mono text-[13px]"
+               placeholder="Вставьте HWID целиком или часть (от 4 символов)…"
+               autocomplete="off" spellcheck="false" required minlength="4">
+      </div>
+      <button type="submit" id="rhsSearchBtn" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5 shrink-0">
+        <i data-lucide="search" class="w-4 h-4 rhs-run-icon"></i>
+        <span class="inline-block w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin rhs-run-spinner hidden" aria-hidden="true"></span>
+        <span>Найти</span>
+      </button>
+    </form>
+  </div>
+
+  <div id="rhsLoading" class="tw-card border-[var(--color-brand-500)]/25 bg-[var(--color-brand-500)]/[0.06] p-4 hidden" role="status">
+    <div class="flex items-center gap-3">
+      <span class="inline-block w-8 h-8 shrink-0 border-2 border-[rgb(var(--admin-border))] border-t-[var(--color-brand-500)] rounded-full animate-spin"></span>
+      <span class="text-[13px] tw-text-base2">Поиск в devices.db…</span>
+    </div>
+  </div>
+
+  <div id="rhsError" class="tw-card border-rose-500/35 bg-rose-500/[0.06] p-4 hidden">
+    <div class="flex gap-3">
+      <i data-lucide="alert-triangle" class="w-5 h-5 text-rose-500 shrink-0"></i>
+      <p class="text-[13px] text-rose-800 dark:text-rose-200 min-w-0" id="rhsErrorText"></p>
+    </div>
+  </div>
+
+  <div id="rhsInfo" class="tw-card border-sky-500/30 bg-sky-500/[0.06] p-4 hidden">
+    <div class="flex gap-3">
+      <i data-lucide="info" class="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0"></i>
+      <p class="text-[13px] tw-text-base2 min-w-0" id="rhsInfoText"></p>
+    </div>
+  </div>
+
+  <div id="rhsStats" class="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3 hidden">
+    <div class="tw-card p-3 sm:p-4">
+      <div class="text-[10px] uppercase tracking-wider font-semibold tw-text-subtle2">Клиентов (UUID)</div>
+      <div class="text-[clamp(1.15rem,3vw,1.55rem)] font-bold tabular-nums text-violet-600 dark:text-violet-400 mt-1" id="rhsStatTotal">0</div>
+    </div>
+    <div class="tw-card p-3 sm:p-4">
+      <div class="text-[10px] uppercase tracking-wider font-semibold tw-text-subtle2">В основной БД</div>
+      <div class="text-[clamp(1.15rem,3vw,1.55rem)] font-bold tabular-nums text-emerald-600 dark:text-emerald-400 mt-1" id="rhsStatActive">0</div>
+    </div>
+    <div class="tw-card p-3 sm:p-4 col-span-2 sm:col-span-1">
+      <div class="text-[10px] uppercase tracking-wider font-semibold tw-text-subtle2">Удалённых</div>
+      <div class="text-[clamp(1.15rem,3vw,1.55rem)] font-bold tabular-nums text-rose-600 dark:text-rose-400 mt-1" id="rhsStatDeleted">0</div>
+    </div>
+  </div>
+
+  <div id="rhsResults" class="tw-card overflow-hidden hidden">
+    <div class="px-4 py-3 border-b border-[rgb(var(--admin-border))] flex flex-wrap items-center gap-2">
+      <i data-lucide="users" class="w-4 h-4 tw-text-muted2 shrink-0"></i>
+      <h2 class="text-[13px] font-semibold tw-text-base2">Найденные клиенты</h2>
+      <span id="rhsMatchedHwid" class="tw-kbd text-[11px] break-all ml-auto max-w-full"></span>
+    </div>
+    <div class="p-4">
+      <div id="rhsList" class="space-y-3"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var apiBase = {{ (('/' + admin_secret_path) if admin_secret_path else '') | tojson }};
+  var SEARCH_URL = apiBase + '/api/reports/search-hwid';
+
+  var inputEl = document.getElementById('rhsHwidInput');
+  var formEl = document.getElementById('rhsSearchForm');
+
+  function esc(s) {
+    return String(s ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function escAttr(s) {
+    return esc(s).replace(/'/g, '&#39;');
+  }
+
+  function show(el, on) {
+    el.classList.toggle('hidden', !on);
+  }
+
+  function rhsIcons() {
+    if (window.lucide && typeof lucide.createIcons === 'function') {
+      try { lucide.createIcons(); } catch (_) {}
+    }
+  }
+
+  function setRunning(running) {
+    var btn = document.getElementById('rhsSearchBtn');
+    btn.disabled = running;
+    btn.querySelector('.rhs-run-icon').classList.toggle('hidden', running);
+    btn.querySelector('.rhs-run-spinner').classList.toggle('hidden', !running);
+  }
+
+  function formatDate(dateStr) {
+    if (!dateStr) return '—';
+    try {
+      var d = new Date(dateStr);
+      if (Number.isNaN(d.getTime())) return esc(String(dateStr));
+      return d.toLocaleString('ru-RU', {
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit'
+      });
+    } catch (_) {
+      return esc(String(dateStr));
+    }
+  }
+
+  function openUserBtnHtml(tg) {
+    if (tg == null || tg === '') return '';
+    return '<button type="button" class="tw-btn tw-btn-secondary tw-btn-sm gap-1" data-rhs-tg="' + escAttr(String(tg)) + '" title="Открыть карточку"><i data-lucide="user-round" class="w-3.5 h-3.5"></i>' + esc(String(tg)) + '</button>';
+  }
+
+  function renderClients(clients, meta) {
+    var list = document.getElementById('rhsList');
+    if (!clients.length) {
+      list.innerHTML = '';
+      return;
+    }
+
+    list.innerHTML = clients.map(function (c, idx) {
+      var name = c.in_users ? (c.username || 'N/A') : '—';
+      var statusBadge = !c.in_users
+        ? '<span class="tw-chip bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/20 text-[10px]">Удалён</span>'
+        : '';
+      var blockedBadge = c.is_blocked
+        ? '<span class="tw-chip bg-slate-500/12 text-slate-700 dark:text-slate-300 border border-slate-500/20 text-[10px]">блок</span>'
+        : '';
+      var trialBadge = c.is_trial
+        ? '<span class="tw-chip bg-amber-500/12 text-amber-700 dark:text-amber-300 border border-amber-500/20 text-[10px]">триал</span>'
+        : '';
+      var devInfo = [c.os, c.model].filter(Boolean).join(' · ');
+      var subEnd = c.REDACTED_CONFIG_VALUE_end_date
+        ? '<div><span class="tw-text-subtle2 font-medium">Подписка до:</span> ' + formatDate(c.REDACTED_CONFIG_VALUE_end_date) + '</div>'
+        : '';
+
+      return (
+        '<div class="tw-card border-[rgb(var(--admin-border))] p-4 space-y-3">' +
+        '<div class="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-2">' +
+        '<div class="min-w-0">' +
+        '<div class="flex flex-wrap items-center gap-2">' +
+        '<span class="tw-chip bg-violet-500/15 text-violet-700 dark:text-violet-300 border border-violet-500/25">#' + (idx + 1) + '</span>' +
+        '<span class="text-[15px] font-semibold tw-text-base2">' + esc(name) + '</span>' +
+        openUserBtnHtml(c.telegram_id) +
+        statusBadge + blockedBadge + trialBadge +
+        '</div>' +
+        '<div class="text-[12px] tw-text-muted2 mt-2 space-y-0.5">' +
+        '<div><span class="tw-text-subtle2 font-medium">UUID:</span> <span class="tw-kbd text-[11px] break-all">' + esc(c.uuid || '—') + '</span></div>' +
+        (c.email ? '<div><span class="tw-text-subtle2 font-medium">Email:</span> <span class="tw-kbd text-[11px]">' + esc(c.email) + '</span></div>' : '') +
+        (c.limit_ip != null ? '<div><span class="tw-text-subtle2 font-medium">Лимит:</span> <span class="tabular-nums">' + esc(String(c.limit_ip)) + '</span></div>' : '') +
+        subEnd +
+        '</div></div>' +
+        '<div class="shrink-0 text-[11px] tw-text-muted2 text-right">' +
+        '<div>Обращений: <strong class="tw-text-base2 tabular-nums">' + esc(String(c.total_accesses || 0)) + '</strong></div>' +
+        '</div></div>' +
+        (devInfo ? '<div class="text-[12px] tw-text-muted2">' + esc(devInfo) + '</div>' : '') +
+        '<div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[12px] tw-text-muted2">' +
+        '<div><span class="tw-text-subtle2 font-medium">Первый доступ:</span> ' + formatDate(c.first_access) + '</div>' +
+        '<div><span class="tw-text-subtle2 font-medium">Последний:</span> ' + formatDate(c.last_access) + '</div>' +
+        (c.ip_address ? '<div class="sm:col-span-2"><span class="tw-text-subtle2 font-medium">IP:</span> <span class="tw-kbd text-[11px]">' + esc(c.ip_address) + '</span></div>' : '') +
+        '</div></div>'
+      );
+    }).join('');
+
+    if (meta && meta.partial_match && meta.hwid_matched) {
+      document.getElementById('rhsMatchedHwid').textContent = meta.hwid_matched;
+    } else if (meta && meta.hwid_query) {
+      document.getElementById('rhsMatchedHwid').textContent = meta.hwid_query;
+    }
+
+    rhsIcons();
+  }
+
+  async function runSearch(hwid) {
+    show(document.getElementById('rhsError'), false);
+    show(document.getElementById('rhsInfo'), false);
+    show(document.getElementById('rhsResults'), false);
+    show(document.getElementById('rhsStats'), false);
+    show(document.getElementById('rhsLoading'), true);
+    setRunning(true);
+
+    try {
+      var url = SEARCH_URL + '?hwid=' + encodeURIComponent(hwid);
+      var response = await fetch(url, {
+        headers: { 'X-Requested-With': 'fetch', Accept: 'application/json' },
+        credentials: 'same-origin',
+      });
+      var data = null;
+      try { data = await response.json(); } catch (_) {}
+
+      show(document.getElementById('rhsLoading'), false);
+      setRunning(false);
+
+      if (!response.ok || !data || !data.success) {
+        document.getElementById('rhsErrorText').textContent =
+          (data && data.error) ? data.error : ('Ошибка HTTP ' + response.status);
+        show(document.getElementById('rhsError'), true);
+        return;
+      }
+
+      if (!data.clients || !data.clients.length) {
+        document.getElementById('rhsInfoText').textContent =
+          'Клиентов с HWID «' + hwid + '» не найдено в devices.db.';
+        show(document.getElementById('rhsInfo'), true);
+        return;
+      }
+
+      var active = data.clients.filter(function (c) { return c.in_users; }).length;
+      var deleted = data.clients.length - active;
+      document.getElementById('rhsStatTotal').textContent = data.clients.length;
+      document.getElementById('rhsStatActive').textContent = active;
+      document.getElementById('rhsStatDeleted').textContent = deleted;
+
+      if (data.partial_match) {
+        document.getElementById('rhsInfoText').textContent =
+          'Точного совпадения нет — показаны результаты частичного поиска по «' + hwid + '».';
+        show(document.getElementById('rhsInfo'), true);
+      }
+
+      renderClients(data.clients, data);
+      show(document.getElementById('rhsStats'), true);
+      show(document.getElementById('rhsResults'), true);
+      rhsIcons();
+    } catch (err) {
+      show(document.getElementById('rhsLoading'), false);
+      setRunning(false);
+      document.getElementById('rhsErrorText').textContent = err.message || 'Неизвестная ошибка';
+      show(document.getElementById('rhsError'), true);
+    }
+  }
+
+  formEl.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var q = (inputEl.value || '').trim();
+    if (q.length < 4) return;
+    var u = new URL(window.location.href);
+    u.searchParams.set('hwid', q);
+    window.history.replaceState({}, '', u.pathname + u.search);
+    runSearch(q);
+  });
+
+  document.getElementById('rhsRoot').addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-rhs-tg]');
+    if (!btn || !btn.dataset.rhsTg) return;
+    var tid = parseInt(btn.dataset.rhsTg, 10);
+    if (Number.isNaN(tid)) return;
+    if (typeof window.openUserModal === 'function') {
+      window.openUserModal(tid);
+    } else {
+      window.location.href = apiBase + '/users/' + tid;
+    }
+  });
+
+  document.addEventListener('DOMContentLoaded', function () {
+    var params = new URLSearchParams(window.location.search);
+    var hwid = (params.get('hwid') || '').trim();
+    if (hwid) {
+      inputEl.value = hwid;
+      runSearch(hwid);
+    }
+    rhsIcons();
+  });
+})();
+</script>
+{% endblock %}

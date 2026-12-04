@@ -1,0 +1,629 @@
+{% extends "base.html" %}
+{% from '_partials/page_title_icon.html' import page_title_icon %}
+{% block title %}Восстановление в Remnawave - {{ super() }}{% endblock %}
+
+{% block content %}
+<div class="tw-anim space-y-4 pt-1">
+
+  <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+    <div class="min-w-0">
+      <h1 class="text-[22px] font-semibold tracking-tight tw-text-base2 flex items-center gap-2">
+        {{ page_title_icon('arrow-left-right') }}
+        <span>Восстановление пользователей в Remnawave</span>
+      </h1>
+      <p class="text-[13px] tw-text-muted2 mt-1">Новые клиенты в панели по данным бота и синхронизация лимита устройств.</p>
+    </div>
+  </div>
+
+  <div class="tw-surface rounded-[var(--radius-card)] p-4">
+    <div class="flex gap-3 items-start">
+      <i data-lucide="info" class="w-5 h-5 shrink-0 text-[var(--color-brand-500)] mt-0.5"></i>
+      <div class="text-[13px] tw-text-muted2 space-y-2 leading-relaxed">
+        <p class="font-semibold tw-text-base2">Как проходит восстановление</p>
+        <ul class="list-disc pl-5 space-y-1">
+          <li>Сначала у всех клиентов в базе <code class="text-[12px] px-1 rounded bg-[rgb(var(--admin-border)/.3)]">remnawave_user_id</code> очищается.</li>
+          <li>В панель никто не выгружается: по данным бота создаются новые клиенты, новый id пишется в базу.</li>
+          <li><code class="text-[12px] px-1 rounded bg-[rgb(var(--admin-border)/.3)]">remnawave_short_uuid</code> передаётся как в базе. <code class="text-[12px] px-1 rounded bg-[rgb(var(--admin-border)/.3)]">xui_client_uuid</code> — как VLESS UUID.</li>
+          <li>Берутся и активные, и истёкшие — только по дате окончания. Истекшим лишний день не добавляется.</li>
+          <li>Заблокированные и клиенты без UUID не восстанавливаются. Username — из email до <code class="text-[12px] px-1 rounded bg-[rgb(var(--admin-border)/.3)]">@</code>, иначе <code class="text-[12px] px-1 rounded bg-[rgb(var(--admin-border)/.3)]">tg{user_id}</code>.</li>
+          <li>«Без remnawave_user_id» — id ни у кого не очищается. Если клиент уже есть в панели, в базу пишется его id. Если нет — создаётся новый. Заблокированные и без UUID не берутся.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+    <div class="tw-surface rounded-[var(--radius-card)] px-4 py-3 flex items-center gap-3">
+      <div class="w-9 h-9 rounded-lg flex items-center justify-center shrink-0" style="background: var(--admin-bg-soft);">
+        <i data-lucide="users" class="w-4 h-4 tw-text-muted2"></i>
+      </div>
+      <div class="min-w-0">
+        <div class="text-[10px] uppercase tracking-wider font-semibold tw-text-subtle2 truncate">Всего</div>
+        <div id="total-users" class="text-[18px] font-semibold tabular-nums truncate">—</div>
+      </div>
+    </div>
+    <div class="tw-surface rounded-[var(--radius-card)] px-4 py-3 flex items-center gap-3">
+      <div class="w-9 h-9 rounded-lg flex items-center justify-center shrink-0" style="background: rgb(var(--admin-brand-rgb) / .12);">
+        <i data-lucide="arrow-right-circle" class="w-4 h-4 text-[var(--color-brand-500)]"></i>
+      </div>
+      <div class="min-w-0">
+        <div class="text-[10px] uppercase tracking-wider font-semibold tw-text-subtle2 truncate">Обработано</div>
+        <div id="processed-users" class="text-[18px] font-semibold tabular-nums truncate">0</div>
+      </div>
+    </div>
+    <div class="tw-surface rounded-[var(--radius-card)] px-4 py-3 flex items-center gap-3">
+      <div class="w-9 h-9 rounded-lg flex items-center justify-center shrink-0" style="background: rgb(16 185 129 / .12);">
+        <i data-lucide="check-circle" class="w-4 h-4 text-emerald-600"></i>
+      </div>
+      <div class="min-w-0">
+        <div class="text-[10px] uppercase tracking-wider font-semibold tw-text-subtle2 truncate">Создано</div>
+        <div id="created-users" class="text-[18px] font-semibold tabular-nums truncate text-emerald-600">0</div>
+      </div>
+    </div>
+    <div class="tw-surface rounded-[var(--radius-card)] px-4 py-3 flex items-center gap-3">
+      <div class="w-9 h-9 rounded-lg flex items-center justify-center shrink-0" style="background: rgb(245 158 11 / .12);">
+        <i data-lucide="fast-forward" class="w-4 h-4 text-amber-600"></i>
+      </div>
+      <div class="min-w-0">
+        <div class="text-[10px] uppercase tracking-wider font-semibold tw-text-subtle2 truncate">Пропущено</div>
+        <div id="skipped-users" class="text-[18px] font-semibold tabular-nums truncate">0</div>
+      </div>
+    </div>
+    <div class="tw-surface rounded-[var(--radius-card)] px-4 py-3 flex items-center gap-3 col-span-2 sm:col-span-1 lg:col-span-1">
+      <div class="w-9 h-9 rounded-lg flex items-center justify-center shrink-0" style="background: rgb(244 63 94 / .12);">
+        <i data-lucide="x-circle" class="w-4 h-4 text-rose-500"></i>
+      </div>
+      <div class="min-w-0">
+        <div class="text-[10px] uppercase tracking-wider font-semibold tw-text-subtle2 truncate">Ошибок</div>
+        <div id="failed-users" class="text-[18px] font-semibold tabular-nums truncate text-rose-500">0</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="tw-surface rounded-[var(--radius-card)] p-4">
+    <div class="flex items-center justify-between gap-2 mb-2">
+      <span class="text-[13px] font-semibold tw-text-base2 flex items-center gap-2">
+        <i data-lucide="gauge" class="w-4 h-4 tw-text-muted2"></i>
+        Прогресс
+      </span>
+      <span id="progress-text" class="text-[13px] font-semibold text-[var(--color-brand-500)] tabular-nums">0%</span>
+    </div>
+    <div class="h-2 rounded-full overflow-hidden" style="background: rgb(var(--admin-border) / .45);">
+      <div id="progress-bar" class="h-full rounded-full transition-[width] duration-300 ease-out" style="width: 0%; background: var(--color-brand-500);"></div>
+    </div>
+  </div>
+
+  <div id="migration-status" class="mw-status mw-status-muted">
+    <i data-lucide="hourglass" class="w-5 h-5 shrink-0 opacity-70"></i>
+    <span>Готов к запуску. Нажмите «Начать восстановление».</span>
+  </div>
+
+  <div class="flex flex-wrap gap-2">
+    <button type="button" id="start-migration-btn" class="tw-btn tw-btn-primary" onclick="startMigration(false)">
+      <i data-lucide="play" class="w-4 h-4"></i>
+      Начать восстановление
+    </button>
+    <button type="button" id="start-missing-btn" class="tw-btn tw-btn-secondary" onclick="startMigration(true)">
+      <i data-lucide="user-plus" class="w-4 h-4"></i>
+      Восстановить клиентов без remnawave_user_id
+    </button>
+    <button type="button" id="stop-migration-btn" class="tw-btn tw-btn-secondary hidden" onclick="stopMigration()">
+      <i data-lucide="square" class="w-4 h-4"></i>
+      Остановить
+    </button>
+    <button type="button" id="copy-uuid-btn" class="tw-btn tw-btn-secondary" onclick="copyUuidToShortUuid()">
+      <i data-lucide="database" class="w-4 h-4"></i>
+      Мигрировать xui_client_uuid в remnawave_short_uuid
+    </button>
+  </div>
+  <p id="copy-uuid-note" class="text-[12px] tw-text-muted2 -mt-1">Только база: у клиентов с UUID <code class="text-[12px] px-1 rounded bg-[rgb(var(--admin-border)/.3)]">xui_client_uuid</code> записывается в <code class="text-[12px] px-1 rounded bg-[rgb(var(--admin-border)/.3)]">remnawave_short_uuid</code>. Панель не вызывается.</p>
+
+  <div id="results" class="hidden">
+    <h2 class="text-[15px] font-semibold tw-text-base2 mb-3 flex items-center gap-2">
+      <i data-lucide="clipboard-check" class="w-5 h-5 text-[var(--color-brand-500)]"></i>
+      Результаты восстановления
+    </h2>
+    <div id="results-content"></div>
+  </div>
+
+  <div class="border-t border-[rgb(var(--admin-border)/.5)] pt-6 mt-2">
+    <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3 mb-4">
+      <div class="min-w-0">
+        <h2 class="text-[18px] font-semibold tracking-tight tw-text-base2 flex items-center gap-2">
+          <i data-lucide="smartphone" class="w-5 h-5 text-[var(--color-brand-500)] shrink-0"></i>
+          Синхронизация лимита устройств
+        </h2>
+        <p class="text-[13px] tw-text-muted2 mt-1"><code class="text-[12px] px-1 rounded bg-[rgb(var(--admin-border)/.3)]">users.limit_ip</code> → <code class="text-[12px] px-1 rounded bg-[rgb(var(--admin-border)/.3)]">hwidDeviceLimit</code> в Remnawave. Пачками по лимиту, сначала безлимит.</p>
+      </div>
+    </div>
+
+    <div class="tw-surface rounded-[var(--radius-card)] p-4 mb-4">
+      <div class="flex gap-3 items-start">
+        <i data-lucide="info" class="w-5 h-5 shrink-0 text-[var(--color-brand-500)] mt-0.5"></i>
+        <div class="text-[13px] tw-text-muted2 space-y-2 leading-relaxed">
+          <p class="font-semibold tw-text-base2">Как это работает</p>
+          <ul class="list-disc pl-5 space-y-1">
+            <li>Только клиенты с <code class="text-[12px] px-1 rounded bg-[rgb(var(--admin-border)/.3)]">remnawave_user_id</code>.</li>
+            <li>Группы: безлимит, затем 1, 2, 3… В каждой группе bulk PATCH до 1000 id.</li>
+            <li>Кого нет в панели — пропускаем, БД бота не трогаем.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mb-4">
+      <div class="tw-surface rounded-[var(--radius-card)] px-4 py-3 flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg flex items-center justify-center shrink-0" style="background: var(--admin-bg-soft);">
+          <i data-lucide="users" class="w-4 h-4 tw-text-muted2"></i>
+        </div>
+        <div class="min-w-0">
+          <div class="text-[10px] uppercase tracking-wider font-semibold tw-text-subtle2 truncate">С User ID</div>
+          <div id="hwid-total-users" class="text-[18px] font-semibold tabular-nums truncate">—</div>
+        </div>
+      </div>
+      <div class="tw-surface rounded-[var(--radius-card)] px-4 py-3 flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg flex items-center justify-center shrink-0" style="background: rgb(var(--admin-brand-rgb) / .12);">
+          <i data-lucide="hash" class="w-4 h-4 text-[var(--color-brand-500)]"></i>
+        </div>
+        <div class="min-w-0">
+          <div class="text-[10px] uppercase tracking-wider font-semibold tw-text-subtle2 truncate">Без User ID</div>
+          <div id="hwid-no-id-users" class="text-[18px] font-semibold tabular-nums truncate">—</div>
+        </div>
+      </div>
+      <div class="tw-surface rounded-[var(--radius-card)] px-4 py-3 flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg flex items-center justify-center shrink-0" style="background: rgb(var(--admin-brand-rgb) / .12);">
+          <i data-lucide="arrow-right-circle" class="w-4 h-4 text-[var(--color-brand-500)]"></i>
+        </div>
+        <div class="min-w-0">
+          <div class="text-[10px] uppercase tracking-wider font-semibold tw-text-subtle2 truncate">Обработано</div>
+          <div id="hwid-processed-users" class="text-[18px] font-semibold tabular-nums truncate">0</div>
+        </div>
+      </div>
+      <div class="tw-surface rounded-[var(--radius-card)] px-4 py-3 flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg flex items-center justify-center shrink-0" style="background: rgb(16 185 129 / .12);">
+          <i data-lucide="check-circle" class="w-4 h-4 text-emerald-600"></i>
+        </div>
+        <div class="min-w-0">
+          <div class="text-[10px] uppercase tracking-wider font-semibold tw-text-subtle2 truncate">Синхронизировано</div>
+          <div id="hwid-synced-users" class="text-[18px] font-semibold tabular-nums truncate text-emerald-600">0</div>
+        </div>
+      </div>
+      <div class="tw-surface rounded-[var(--radius-card)] px-4 py-3 flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg flex items-center justify-center shrink-0" style="background: rgb(245 158 11 / .12);">
+          <i data-lucide="fast-forward" class="w-4 h-4 text-amber-600"></i>
+        </div>
+        <div class="min-w-0">
+          <div class="text-[10px] uppercase tracking-wider font-semibold tw-text-subtle2 truncate">Пропущено</div>
+          <div id="hwid-skipped-users" class="text-[18px] font-semibold tabular-nums truncate">0</div>
+        </div>
+      </div>
+      <div class="tw-surface rounded-[var(--radius-card)] px-4 py-3 flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg flex items-center justify-center shrink-0" style="background: rgb(244 63 94 / .12);">
+          <i data-lucide="x-circle" class="w-4 h-4 text-rose-500"></i>
+        </div>
+        <div class="min-w-0">
+          <div class="text-[10px] uppercase tracking-wider font-semibold tw-text-subtle2 truncate">Ошибок</div>
+          <div id="hwid-failed-users" class="text-[18px] font-semibold tabular-nums truncate text-rose-500">0</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tw-surface rounded-[var(--radius-card)] p-4 mb-4">
+      <div class="flex items-center justify-between gap-2 mb-3">
+        <span class="text-[13px] font-semibold tw-text-base2 flex items-center gap-2">
+          <i data-lucide="layers" class="w-4 h-4 tw-text-muted2"></i>
+          Группы лимита
+        </span>
+        <span id="hwid-current-group" class="text-[12px] tw-text-muted2 truncate"></span>
+      </div>
+      <div id="hwid-groups" class="flex flex-wrap gap-2 text-[12px] tw-text-muted2">—</div>
+    </div>
+
+    <div class="tw-surface rounded-[var(--radius-card)] p-4 mb-4">
+      <div class="flex items-center justify-between gap-2 mb-2">
+        <span class="text-[13px] font-semibold tw-text-base2 flex items-center gap-2">
+          <i data-lucide="gauge" class="w-4 h-4 tw-text-muted2"></i>
+          Прогресс
+        </span>
+        <span id="hwid-progress-text" class="text-[13px] font-semibold text-[var(--color-brand-500)] tabular-nums">0%</span>
+      </div>
+      <div class="h-2 rounded-full overflow-hidden" style="background: rgb(var(--admin-border) / .45);">
+        <div id="hwid-progress-bar" class="h-full rounded-full transition-[width] duration-300 ease-out" style="width: 0%; background: var(--color-brand-500);"></div>
+      </div>
+    </div>
+
+    <div id="hwid-sync-status" class="mw-status mw-status-muted mb-4">
+      <i data-lucide="hourglass" class="w-5 h-5 shrink-0 opacity-70"></i>
+      <span>Готов к запуску. Нажмите «Синхронизировать лимит».</span>
+    </div>
+
+    <div class="flex flex-wrap gap-2 mb-4">
+      <button type="button" id="hwid-start-btn" class="tw-btn tw-btn-primary" onclick="startHwidSync()">
+        <i data-lucide="play" class="w-4 h-4"></i>
+        Синхронизировать лимит
+      </button>
+      <button type="button" id="hwid-stop-btn" class="tw-btn tw-btn-secondary hidden" onclick="stopHwidSync()">
+        <i data-lucide="square" class="w-4 h-4"></i>
+        Остановить
+      </button>
+    </div>
+
+    <div id="hwid-results" class="hidden">
+      <h3 class="text-[15px] font-semibold tw-text-base2 mb-3 flex items-center gap-2">
+        <i data-lucide="clipboard-check" class="w-5 h-5 text-[var(--color-brand-500)]"></i>
+        Результаты синхронизации
+      </h3>
+      <div id="hwid-results-content"></div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+let migrationRunning = false;
+let migrationInterval = null;
+const MAX_ERRORS_DISPLAY = 50;
+let showAllErrors = false;
+let lastMigrationData = null;
+
+function _icons() {
+  if (window.adminRenderLucide) window.adminRenderLucide();
+}
+
+function setStatus(kind, htmlInner) {
+  const el = document.getElementById('migration-status');
+  const map = {
+    muted: 'mw-status mw-status-muted',
+    info: 'mw-status mw-status-info',
+    success: 'mw-status mw-status-success',
+    warning: 'mw-status mw-status-warning',
+    danger: 'mw-status mw-status-danger'
+  };
+  el.className = map[kind] || map.muted;
+  el.innerHTML = htmlInner;
+  _icons();
+}
+
+function setRestoreBusy(busy) {
+  document.getElementById('start-migration-btn').classList.toggle('hidden', busy);
+  document.getElementById('start-missing-btn').classList.toggle('hidden', busy);
+  document.getElementById('copy-uuid-btn').classList.toggle('hidden', busy);
+  document.getElementById('stop-migration-btn').classList.toggle('hidden', !busy);
+}
+
+async function startMigration(onlyMissing) {
+  if (migrationRunning) return;
+  const question = onlyMissing
+    ? 'Восстановить клиентов без remnawave_user_id? У кого id уже есть, те не изменятся. Если клиент уже есть в панели, запишется его id. Если нет — создастся новый.'
+    : 'Начать восстановление всех клиентов? Сначала у всех очистится remnawave_user_id, затем в панели будут созданы новые клиенты.';
+  if (!window.confirm(question)) return;
+
+  migrationRunning = true;
+  showAllErrors = false;
+  setRestoreBusy(true);
+  const started = onlyMissing
+    ? 'Восстановление клиентов без remnawave_user_id запущено…'
+    : 'Восстановление запущено…';
+  setStatus('info', '<i data-lucide="loader-2" class="w-5 h-5 shrink-0 animate-spin"></i><span>' + started + '</span>');
+
+  try {
+    const response = await fetch('{{ url_for("admin.migrate_to_remnawave_start") }}', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ only_missing_id: !!onlyMissing })
+    });
+
+    if (!response.ok) throw new Error('Ошибка запуска восстановления');
+
+    migrationInterval = setInterval(checkMigrationStatus, 1000);
+    checkMigrationStatus();
+  } catch (error) {
+    console.error(error);
+    setStatus('danger', '<i data-lucide="alert-triangle" class="w-5 h-5 shrink-0"></i><span>Ошибка запуска: ' + String(error.message || error) + '</span>');
+    migrationRunning = false;
+    setRestoreBusy(false);
+  }
+}
+
+function stopMigration() {
+  if (!migrationRunning) return;
+
+  migrationRunning = false;
+  if (migrationInterval) {
+    clearInterval(migrationInterval);
+    migrationInterval = null;
+  }
+
+  fetch('{{ url_for("admin.migrate_to_remnawave_stop") }}', { method: 'POST' }).catch(err => console.error(err));
+
+  setRestoreBusy(false);
+  setStatus('warning', '<i data-lucide="pause-circle" class="w-5 h-5 shrink-0"></i><span>Восстановление остановлено пользователем</span>');
+}
+
+function toggleErrors() {
+  showAllErrors = !showAllErrors;
+  if (lastMigrationData) renderResults(lastMigrationData);
+}
+
+function renderResults(data) {
+  if (!data.results || Object.keys(data.results).length === 0) return;
+
+  const resultsWrap = document.getElementById('results');
+  resultsWrap.classList.remove('hidden');
+
+  let html = '';
+
+  if (data.results.created && data.results.created.length > 0) {
+    html += `<div class="mw-results-section"><h6><i data-lucide="check-circle" class="w-4 h-4 text-emerald-500"></i>Создано<span class="mw-chip mw-chip-ok">${data.results.created.length}</span></h6></div>`;
+  }
+
+  if (data.results.skipped && data.results.skipped.length > 0) {
+    html += `<div class="mw-results-section"><h6><i data-lucide="fast-forward" class="w-4 h-4 text-amber-500"></i>Пропущено<span class="mw-chip mw-chip-warn">${data.results.skipped.length}</span></h6></div>`;
+  }
+
+  if (data.results.failed && data.results.failed.length > 0) {
+    const totalErrors = data.results.failed.length;
+    const errorsToShow = showAllErrors ? totalErrors : Math.min(totalErrors, MAX_ERRORS_DISPLAY);
+    const hasMore = totalErrors > MAX_ERRORS_DISPLAY && !showAllErrors;
+    const showCollapse = totalErrors > MAX_ERRORS_DISPLAY && showAllErrors;
+
+    html += `<div class="mw-results-section"><h6><i data-lucide="x-circle" class="w-4 h-4 text-rose-500"></i>Ошибки<span class="mw-chip mw-chip-err">${totalErrors}</span></h6>`;
+
+    if (hasMore) {
+      html += `<div class="mw-help-muted">Показано ${MAX_ERRORS_DISPLAY} из ${totalErrors}. <button type="button" class="tw-btn tw-btn-ghost tw-btn-sm align-middle" onclick="toggleErrors()">Показать все</button></div>`;
+    } else if (showCollapse) {
+      html += `<div class="mw-help-muted"><button type="button" class="tw-btn tw-btn-ghost tw-btn-sm" onclick="toggleErrors()">Свернуть</button></div>`;
+    }
+
+    html += `<div>` +
+      data.results.failed.slice(0, errorsToShow).map(function(err) {
+        return '<div class="mw-error-item">' + String(err).replace(/</g, '&lt;') + '</div>';
+      }).join('') +
+      `</div></div>`;
+  }
+
+  document.getElementById('results-content').innerHTML = html;
+  _icons();
+}
+
+async function checkMigrationStatus() {
+  try {
+    const response = await fetch('{{ url_for("admin.migrate_to_remnawave_status") }}');
+    if (!response.ok) return;
+    const data = await response.json();
+
+    if (data.status === 'completed' || data.status === 'stopped') {
+      migrationRunning = false;
+      if (migrationInterval) {
+        clearInterval(migrationInterval);
+        migrationInterval = null;
+      }
+      setRestoreBusy(false);
+
+      const missing = !!data.only_missing_id;
+      if (data.status === 'completed') {
+        const done = missing
+          ? 'Восстановление клиентов без remnawave_user_id завершено.'
+          : 'Восстановление завершено.';
+        setStatus('success', '<i data-lucide="check-circle" class="w-5 h-5 shrink-0"></i><span>' + done + '</span>');
+      } else {
+        setStatus('warning', '<i data-lucide="pause-circle" class="w-5 h-5 shrink-0"></i><span>Восстановление остановлено.</span>');
+      }
+    } else if (data.status === 'running') {
+      const running = data.only_missing_id
+        ? 'Восстановление клиентов без remnawave_user_id выполняется…'
+        : 'Восстановление выполняется…';
+      setStatus('info', '<i data-lucide="loader-2" class="w-5 h-5 shrink-0 animate-spin"></i><span>' + running + '</span>');
+    }
+
+    const totalUsers = data.total || 0;
+    document.getElementById('total-users').textContent = totalUsers === 0 ? '—' : totalUsers.toLocaleString();
+    document.getElementById('processed-users').textContent = (data.processed || 0).toLocaleString();
+    document.getElementById('created-users').textContent = (data.created || 0).toLocaleString();
+    document.getElementById('skipped-users').textContent = (data.skipped || 0).toLocaleString();
+    document.getElementById('failed-users').textContent = (data.failed || 0).toLocaleString();
+
+    const total = data.total || 1;
+    const processed = data.processed || 0;
+    const percent = Math.round((processed / total) * 100);
+    document.getElementById('progress-bar').style.width = percent + '%';
+    document.getElementById('progress-text').textContent = percent + '%';
+
+    lastMigrationData = data;
+
+    if (data.results && Object.keys(data.results).length > 0) {
+      renderResults(data);
+    }
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+async function copyUuidToShortUuid() {
+  if (migrationRunning) return;
+  const ok = window.confirm('У клиентов с UUID значение xui_client_uuid будет записано в remnawave_short_uuid. Меняется только база, панель не вызывается.');
+  if (!ok) return;
+  const btn = document.getElementById('copy-uuid-btn');
+  const note = document.getElementById('copy-uuid-note');
+  btn.disabled = true;
+  try {
+    const response = await fetch('{{ url_for("admin.copy_xui_uuid_into_remnawave_short_uuid") }}', { method: 'POST' });
+    const data = await response.json().catch(function() { return {}; });
+    if (!response.ok || !data.success) {
+      throw new Error(data.error || 'Не удалось записать');
+    }
+    if (note) note.textContent = 'Записано клиентов: ' + Number(data.updated || 0).toLocaleString();
+  } catch (error) {
+    if (note) note.textContent = 'Ошибка: ' + String(error.message || error);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+  checkMigrationStatus();
+  checkHwidSyncStatus();
+  setInterval(function() {
+    if (!migrationRunning) checkMigrationStatus();
+    if (!hwidSyncRunning) checkHwidSyncStatus();
+  }, 5000);
+  _icons();
+});
+
+let hwidSyncRunning = false;
+let hwidSyncInterval = null;
+let showAllHwidErrors = false;
+let lastHwidSyncData = null;
+
+function setHwidStatus(kind, htmlInner) {
+  const el = document.getElementById('hwid-sync-status');
+  const map = {
+    muted: 'mw-status mw-status-muted',
+    info: 'mw-status mw-status-info',
+    success: 'mw-status mw-status-success',
+    warning: 'mw-status mw-status-warning',
+    danger: 'mw-status mw-status-danger'
+  };
+  el.className = (map[kind] || map.muted) + ' mb-4';
+  el.innerHTML = htmlInner;
+  _icons();
+}
+
+function renderHwidGroups(groups) {
+  const el = document.getElementById('hwid-groups');
+  if (!el) return;
+  if (!groups || !groups.length) {
+    el.textContent = 'Нет клиентов с remnawave_user_id';
+    return;
+  }
+  el.innerHTML = groups.map(function(g) {
+    const st = g.status || 'pending';
+    const ring = st === 'running' ? 'ring-1 ring-[var(--color-brand-500)]' : '';
+    const extra = (g.synced || g.skipped || g.failed)
+      ? ' · ok ' + (g.synced || 0) + (g.skipped ? ' / skip ' + g.skipped : '') + (g.failed ? ' / err ' + g.failed : '')
+      : '';
+    return '<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[rgb(var(--admin-border)/.25)] ' + ring + '">'
+      + '<span class="font-semibold tw-text-base2">' + String(g.label || g.limit) + '</span>'
+      + '<span class="tabular-nums">' + Number(g.count || 0).toLocaleString() + extra + '</span>'
+      + '</span>';
+  }).join('');
+}
+
+async function startHwidSync() {
+  if (hwidSyncRunning) return;
+  hwidSyncRunning = true;
+  showAllHwidErrors = false;
+  document.getElementById('hwid-start-btn').classList.add('hidden');
+  document.getElementById('hwid-stop-btn').classList.remove('hidden');
+  setHwidStatus('info', '<i data-lucide="loader-2" class="w-5 h-5 shrink-0 animate-spin"></i><span>Синхронизация запущена…</span>');
+  try {
+    const response = await fetch('{{ url_for("admin.sync_hwid_device_limit_start") }}', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' }
+    });
+    if (!response.ok) throw new Error('Ошибка запуска синхронизации');
+    hwidSyncInterval = setInterval(checkHwidSyncStatus, 1000);
+    checkHwidSyncStatus();
+  } catch (error) {
+    console.error(error);
+    setHwidStatus('danger', '<i data-lucide="alert-triangle" class="w-5 h-5 shrink-0"></i><span>Ошибка запуска: ' + String(error.message || error) + '</span>');
+    hwidSyncRunning = false;
+    document.getElementById('hwid-start-btn').classList.remove('hidden');
+    document.getElementById('hwid-stop-btn').classList.add('hidden');
+  }
+}
+
+function stopHwidSync() {
+  if (!hwidSyncRunning) return;
+  hwidSyncRunning = false;
+  if (hwidSyncInterval) {
+    clearInterval(hwidSyncInterval);
+    hwidSyncInterval = null;
+  }
+  fetch('{{ url_for("admin.sync_hwid_device_limit_stop") }}', { method: 'POST' }).catch(function(err) { console.error(err); });
+  document.getElementById('hwid-start-btn').classList.remove('hidden');
+  document.getElementById('hwid-stop-btn').classList.add('hidden');
+  setHwidStatus('warning', '<i data-lucide="pause-circle" class="w-5 h-5 shrink-0"></i><span>Синхронизация остановлена пользователем</span>');
+}
+
+function toggleHwidErrors() {
+  showAllHwidErrors = !showAllHwidErrors;
+  if (lastHwidSyncData) renderHwidResults(lastHwidSyncData);
+}
+
+function renderHwidResults(data) {
+  if (!data.results || Object.keys(data.results).length === 0) return;
+  document.getElementById('hwid-results').classList.remove('hidden');
+  let html = '';
+  if (data.results.skipped && data.results.skipped.length > 0) {
+    html += '<div class="mw-results-section"><h6><i data-lucide="fast-forward" class="w-4 h-4 text-amber-500"></i>Пропущено<span class="mw-chip mw-chip-warn">' + data.results.skipped.length + '</span></h6></div>';
+    html += '<div>' + data.results.skipped.slice(0, 40).map(function(err) {
+      return '<div class="mw-error-item">' + String(err).replace(/</g, '&lt;') + '</div>';
+    }).join('') + '</div>';
+  }
+  if (data.results.failed && data.results.failed.length > 0) {
+    const totalErrors = data.results.failed.length;
+    const errorsToShow = showAllHwidErrors ? totalErrors : Math.min(totalErrors, MAX_ERRORS_DISPLAY);
+    html += '<div class="mw-results-section"><h6><i data-lucide="x-circle" class="w-4 h-4 text-rose-500"></i>Ошибки<span class="mw-chip mw-chip-err">' + totalErrors + '</span></h6>';
+    if (totalErrors > MAX_ERRORS_DISPLAY && !showAllHwidErrors) {
+      html += '<div class="mw-help-muted"><button type="button" class="tw-btn tw-btn-ghost tw-btn-sm" onclick="toggleHwidErrors()">Показать все</button></div>';
+    }
+    html += '<div>' + data.results.failed.slice(0, errorsToShow).map(function(err) {
+      return '<div class="mw-error-item">' + String(err).replace(/</g, '&lt;') + '</div>';
+    }).join('') + '</div></div>';
+  }
+  document.getElementById('hwid-results-content').innerHTML = html;
+  _icons();
+}
+
+async function checkHwidSyncStatus() {
+  try {
+    const response = await fetch('{{ url_for("admin.sync_hwid_device_limit_status") }}');
+    if (!response.ok) return;
+    const data = await response.json();
+
+    if (data.status === 'completed' || data.status === 'stopped') {
+      hwidSyncRunning = false;
+      if (hwidSyncInterval) {
+        clearInterval(hwidSyncInterval);
+        hwidSyncInterval = null;
+      }
+      document.getElementById('hwid-start-btn').classList.remove('hidden');
+      document.getElementById('hwid-stop-btn').classList.add('hidden');
+      if (data.status === 'completed') {
+        setHwidStatus('success', '<i data-lucide="check-circle" class="w-5 h-5 shrink-0"></i><span>Синхронизация лимита завершена.</span>');
+      } else {
+        setHwidStatus('warning', '<i data-lucide="pause-circle" class="w-5 h-5 shrink-0"></i><span>Синхронизация остановлена.</span>');
+      }
+    } else if (data.status === 'running') {
+      const cur = data.current_label ? ' Сейчас: ' + data.current_label + '.' : '';
+      setHwidStatus('info', '<i data-lucide="loader-2" class="w-5 h-5 shrink-0 animate-spin"></i><span>Синхронизация выполняется…' + cur + '</span>');
+    }
+
+    document.getElementById('hwid-total-users').textContent = (data.total || 0).toLocaleString();
+    document.getElementById('hwid-no-id-users').textContent = (data.skipped_no_id || 0).toLocaleString();
+    document.getElementById('hwid-processed-users').textContent = (data.processed || 0).toLocaleString();
+    document.getElementById('hwid-synced-users').textContent = (data.synced || 0).toLocaleString();
+    document.getElementById('hwid-skipped-users').textContent = (data.skipped || 0).toLocaleString();
+    document.getElementById('hwid-failed-users').textContent = (data.failed || 0).toLocaleString();
+    document.getElementById('hwid-current-group').textContent = data.current_label
+      ? 'Текущая группа: ' + data.current_label
+      : '';
+
+    const total = data.total || 1;
+    const processed = data.processed || 0;
+    const percent = Math.min(100, Math.round((processed / total) * 100));
+    document.getElementById('hwid-progress-bar').style.width = percent + '%';
+    document.getElementById('hwid-progress-text').textContent = percent + '%';
+
+    renderHwidGroups(data.groups);
+    lastHwidSyncData = data;
+    if (data.results && Object.keys(data.results).length > 0) {
+      renderHwidResults(data);
+    }
+  } catch (error) {
+    console.error(error);
+  }
+}
+</script>
+{% endblock %}

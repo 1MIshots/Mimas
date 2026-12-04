@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Технические работы — {{ project_name }}{% endblock %}
+
+{% block content %}
+<div class="flex items-center justify-center min-h-[calc(100vh-12rem)] px-5 py-16">
+  <div class="w-full max-w-[420px] text-center">
+
+    <p class="text-[80px] sm:text-[96px] leading-none mb-2 select-none" aria-hidden="true">😢</p>
+
+    <h1 class="text-[26px] font-bold tracking-tight text-black dark:text-white mb-3">
+      Технические работы
+    </h1>
+    <p class="text-[15px] text-black/50 dark:text-white/50 leading-relaxed">
+      В данный момент идут технические работы. Попробуйте позже.
+    </p>
+
+  </div>
+</div>
+{% endblock %}

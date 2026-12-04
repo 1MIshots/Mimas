@@ -1,0 +1,1128 @@
+{% extends "base.html" %}
+{% from '_partials/page_title_icon.html' import page_title_icon %}
+{% block title %}Стиль кнопок · {{ super() }}{% endblock %}
+{% block content %}
+<div class="tw-anim px-2 sm:px-4 py-4 min-w-0 max-w-full">
+
+    <div class="flex items-start justify-between gap-3 mb-4 flex-wrap">
+        <div>
+            <h1 class="text-xl font-semibold flex items-center gap-2">
+                {{ page_title_icon('mouse-pointer-click') }}
+                Стиль и тексты кнопок
+            </h1>
+            <p class="text-sm text-[color:var(--admin-text-muted)] mt-1">
+                Текст, цвет, premium-эмодзи и режим открытия (URL / WebApp) inline-кнопок бота.
+                Полный список текстов также доступен в разделе
+                <a href="{{ url_for('admin.settings_texts') }}" class="underline">Тексты</a>.
+                Экспорт/импорт затрагивает только эту страницу — токены и прочие настройки не входят в файл.
+            </p>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+            <a href="{{ url_for('admin.settings_buttons_export') }}" class="tw-btn tw-btn-secondary tw-btn-sm" title="Скачать JSON: тексты, стили, иконки, раскладка">
+                <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                Экспорт
+            </a>
+            <button type="button" id="importBtn" class="tw-btn tw-btn-secondary tw-btn-sm" title="Загрузить JSON, экспортированный с этой страницы">
+                <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+                Импорт
+            </button>
+            <input type="file" id="importFile" accept="application/json,.json" hidden>
+            <button type="button" id="resetAllBtn" class="tw-btn tw-btn-secondary tw-btn-sm" title="Сбросить ВСЕ к дефолтам реестра (и тексты тоже)">
+                <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                Сбросить всё
+            </button>
+            <button type="button" id="expandAllBtn" class="tw-btn tw-btn-ghost tw-btn-sm">
+                <i data-lucide="chevrons-up-down" class="w-3.5 h-3.5"></i>
+                Свернуть/развернуть
+            </button>
+        </div>
+    </div>
+
+    <div class="grp-card mb-3 open" id="mainMenuLayoutCard">
+        <div class="grp-head">
+            <div class="grp-title" data-grp-toggle>
+                <i data-lucide="chevron-down" class="w-4 h-4 grp-chevron text-[color:var(--admin-text-muted)]"></i>
+                <span>Раскладка главного меню</span>
+            </div>
+            <div class="grp-meta">
+                <button type="button" id="layoutUndoBtn" class="tw-btn tw-btn-ghost tw-btn-sm" title="Отменить последнее перемещение (Ctrl+Z)" disabled>
+                    <i data-lucide="undo-2" class="w-3.5 h-3.5"></i>
+                    <span class="menu-layout-reset-label">Отменить</span>
+                </button>
+                <button type="button" id="layoutResetBtn" class="tw-btn tw-btn-ghost tw-btn-sm" title="Сбросить раскладку к дефолту">
+                    <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                    <span class="menu-layout-reset-label">Сбросить</span>
+                </button>
+            </div>
+        </div>
+        <div class="grp-body menu-layout-body">
+            <p class="menu-layout-lead">
+                Перетащите кнопку: на другую кнопку — поменяются местами, к краю кнопки — встанет рядом, между рядами — займёт отдельный ряд.
+                На телефоне задержите палец на кнопке, чтобы начать перетаскивание. Короткое нажатие открывает панель с точными действиями.
+            </p>
+            <div class="menu-layout-stage">
+                <div class="tg-preview">
+                    <div class="tg-preview-top">
+                        <i data-lucide="smartphone" class="w-4 h-4"></i>
+                        <span>Главное меню бота</span>
+                    </div>
+                    <div class="tg-preview-chat">
+                        <div class="tg-preview-bubble">Как увидит клиент — до двух кнопок в ряду</div>
+                    </div>
+                    <div id="layoutKeyboard" class="tg-preview-kbd" aria-label="Раскладка главного меню"></div>
+                </div>
+                <div id="layoutSelectionPanel" class="menu-layout-dock">
+                    <div class="menu-layout-dock-empty" id="layoutSelEmpty">Нажмите кнопку в клавиатуре, чтобы сдвинуть ряд или место в ряду</div>
+                    <div class="menu-layout-dock-active" id="layoutSelActive" hidden>
+                        <div class="menu-layout-dock-head">
+                            <div>
+                                <div class="menu-layout-selection-name" id="layoutSelName">—</div>
+                                <div class="menu-layout-selection-key" id="layoutSelKey">—</div>
+                            </div>
+                        </div>
+                        <div class="menu-layout-swap-hint" id="layoutSwapHint" hidden>
+                            <i data-lucide="arrow-left-right" class="w-4 h-4"></i>
+                            <span>Нажмите кнопку, с которой поменять местами</span>
+                        </div>
+                        <div class="menu-layout-selection-actions">
+                            <button type="button" class="tw-btn tw-btn-primary menu-layout-act-wide" data-layout-act="btn-swap">
+                                <i data-lucide="arrow-left-right" class="w-4 h-4"></i>
+                                <span data-swap-label>Поменять местами</span>
+                            </button>
+                            <button type="button" class="tw-btn tw-btn-secondary" data-layout-act="btn-up">
+                                <i data-lucide="arrow-up" class="w-4 h-4"></i>
+                                В ряд выше
+                            </button>
+                            <button type="button" class="tw-btn tw-btn-secondary" data-layout-act="btn-down">
+                                <i data-lucide="arrow-down" class="w-4 h-4"></i>
+                                В ряд ниже
+                            </button>
+                            <button type="button" class="tw-btn tw-btn-secondary" data-layout-act="btn-left">
+                                <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                                Левее
+                            </button>
+                            <button type="button" class="tw-btn tw-btn-secondary" data-layout-act="btn-right">
+                                <i data-lucide="arrow-right" class="w-4 h-4"></i>
+                                Правее
+                            </button>
+                            <button type="button" class="tw-btn tw-btn-ghost" data-layout-act="btn-own-row">
+                                <i data-lucide="rows-2" class="w-4 h-4"></i>
+                                Отдельный ряд
+                            </button>
+                            <button type="button" class="tw-btn tw-btn-ghost" data-layout-act="btn-merge-next">
+                                К ряду ниже
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="space-y-3 max-w-6xl">
+            {% for grp in groups %}
+            <div class="grp-card {% if grp.toggle_key and not grp.enabled %}disabled{% endif %}"
+                 data-grp="{{ grp.id }}"
+                 {% if grp.toggle_key %}data-grp-toggle-key="{{ grp.toggle_key }}"{% endif %}>
+                <div class="grp-head">
+                    <div class="grp-title" data-grp-toggle>
+                        <i data-lucide="chevron-down" class="w-4 h-4 grp-chevron text-[color:var(--admin-text-muted)]"></i>
+                        <span>{{ grp.title }}</span>
+                        <span class="grp-count">{{ grp.buttons|length }}</span>
+                    </div>
+                    <div class="grp-meta">
+                        {% if grp.toggle_key %}
+                        <span class="text-[11px] text-[color:var(--admin-text-muted)]" data-grp-state-label>
+                            {{ 'Включено' if grp.enabled else 'Выключено' }}
+                        </span>
+                        <label class="tw-switch" title="Показать/скрыть всю группу в боте">
+                            <input type="checkbox" data-grp-enabled {% if grp.enabled %}checked{% endif %}>
+                            <span class="track"></span>
+                            <span class="thumb"></span>
+                        </label>
+                        {% endif %}
+                    </div>
+                </div>
+                <div class="grp-body">
+                    {% for it in grp.buttons %}
+                    <div class="btn-row {% if it.has_toggle and not it.enabled %}btn-disabled{% endif %}"
+                         data-key="{{ it.key }}"
+                         data-default-text="{{ it.default_text }}"
+                         data-default-style="{{ it.default_style }}"
+                         data-default-icon="{{ it.default_icon }}"
+                         data-default-kind="{{ it.default_kind }}"
+                         data-kind-aware="{{ '1' if it.kind_aware else '0' }}"
+                         data-has-toggle="{{ '1' if it.has_toggle else '0' }}">
+
+                        <div class="btn-name">
+                            <div class="lbl">{{ it.label }}</div>
+                            <div class="key">{{ it.key }}</div>
+                            {% if it.has_toggle %}
+                            <div class="btn-toggle">
+                                <label class="tw-switch" title="Показать/скрыть эту кнопку в боте">
+                                    <input type="checkbox" data-btn-enabled {% if it.enabled %}checked{% endif %}>
+                                    <span class="track"></span>
+                                    <span class="thumb"></span>
+                                </label>
+                                <span data-btn-state-label>{{ 'Видно' if it.enabled else 'Скрыто' }}</span>
+                            </div>
+                            {% endif %}
+                        </div>
+
+                        <div class="btn-text-block{% if it.template_vars %} btn-text-block--tpl{% endif %}">
+                            <label for="text_{{ it.key }}">{% if it.template_vars %}Шаблон{% else %}Текст{% endif %}</label>
+                            <input type="text" id="text_{{ it.key }}" class="tw-input tw-input-sm" data-text
+                                   maxlength="96" value="{{ it.text }}" placeholder="{{ it.default_text }}">
+                            {% if it.template_vars %}
+                            <div class="btn-tpl-vars">
+                                {% for v in it.template_vars %}
+                                <button type="button" class="btn-var-chip" data-insert="{{ '{' ~ v.name ~ '}' }}" title="{{ v.label }}">
+                                    <span class="btn-var-chip-key">{{ '{' ~ v.name ~ '}' }}</span>
+                                    {% if v.short %}<span class="btn-var-chip-lbl">{{ v.short }}</span>{% endif %}
+                                </button>
+                                {% endfor %}
+                            </div>
+                            <div class="btn-tpl-preview" data-tpl-preview
+                                 data-preview-sample='{{ it.preview_sample | tojson }}'>
+                                <span class="btn-tpl-preview-label">Как увидит клиент</span>
+                                <div class="btn-tpl-phone">
+                                    <div class="btn-tpl-phone-kbd">
+                                        <div class="btn-tpl-tgbtn" data-tpl-preview-btn>
+                                            <span data-tpl-preview-text></span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <span class="btn-tpl-preview-hint">Пример: 30 дней, 299 RUB, 3 устройства</span>
+                                <span class="btn-tpl-warn" data-tpl-warn hidden>Telegram обрежет подпись до 64 символов</span>
+                            </div>
+                            {% endif %}
+                        </div>
+
+                        <div class="stack">
+                            <label>Стиль</label>
+                            <div class="seg" data-style-seg>
+                                <button type="button" data-style="">—</button>
+                                <button type="button" data-style="primary">primary</button>
+                                <button type="button" data-style="success">success</button>
+                                <button type="button" data-style="danger">danger</button>
+                            </div>
+                            {% if it.kind_aware %}
+                            <label class="mt-1">Открывать как</label>
+                            <div class="seg" data-kind-seg>
+                                <button type="button" data-kind="url">URL</button>
+                                <button type="button" data-kind="webapp">WebApp</button>
+                            </div>
+                            {% endif %}
+                        </div>
+
+                        <div class="stack">
+                            <label>icon_custom_emoji_id</label>
+                            <input type="text" class="tw-input tw-input-sm" data-icon
+                                   placeholder="только цифры"
+                                   inputmode="numeric" pattern="\d*"
+                                   value="{{ it.icon }}">
+                        </div>
+
+                        <div class="row-actions">
+                            <button type="button" class="tw-btn tw-btn-ghost tw-btn-icon-sm"
+                                    data-row-reset title="Сбросить эту кнопку к дефолтам">
+                                <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                            </button>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endfor %}
+    </div>
+
+    <div class="save-bar">
+        <div class="stats">
+            Изменений в очереди: <b id="dirtyCount">0</b>
+        </div>
+        <button type="button" id="saveBtn" class="tw-btn tw-btn-primary" disabled>
+            <i data-lucide="save" class="w-3.5 h-3.5"></i>
+            Сохранить
+        </button>
+    </div>
+</div>
+
+<script>
+(function() {
+    'use strict';
+
+    const SAVE_URL   = "{{ url_for('admin.settings_buttons_save') }}";
+    const RESET_URL  = "{{ url_for('admin.settings_buttons_reset') }}";
+    const IMPORT_URL = "{{ url_for('admin.settings_buttons_import') }}";
+
+    function $(sel, root) { return (root || document).querySelector(sel); }
+    function $$(sel, root) { return Array.from((root || document).querySelectorAll(sel)); }
+
+    // Состояние кнопок: { key: { text, style, icon, kind, dirty } }
+    const state = {};
+    const initial = {};
+    // Состояние тумблеров групп: { gid: { enabled, dirty } }
+    const groupState = {};
+    const groupInitial = {};
+
+    // ── Редактор раскладки главного меню ─────────────────────────────────
+    const layoutButtonMeta = {{ layout_button_meta|tojson }};
+    let layoutInitial = {{ main_menu_layout|tojson }};
+    let layoutState = JSON.parse(JSON.stringify(layoutInitial));
+    let layoutDirty = false;
+    const layoutDefault = {{ default_main_menu_layout|tojson }};
+    let layoutSelected = null; // { row, col, key }
+    let layoutHistory = [];    // снимки раскладки для «Отменить»
+    let swapFromKey = null;    // режим «Поменять местами» по двум нажатиям
+    let drag = null;           // активное перетаскивание указателем
+    let suppressClickUntil = 0;
+
+    function escHtml(s) {
+        return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    function getButtonDisplay(key) {
+        if (state[key]) {
+            const raw = state[key].text;
+            const text = (raw && String(raw).trim())
+                ? raw
+                : (state[key].icon ? ' ' : (layoutButtonMeta[key]?.text || key));
+            return { text, style: state[key].style || layoutButtonMeta[key]?.style || '' };
+        }
+        const m = layoutButtonMeta[key];
+        return m ? { text: m.text || key, style: m.style || '' } : { text: key, style: '' };
+    }
+
+    function syncLayoutFromState() {
+        layoutState = JSON.parse(JSON.stringify(layoutInitial));
+    }
+
+    function serializeLayout() {
+        return JSON.parse(JSON.stringify(layoutState));
+    }
+
+    function markLayoutDirty() {
+        layoutDirty = JSON.stringify(layoutState) !== JSON.stringify(layoutInitial);
+        updateDirtyCounter();
+        updateUndoBtn();
+    }
+
+    function pushLayoutHistory() {
+        layoutHistory.push(JSON.stringify(layoutState));
+        if (layoutHistory.length > 50) layoutHistory.shift();
+        updateUndoBtn();
+    }
+
+    function updateUndoBtn() {
+        const b = $('#layoutUndoBtn');
+        if (b) b.disabled = layoutHistory.length === 0;
+    }
+
+    function undoLayout() {
+        if (!layoutHistory.length) return;
+        layoutState = JSON.parse(layoutHistory.pop());
+        const selKey = layoutSelected?.key;
+        setSwapMode(null);
+        renderLayout();
+        const np = selKey ? findButtonPos(selKey) : null;
+        if (np) selectLayoutButton(np.row, np.col, selKey, { skipScroll: true });
+        else clearLayoutSelection();
+        markLayoutDirty();
+    }
+
+    function setSwapMode(key) {
+        swapFromKey = key;
+        const hint = $('#layoutSwapHint');
+        if (hint) hint.hidden = !key;
+        const lbl = $('#layoutSelectionPanel [data-swap-label]');
+        if (lbl) lbl.textContent = key ? 'Отменить обмен' : 'Поменять местами';
+        $('#layoutKeyboard')?.classList.toggle('is-swap-mode', !!key);
+    }
+
+    function swapButtons(a, b) {
+        const pa = findButtonPos(a), pb = findButtonPos(b);
+        if (!pa || !pb || a === b) return false;
+        layoutState[pa.row][pa.col] = b;
+        layoutState[pb.row][pb.col] = a;
+        return true;
+    }
+
+    function findButtonPos(key) {
+        for (let r = 0; r < layoutState.length; r++) {
+            const c = layoutState[r].indexOf(key);
+            if (c >= 0) return { row: r, col: c };
+        }
+        return null;
+    }
+
+    function setLayoutDockVisible(hasSelection) {
+        const empty = $('#layoutSelEmpty');
+        const active = $('#layoutSelActive');
+        if (empty) empty.hidden = hasSelection;
+        if (active) active.hidden = !hasSelection;
+        $('#layoutSelectionPanel')?.classList.toggle('is-visible', hasSelection);
+    }
+
+    function updateSelectionActions() {
+        const key = layoutSelected?.key;
+        const pos = key ? findButtonPos(key) : null;
+        const row = pos ? layoutState[pos.row] : null;
+        const can = {
+            'btn-up': !!(pos && pos.row > 0),
+            'btn-down': !!(pos && pos.row < layoutState.length - 1),
+            'btn-left': !!(pos && pos.col > 0),
+            'btn-right': !!(pos && row && pos.col < row.length - 1),
+            'btn-own-row': !!(pos && row && row.length > 1),
+            'btn-merge-next': !!(pos && pos.row < layoutState.length - 1 && layoutState[pos.row + 1].length < 2),
+            'btn-swap': !!pos && layoutState.reduce((n, r) => n + r.length, 0) > 1,
+        };
+        $$('#layoutSelectionPanel [data-layout-act]').forEach(btn => {
+            const act = btn.dataset.layoutAct;
+            btn.disabled = !can[act];
+        });
+    }
+
+    function selectLayoutButton(row, col, key, opts) {
+        layoutSelected = { row, col, key };
+        const meta = layoutButtonMeta[key] || {};
+        const nameEl = $('#layoutSelName');
+        const keyEl = $('#layoutSelKey');
+        if (nameEl) nameEl.textContent = meta.label || key;
+        if (keyEl) keyEl.textContent = key;
+        setLayoutDockVisible(true);
+        updateSelectionActions();
+        $$('#layoutKeyboard .tg-kbd-btn').forEach(b => b.classList.toggle('is-selected', b.dataset.key === key));
+        if (!opts?.skipScroll && window.matchMedia('(max-width: 720px)').matches) {
+            $('#layoutSelectionPanel')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        }
+    }
+
+    function clearLayoutSelection() {
+        layoutSelected = null;
+        setSwapMode(null);
+        setLayoutDockVisible(false);
+        $$('#layoutKeyboard .tg-kbd-btn').forEach(b => b.classList.remove('is-selected'));
+    }
+
+    function moveRow(rowIdx, dir) {
+        const target = rowIdx + dir;
+        if (target < 0 || target >= layoutState.length) return;
+        pushLayoutHistory();
+        const selKey = layoutSelected?.key;
+        const tmp = layoutState[rowIdx];
+        layoutState[rowIdx] = layoutState[target];
+        layoutState[target] = tmp;
+        renderLayout();
+        if (selKey) {
+            const np = findButtonPos(selKey);
+            if (np) selectLayoutButton(np.row, np.col, selKey, { skipScroll: true });
+        }
+        markLayoutDirty();
+    }
+
+    function moveButton(key, action) {
+        const pos = findButtonPos(key);
+        if (!pos) return;
+        const { row, col } = pos;
+        const rowArr = layoutState[row];
+        const snapshot = JSON.stringify(layoutState);
+
+        if (action === 'btn-up' && row > 0) {
+            layoutState[row].splice(col, 1);
+            layoutState[row - 1].push(key);
+        } else if (action === 'btn-down' && row < layoutState.length - 1) {
+            layoutState[row].splice(col, 1);
+            layoutState[row + 1].unshift(key);
+        } else if (action === 'btn-left' && col > 0) {
+            [rowArr[col - 1], rowArr[col]] = [rowArr[col], rowArr[col - 1]];
+        } else if (action === 'btn-right' && col < rowArr.length - 1) {
+            [rowArr[col], rowArr[col + 1]] = [rowArr[col + 1], rowArr[col]];
+        } else if (action === 'btn-own-row') {
+            if (rowArr.length <= 1) return;
+            rowArr.splice(col, 1);
+            layoutState.splice(row + 1, 0, [key]);
+        } else if (action === 'btn-merge-next' && row < layoutState.length - 1) {
+            if (layoutState[row + 1].length >= 2) return;
+            rowArr.splice(col, 1);
+            layoutState[row + 1].unshift(key);
+        } else return;
+
+        layoutHistory.push(snapshot);
+        layoutState = layoutState.filter(r => r.length > 0);
+        normalizeLayoutRows();
+        renderLayout();
+        const np = findButtonPos(key);
+        if (np) selectLayoutButton(np.row, np.col, key, { skipScroll: true });
+        markLayoutDirty();
+    }
+
+    function normalizeLayoutRows() {
+        const out = [];
+        layoutState.forEach(row => {
+            if (row.length <= 2) {
+                if (row.length) out.push(row.slice());
+            } else {
+                for (let i = 0; i < row.length; i += 2) out.push(row.slice(i, i + 2));
+            }
+        });
+        layoutState = out;
+    }
+
+    // ── Перетаскивание указателем (мышь сразу, палец — после удержания) ──
+    const DRAG_MOUSE_THRESHOLD = 5;
+    const DRAG_TOUCH_HOLD_MS = 220;
+    const DRAG_TOUCH_SLOP = 8;
+
+    function clearDropMarks() {
+        $$('#layoutKeyboard .tg-kbd-btn').forEach(b => b.classList.remove('drop-before', 'drop-after', 'drop-swap'));
+        const line = $('#layoutKeyboard .tg-kbd-drop-line');
+        if (line) line.hidden = true;
+    }
+
+    // Куда упадёт кнопка при отпускании в точке (x, y).
+    function computeDropTarget(x, y, key) {
+        const rows = $$('#layoutKeyboard .tg-kbd-row');
+        const from = findButtonPos(key);
+        if (!from) return null;
+        for (let i = 0; i < rows.length; i++) {
+            const inner = rows[i].querySelector('.tg-kbd-row-inner');
+            const r = inner.getBoundingClientRect();
+            const edge = Math.min(12, r.height * 0.28);
+            if (y < r.top + edge) return { type: 'row', index: i };
+            if (y <= r.bottom - edge) {
+                const btns = $$('.tg-kbd-btn', inner);
+                let target = btns.find(b => {
+                    const br = b.getBoundingClientRect();
+                    return x >= br.left && x <= br.right;
+                });
+                if (!target) target = x < r.left + r.width / 2 ? btns[0] : btns[btns.length - 1];
+                if (!target || target.dataset.key === key) return null;
+                const sameRow = from.row === i;
+                if (sameRow || layoutState[i].length >= 2) {
+                    return { type: 'swap', key: target.dataset.key, el: target };
+                }
+                const br = target.getBoundingClientRect();
+                const side = x < br.left + br.width / 2 ? 'before' : 'after';
+                return { type: 'insert', key: target.dataset.key, side, el: target };
+            }
+            const next = rows[i + 1];
+            if (!next || y < next.querySelector('.tg-kbd-row-inner').getBoundingClientRect().top + 1) {
+                return { type: 'row', index: i + 1 };
+            }
+        }
+        return { type: 'row', index: rows.length };
+    }
+
+    function isNoopRowDrop(t, key) {
+        const from = findButtonPos(key);
+        return !!from && layoutState[from.row].length === 1
+            && (t.index === from.row || t.index === from.row + 1);
+    }
+
+    function showDropTarget(t, key) {
+        clearDropMarks();
+        if (!t) return;
+        if (t.type === 'swap') { t.el.classList.add('drop-swap'); return; }
+        if (t.type === 'insert') { t.el.classList.add(t.side === 'before' ? 'drop-before' : 'drop-after'); return; }
+        if (isNoopRowDrop(t, key)) return;
+        const kb = $('#layoutKeyboard');
+        let line = $('.tg-kbd-drop-line', kb);
+        if (!line) {
+            line = document.createElement('div');
+            line.className = 'tg-kbd-drop-line';
+            line.innerHTML = '<span>Отдельный ряд</span>';
+            kb.appendChild(line);
+        }
+        const rows = $$('.tg-kbd-row', kb);
+        let top;
+        if (t.index < rows.length) top = rows[t.index].offsetTop - 5;
+        else {
+            const last = rows[rows.length - 1];
+            top = last ? last.offsetTop + last.offsetHeight + 3 : 8;
+        }
+        line.style.top = top + 'px';
+        line.hidden = false;
+    }
+
+    function applyDrop(t, key) {
+        if (!t) return false;
+        const from = findButtonPos(key);
+        if (!from) return false;
+        if (t.type === 'row' && isNoopRowDrop(t, key)) return false;
+        pushLayoutHistory();
+        if (t.type === 'swap') {
+            swapButtons(key, t.key);
+        } else if (t.type === 'insert') {
+            layoutState[from.row].splice(from.col, 1);
+            layoutState = layoutState.filter(r => r.length > 0);
+            const tp = findButtonPos(t.key);
+            layoutState[tp.row].splice(tp.col + (t.side === 'after' ? 1 : 0), 0, key);
+        } else {
+            let idx = t.index;
+            layoutState[from.row].splice(from.col, 1);
+            if (layoutState[from.row].length === 0) {
+                layoutState.splice(from.row, 1);
+                if (from.row < idx) idx--;
+            }
+            layoutState.splice(Math.max(0, Math.min(idx, layoutState.length)), 0, [key]);
+        }
+        normalizeLayoutRows();
+        return true;
+    }
+
+    function startDrag() {
+        const d = drag;
+        if (!d || d.active) return;
+        d.active = true;
+        const r = d.btn.getBoundingClientRect();
+        d.offX = d.startX - r.left;
+        d.offY = d.startY - r.top;
+        const ghost = d.btn.cloneNode(true);
+        ghost.classList.remove('is-selected');
+        ghost.classList.add('tg-kbd-ghost');
+        ghost.style.width = r.width + 'px';
+        ghost.style.height = r.height + 'px';
+        document.body.appendChild(ghost);
+        d.ghost = ghost;
+        d.btn.classList.add('is-dragging');
+        $('#layoutKeyboard')?.classList.add('is-dragging');
+        setSwapMode(null);
+        if (d.pointerType === 'touch' && navigator.vibrate) { try { navigator.vibrate(12); } catch (_) {} }
+        moveGhost(d.startX, d.startY);
+    }
+
+    function moveGhost(x, y) {
+        const d = drag;
+        if (!d || !d.ghost) return;
+        d.ghost.style.transform = `translate(${x - d.offX}px, ${y - d.offY}px)`;
+        d.target = computeDropTarget(x, y, d.key);
+        showDropTarget(d.target, d.key);
+        const margin = 56;
+        if (y < margin) window.scrollBy(0, -12);
+        else if (y > window.innerHeight - margin) window.scrollBy(0, 12);
+    }
+
+    function endDrag(commit) {
+        const d = drag;
+        drag = null;
+        if (!d) return;
+        clearTimeout(d.holdTimer);
+        if (!d.active) return;
+        d.ghost?.remove();
+        d.btn.classList.remove('is-dragging');
+        $('#layoutKeyboard')?.classList.remove('is-dragging');
+        clearDropMarks();
+        suppressClickUntil = Date.now() + 350;
+        if (commit && applyDrop(d.target, d.key)) {
+            renderLayout();
+            const np = findButtonPos(d.key);
+            if (np) selectLayoutButton(np.row, np.col, d.key, { skipScroll: true });
+            markLayoutDirty();
+        }
+    }
+
+    function onKbdPointerDown(e) {
+        const btn = e.target.closest('.tg-kbd-btn');
+        if (!btn || drag) return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        drag = {
+            key: btn.dataset.key, btn, pointerId: e.pointerId, pointerType: e.pointerType,
+            startX: e.clientX, startY: e.clientY, active: false, target: null, ghost: null,
+            holdTimer: null,
+        };
+        if (e.pointerType !== 'mouse') {
+            drag.holdTimer = setTimeout(startDrag, DRAG_TOUCH_HOLD_MS);
+        }
+    }
+
+    function onDocPointerMove(e) {
+        const d = drag;
+        if (!d || e.pointerId !== d.pointerId) return;
+        if (!d.active) {
+            const dist = Math.hypot(e.clientX - d.startX, e.clientY - d.startY);
+            if (d.pointerType === 'mouse') {
+                if (dist >= DRAG_MOUSE_THRESHOLD) startDrag();
+            } else if (dist > DRAG_TOUCH_SLOP) {
+                // Палец сдвинулся до удержания — это прокрутка страницы.
+                clearTimeout(d.holdTimer);
+                drag = null;
+            }
+            if (!drag || !drag.active) return;
+        }
+        e.preventDefault();
+        moveGhost(e.clientX, e.clientY);
+    }
+
+    function renderLayout() {
+        const kb = $('#layoutKeyboard');
+        if (!kb) return;
+        kb.innerHTML = '';
+        layoutState.forEach((row, rowIdx) => {
+            const rowEl = document.createElement('div');
+            rowEl.className = 'tg-kbd-row';
+            rowEl.dataset.rowIdx = String(rowIdx);
+
+            const tools = document.createElement('div');
+            tools.className = 'tg-kbd-row-tools';
+            tools.innerHTML = `
+                <button type="button" class="tg-kbd-row-tool layout-row-up" title="Ряд выше" aria-label="Ряд выше" ${rowIdx === 0 ? 'disabled' : ''}><i data-lucide="chevron-up" class="w-4 h-4"></i></button>
+                <button type="button" class="tg-kbd-row-tool layout-row-down" title="Ряд ниже" aria-label="Ряд ниже" ${rowIdx === layoutState.length - 1 ? 'disabled' : ''}><i data-lucide="chevron-down" class="w-4 h-4"></i></button>`;
+            tools.querySelector('.layout-row-up')?.addEventListener('click', (e) => { e.stopPropagation(); moveRow(rowIdx, -1); });
+            tools.querySelector('.layout-row-down')?.addEventListener('click', (e) => { e.stopPropagation(); moveRow(rowIdx, 1); });
+
+            const inner = document.createElement('div');
+            inner.className = 'tg-kbd-row-inner';
+
+            row.forEach((key, colIdx) => {
+                const disp = getButtonDisplay(key);
+                const meta = layoutButtonMeta[key] || {};
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'tg-kbd-btn' + (disp.style ? ` tg-kbd-btn--${disp.style}` : '');
+                btn.dataset.key = key;
+                btn.draggable = false;
+                btn.title = meta.label || key;
+                btn.setAttribute('aria-pressed', layoutSelected && layoutSelected.key === key ? 'true' : 'false');
+                if (layoutSelected && layoutSelected.key === key) btn.classList.add('is-selected');
+                if (swapFromKey === key) btn.classList.add('is-swap-from');
+                let html = `<span class="tg-kbd-btn-label">${escHtml(disp.text)}</span>`;
+                if (meta.conditional) html += `<span class="tg-kbd-btn-badge">условно</span>`;
+                btn.innerHTML = html;
+
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    if (Date.now() < suppressClickUntil) return;
+                    if (swapFromKey) {
+                        const fromKey = swapFromKey;
+                        if (fromKey !== key) {
+                            pushLayoutHistory();
+                            swapButtons(fromKey, key);
+                            setSwapMode(null);
+                            renderLayout();
+                            const np = findButtonPos(fromKey);
+                            if (np) selectLayoutButton(np.row, np.col, fromKey, { skipScroll: true });
+                            markLayoutDirty();
+                        } else {
+                            setSwapMode(null);
+                            renderLayout();
+                        }
+                        return;
+                    }
+                    if (layoutSelected && layoutSelected.key === key) {
+                        clearLayoutSelection();
+                        return;
+                    }
+                    selectLayoutButton(rowIdx, colIdx, key);
+                });
+                inner.appendChild(btn);
+            });
+
+            rowEl.appendChild(inner);
+            rowEl.appendChild(tools);
+            kb.appendChild(rowEl);
+        });
+
+        if (layoutSelected) updateSelectionActions();
+        if (window.lucide) lucide.createIcons();
+    }
+
+    function refreshLayoutButtonLabels() {
+        $$('#layoutKeyboard .tg-kbd-btn').forEach(btn => {
+            const key = btn.dataset.key;
+            if (!key) return;
+            const disp = getButtonDisplay(key);
+            btn.className = 'tg-kbd-btn' + (disp.style ? ` tg-kbd-btn--${disp.style}` : '');
+            if (layoutSelected && layoutSelected.key === key) btn.classList.add('is-selected');
+            if (swapFromKey === key) btn.classList.add('is-swap-from');
+            const meta = layoutButtonMeta[key] || {};
+            let html = `<span class="tg-kbd-btn-label">${escHtml(disp.text)}</span>`;
+            if (meta.conditional) html += `<span class="tg-kbd-btn-badge">условно</span>`;
+            btn.innerHTML = html;
+        });
+    }
+
+    function initLayoutEditor() {
+        renderLayout();
+
+        const kb = $('#layoutKeyboard');
+        kb?.addEventListener('pointerdown', onKbdPointerDown);
+        kb?.addEventListener('contextmenu', (e) => { if (e.target.closest('.tg-kbd-btn')) e.preventDefault(); });
+        document.addEventListener('pointermove', onDocPointerMove, { passive: false });
+        document.addEventListener('pointerup', (e) => { if (drag && e.pointerId === drag.pointerId) endDrag(true); });
+        document.addEventListener('pointercancel', (e) => { if (drag && e.pointerId === drag.pointerId) endDrag(false); });
+        // Во время перетаскивания пальцем страница не должна прокручиваться.
+        document.addEventListener('touchmove', (e) => { if (drag && drag.active) e.preventDefault(); }, { passive: false });
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                if (drag) endDrag(false);
+                else if (swapFromKey) { setSwapMode(null); renderLayout(); }
+                return;
+            }
+            if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === 'z' || e.key === 'я' || e.code === 'KeyZ')) {
+                if (e.target.closest('input, textarea, [contenteditable="true"]')) return;
+                if (!layoutHistory.length) return;
+                e.preventDefault();
+                undoLayout();
+            }
+        });
+
+        $('#layoutUndoBtn')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            undoLayout();
+        });
+
+        $('#layoutResetBtn')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (!confirm('Сбросить раскладку главного меню к дефолту?')) return;
+            pushLayoutHistory();
+            layoutState = JSON.parse(JSON.stringify(layoutDefault));
+            clearLayoutSelection();
+            renderLayout();
+            markLayoutDirty();
+        });
+
+        $('#layoutSelectionPanel')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const act = e.target.closest('[data-layout-act]')?.dataset.layoutAct;
+            if (!act || !layoutSelected) return;
+            if (act === 'btn-swap') {
+                setSwapMode(swapFromKey ? null : layoutSelected.key);
+                renderLayout();
+                return;
+            }
+            moveButton(layoutSelected.key, act);
+        });
+
+        document.addEventListener('click', (e) => {
+            if (!e.target.closest('#mainMenuLayoutCard')) return;
+            if (
+                e.target.closest('.tg-kbd-btn') ||
+                e.target.closest('#layoutSelectionPanel') ||
+                e.target.closest('.tg-kbd-row-tools') ||
+                e.target.closest('.grp-head')
+            ) return;
+            clearLayoutSelection();
+        });
+    }
+
+    function insertAtCursor(input, text) {
+        const max = parseInt(input.getAttribute('maxlength'), 10) || 96;
+        const start = input.selectionStart ?? input.value.length;
+        const end = input.selectionEnd ?? start;
+        const next = input.value.slice(0, start) + text + input.value.slice(end);
+        if (next.length > max) return;
+        input.value = next;
+        const pos = start + text.length;
+        input.focus();
+        try { input.setSelectionRange(pos, pos); } catch (_) {}
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+
+    function renderTplPreview(row) {
+        const box = row.querySelector('[data-tpl-preview]');
+        if (!box) return;
+        let sample = {};
+        try { sample = JSON.parse(box.dataset.previewSample || '{}') || {}; } catch (_) {}
+        const tpl = row.querySelector('[data-text]')?.value || '';
+        const rendered = tpl.replace(/\{([a-zA-Z_][a-zA-Z0-9_]*)\}/g, (_, k) => (
+            Object.prototype.hasOwnProperty.call(sample, k) ? String(sample[k]) : `{${k}}`
+        ));
+        const clipped = rendered.slice(0, 64);
+        const textEl = row.querySelector('[data-tpl-preview-text]');
+        if (textEl) textEl.textContent = clipped || '—';
+        const warn = row.querySelector('[data-tpl-warn]');
+        if (warn) warn.hidden = rendered.length <= 64;
+        const previewBtn = row.querySelector('[data-tpl-preview-btn]');
+        if (previewBtn) {
+            const style = row.querySelector('[data-style-seg] button.active')?.dataset.style ?? '';
+            previewBtn.className = 'btn-tpl-tgbtn' + (style ? ` btn-tpl-tgbtn--${style}` : '');
+        }
+    }
+
+    function init() {
+        initLayoutEditor();
+        // Кнопки
+        $$('.btn-row').forEach(row => {
+            const key = row.dataset.key;
+            const styleSeg = row.querySelector('[data-style-seg]');
+            const kindSeg = row.querySelector('[data-kind-seg]');
+            const textInput = row.querySelector('[data-text]');
+            const iconInput = row.querySelector('[data-icon]');
+            const toggleInput = row.querySelector('[data-btn-enabled]');
+
+            const serverStyle = row.dataset.serverStyle ?? '';
+            const serverKind = row.dataset.serverKind ?? (row.dataset.defaultKind || '');
+            const initialEnabled = toggleInput ? toggleInput.checked : true;
+
+            if (toggleInput) {
+                toggleInput.addEventListener('change', () => {
+                    state[key].enabled = toggleInput.checked;
+                    state[key].dirty = isDirty(key);
+                    row.classList.toggle('btn-disabled', !toggleInput.checked);
+                    const lbl = row.querySelector('[data-btn-state-label]');
+                    if (lbl) lbl.textContent = toggleInput.checked ? 'Видно' : 'Скрыто';
+                    updateDirtyCounter();
+                });
+            }
+
+            // Ставим активную в seg для style
+            $$('button', styleSeg).forEach(b => {
+                if (b.dataset.style === serverStyle) b.classList.add('active');
+                b.addEventListener('click', () => {
+                    $$('button', styleSeg).forEach(x => x.classList.remove('active'));
+                    b.classList.add('active');
+                    onChanged(key, row);
+                });
+            });
+            if (kindSeg) {
+                $$('button', kindSeg).forEach(b => {
+                    if (b.dataset.kind === serverKind) b.classList.add('active');
+                    b.addEventListener('click', () => {
+                        $$('button', kindSeg).forEach(x => x.classList.remove('active'));
+                        b.classList.add('active');
+                        onChanged(key, row);
+                    });
+                });
+            }
+            textInput.addEventListener('input', () => onChanged(key, row));
+            iconInput.addEventListener('input', () => {
+                iconInput.value = iconInput.value.replace(/[^0-9]/g, '');
+                onChanged(key, row);
+            });
+            row.querySelectorAll('.btn-var-chip').forEach(chip => {
+                chip.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    insertAtCursor(textInput, chip.dataset.insert || chip.textContent || '');
+                });
+            });
+            row.querySelector('[data-row-reset]').addEventListener('click', async () => {
+                if (!confirm('Сбросить эту кнопку к значениям по умолчанию?')) return;
+                try {
+                    const r = await fetch(RESET_URL, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ key })
+                    });
+                    const j = await r.json();
+                    if (!j.ok) throw new Error(j.error || 'reset failed');
+                    location.reload();
+                } catch (e) { alert('Ошибка: ' + e.message); }
+            });
+
+            initial[key] = {
+                text: textInput.value,
+                style: serverStyle,
+                icon: iconInput.value.trim(),
+                kind: kindSeg ? serverKind : '',
+                enabled: initialEnabled,
+            };
+            state[key] = { ...initial[key], dirty: false };
+            renderTplPreview(row);
+        });
+
+        // Тумблеры групп
+        $$('[data-grp-enabled]').forEach(input => {
+            const card = input.closest('.grp-card');
+            const gid = card.dataset.grp;
+            groupInitial[gid] = { enabled: input.checked };
+            groupState[gid] = { enabled: input.checked, dirty: false };
+            input.addEventListener('change', () => {
+                groupState[gid].enabled = input.checked;
+                groupState[gid].dirty = input.checked !== groupInitial[gid].enabled;
+                card.classList.toggle('disabled', !input.checked);
+                const lbl = card.querySelector('[data-grp-state-label]');
+                if (lbl) lbl.textContent = input.checked ? 'Включено' : 'Выключено';
+                updateDirtyCounter();
+            });
+        });
+
+        // Аккордеон
+        $$('[data-grp-toggle]').forEach(h => {
+            h.addEventListener('click', (e) => {
+                // не разворачиваем когда нажимаем на тумблер
+                if (e.target.closest('.tw-switch')) return;
+                h.closest('.grp-card').classList.toggle('open');
+            });
+        });
+        $('#expandAllBtn').addEventListener('click', () => {
+            const cards = $$('.grp-card');
+            const allOpen = cards.every(c => c.classList.contains('open'));
+            cards.forEach(c => c.classList.toggle('open', !allOpen));
+        });
+
+        $('#resetAllBtn').addEventListener('click', async () => {
+            if (!confirm('Сбросить ВСЕ тексты, стили и эмодзи к дефолтам?')) return;
+            try {
+                const r = await fetch(RESET_URL, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}'
+                });
+                const j = await r.json();
+                if (!j.ok) throw new Error(j.error || 'reset failed');
+                location.reload();
+            } catch (e) { alert('Ошибка: ' + e.message); }
+        });
+
+        $('#saveBtn').addEventListener('click', save);
+
+        const importFile = $('#importFile');
+        $('#importBtn')?.addEventListener('click', () => {
+            if (Number($('#dirtyCount')?.textContent || '0') > 0) {
+                if (!confirm('Есть несохранённые правки. Импорт их затрёт. Продолжить выбор файла?')) return;
+            }
+            importFile?.click();
+        });
+        importFile?.addEventListener('change', async () => {
+            const file = importFile.files && importFile.files[0];
+            importFile.value = '';
+            if (!file) return;
+            if (!confirm(
+                'Импорт заменит тексты, стили, иконки, тумблеры и раскладку кнопок.\n'
+                + 'Токены, платежи и прочие настройки не изменятся.\n\n'
+                + 'Продолжить?'
+            )) return;
+            const fd = new FormData();
+            fd.append('file', file, file.name);
+            try {
+                const r = await fetch(IMPORT_URL, { method: 'POST', body: fd });
+                const j = await r.json();
+                if (!j.ok) {
+                    const map = {
+                        wrong_format: 'Это не файл экспорта кнопок',
+                        unsupported_version: 'Версия файла не поддерживается',
+                        invalid_json: 'Файл не является корректным JSON',
+                        too_large: 'Файл слишком большой',
+                        empty_file: 'Файл пустой',
+                        forbidden: 'Нет прав',
+                    };
+                    throw new Error(map[j.error] || j.error || 'import failed');
+                }
+                alert('Импорт выполнен. Применено: ' + (j.applied || 0)
+                    + (j.skipped ? (', пропущено неизвестных: ' + j.skipped) : ''));
+                location.reload();
+            } catch (e) {
+                alert('Ошибка импорта: ' + e.message);
+            }
+        });
+
+        if (window.lucide) lucide.createIcons();
+    }
+
+    function onChanged(key, row) {
+        const text = row.querySelector('[data-text]').value;
+        const style = row.querySelector('[data-style-seg] button.active')?.dataset.style ?? '';
+        const icon = row.querySelector('[data-icon]').value.trim();
+        const kindSeg = row.querySelector('[data-kind-seg]');
+        const kind = kindSeg ? (kindSeg.querySelector('button.active')?.dataset.kind ?? '') : '';
+        state[key].text = text;
+        state[key].style = style;
+        state[key].icon = icon;
+        state[key].kind = kind;
+        state[key].dirty = isDirty(key);
+        updateDirtyCounter();
+        renderTplPreview(row);
+        if (layoutButtonMeta[key]) refreshLayoutButtonLabels();
+    }
+
+    function isDirty(key) {
+        const s = state[key], i = initial[key];
+        return (s.text !== i.text)
+            || (s.style !== i.style)
+            || (s.icon !== i.icon)
+            || (s.kind !== i.kind)
+            || (s.enabled !== i.enabled);
+    }
+
+    function updateDirtyCounter() {
+        const n = Object.values(state).filter(s => s.dirty).length
+                + Object.values(groupState).filter(s => s.dirty).length
+                + (layoutDirty ? 1 : 0);
+        $('#dirtyCount').textContent = String(n);
+        $('#saveBtn').disabled = n === 0;
+    }
+
+    async function save() {
+        const items = Object.entries(state)
+            .filter(([_, v]) => v.dirty)
+            .map(([key, v]) => {
+                const item = { key, text: v.text, style: v.style, icon: v.icon };
+                const row = document.querySelector(`.btn-row[data-key="${CSS.escape(key)}"]`);
+                if (row && row.dataset.kindAware === '1') item.kind = v.kind;
+                if (row && row.dataset.hasToggle === '1') item.enabled = v.enabled;
+                return item;
+            });
+        const groups = {};
+        Object.entries(groupState).forEach(([gid, v]) => {
+            if (v.dirty) groups[gid] = v.enabled;
+        });
+        if (!items.length && !Object.keys(groups).length && !layoutDirty) return;
+
+        const btn = $('#saveBtn');
+        btn.disabled = true;
+        btn.innerHTML = '<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i> Сохраняю…';
+        if (window.lucide) lucide.createIcons();
+        try {
+            const body = { items, groups };
+            if (layoutDirty) body.layout = serializeLayout();
+            const r = await fetch(SAVE_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body)
+            });
+            const j = await r.json();
+            if (!j.ok) throw new Error(j.error || 'save failed');
+            items.forEach(it => {
+                initial[it.key] = {
+                    text: it.text ?? initial[it.key].text,
+                    style: it.style ?? initial[it.key].style,
+                    icon: it.icon ?? initial[it.key].icon,
+                    kind: it.kind ?? initial[it.key].kind,
+                    enabled: ('enabled' in it) ? it.enabled : initial[it.key].enabled,
+                };
+                state[it.key].dirty = false;
+            });
+            Object.keys(groups).forEach(gid => {
+                groupInitial[gid] = { enabled: groups[gid] };
+                groupState[gid].dirty = false;
+            });
+            if (layoutDirty) {
+                layoutInitial = serializeLayout();
+                layoutState = JSON.parse(JSON.stringify(layoutInitial));
+                layoutDirty = false;
+                layoutHistory = [];
+                updateUndoBtn();
+                clearLayoutSelection();
+            }
+            updateDirtyCounter();
+            btn.innerHTML = '<i data-lucide="check-check" class="w-3.5 h-3.5"></i> Сохранено';
+            setTimeout(() => {
+                btn.innerHTML = '<i data-lucide="save" class="w-3.5 h-3.5"></i> Сохранить';
+                if (window.lucide) lucide.createIcons();
+            }, 1500);
+        } catch (e) {
+            alert('Ошибка сохранения: ' + e.message);
+            btn.disabled = false;
+            btn.innerHTML = '<i data-lucide="save" class="w-3.5 h-3.5"></i> Сохранить';
+            if (window.lucide) lucide.createIcons();
+        }
+    }
+
+    // Передадим сервер-сайд значения (style/kind) в data-server-* перед init()
+    {% for grp in groups %}{% for it in grp.buttons %}
+    {
+        const _r = document.querySelector('.btn-row[data-key="{{ it.key }}"]');
+        if (_r) {
+            _r.dataset.serverStyle = "{{ it.style }}";
+            {% if it.kind_aware %}_r.dataset.serverKind = "{{ it.kind }}";{% endif %}
+        }
+    }
+    {% endfor %}{% endfor %}
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+    } else {
+        init();
+    }
+})();
+</script>
+{% endblock %}

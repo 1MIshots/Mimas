@@ -1,0 +1,394 @@
+{% extends "base.html" %}
+{% from '_partials/page_title_icon.html' import page_title_icon %}
+{% block title %}Рассылка - {{ super() }}{% endblock %}
+
+{% block content %}
+{% set p = task.progress or {} %}
+{% set sent = p.sent if p.sent is not none else (task.success_count or 0) %}
+{% set failed = p.failed if p.failed is not none else (task.failed_count or 0) %}
+{% set done = p.done if p.done is not none else 0 %}
+{% set total = p.total if p.total is not none else (task.user_count or 0) %}
+{% set queued = p.queued or 0 %}
+{% set pct = p.done_pct|default(0)|int %}
+
+<div class="tw-anim ntk-page ntk-detail space-y-4 pt-1 pb-3"
+     id="newsDetailRoot"
+     data-task-id="{{ task.task_id }}"
+     data-status="{{ task.status }}"
+     data-progress-url="{{ url_for('admin.tasks_list') }}/api/progress"
+     data-control-url="{{ url_for('admin.tasks_list') }}/{{ task.task_id }}/control">
+
+  <div class="flex items-center justify-between gap-3">
+    <a href="{{ url_for('admin.tasks_list') }}" class="tw-btn tw-btn-secondary tw-btn-sm">
+      <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+      К новостям
+    </a>
+  </div>
+
+  {% if task_type == 'news' %}
+  <section class="ntk-hero">
+    <div class="ntk-hero-top">
+      <div class="min-w-0 flex items-start gap-2.5">
+        {{ page_title_icon('megaphone') }}
+        <div class="min-w-0">
+          <h1 class="ntk-hero-title">Рассылка новостей</h1>
+          <div class="ntk-hero-sub">
+            <button type="button" class="ntk-copy" data-copy="{{ task.task_id }}" title="Скопировать ID">
+              {{ task.task_id }}
+              <i data-lucide="copy"></i>
+            </button>
+            <span>·</span>
+            <span>{{ task.created_at|msk_datetime }}</span>
+            {% if task.completed_at %}
+            <span>·</span>
+            <span class="news-task-completed">готово {{ task.completed_at|msk_datetime }}</span>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+      <span class="news-task-status ntk-badge is-{{ task.status }}">
+        {% if task.status == 'running' %}Выполняется
+        {% elif task.status == 'paused' %}Пауза
+        {% elif task.status == 'completed' %}Готово
+        {% elif task.status == 'cancelled' %}Прекращена
+        {% elif task.status == 'failed' %}Ошибка
+        {% else %}{{ task.status }}{% endif %}
+      </span>
+    </div>
+
+    <div class="mt-4">
+      <div class="flex items-center justify-between gap-2 mb-1.5 text-[12px] tw-text-muted2 tabular-nums">
+        <span>
+          <span class="news-task-done">{{ done }}</span> из
+          <span class="news-task-total">{{ total }}</span>
+          <span class="news-task-queued{% if not queued %} hidden{% endif %}"> · очередь {{ queued }}</span>
+        </span>
+        <span class="news-task-pct font-semibold tw-text-base2">{{ pct }}%</span>
+      </div>
+      <div class="ntk-prog">
+        <div class="ntk-prog-ok news-prog-ok" style="width: {{ p.ok_pct|default(0) }}%;"></div>
+        <div class="ntk-prog-fail news-prog-fail" style="width: {{ p.fail_pct|default(0) }}%;"></div>
+      </div>
+    </div>
+
+    <div class="ntk-hero-stats">
+      <div class="ntk-hero-stat">
+        <div class="ntk-hero-stat-lbl">Успешно</div>
+        <div class="ntk-hero-stat-val is-ok news-task-sent">{{ sent }}</div>
+      </div>
+      <div class="ntk-hero-stat">
+        <div class="ntk-hero-stat-lbl">Не успешно</div>
+        <div class="ntk-hero-stat-val is-fail news-task-failed">{{ failed }}</div>
+      </div>
+      <div class="ntk-hero-stat">
+        <div class="ntk-hero-stat-lbl">В очереди</div>
+        <div class="ntk-hero-stat-val is-queue news-task-queued-n">{{ queued }}</div>
+      </div>
+      <div class="ntk-hero-stat">
+        <div class="ntk-hero-stat-lbl">Всего</div>
+        <div class="ntk-hero-stat-val news-task-total-n">{{ total }}</div>
+      </div>
+    </div>
+
+    {% if p.empty_journal and sent == 0 and failed == 0 and done == 0 %}
+    <p class="ntk-alert mt-3">
+      Журнал получателей пуст — новость, скорее всего, никому не ушла.
+      Запустите рассылку заново из <a href="{{ url_for('admin.users_list') }}" class="font-semibold underline">Клиенты</a>.
+    </p>
+    {% endif %}
+
+    {% if current_user.is_admin and task.status in ['running', 'paused'] %}
+    <div class="ntk-actions mt-4" id="newsDetailControls">
+      {% if task.status == 'running' %}
+      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm news-detail-act" data-action="pause">
+        <i data-lucide="pause" class="w-3.5 h-3.5"></i> Остановить
+      </button>
+      {% elif task.status == 'paused' %}
+      <button type="button" class="tw-btn tw-btn-primary tw-btn-sm news-detail-act" data-action="resume">
+        <i data-lucide="play" class="w-3.5 h-3.5"></i> Запустить
+      </button>
+      {% endif %}
+      <button type="button" class="tw-btn tw-btn-danger tw-btn-sm news-detail-act" data-action="cancel">
+        <i data-lucide="square" class="w-3.5 h-3.5"></i> Прекратить
+      </button>
+    </div>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  {% if task_type == 'news' %}
+  <section class="ntk-panel">
+    <div class="ntk-panel-h">
+      <div class="ntk-panel-title">
+        <i data-lucide="message-square"></i>
+        <span>Текст новости</span>
+      </div>
+    </div>
+    <div class="ntk-panel-b">
+      {% if task.news_text %}
+      <div class="tg-bubble-stage" style="min-height: 0; padding: 16px 14px;">
+        <div class="tg-bubble">{{ task.news_text }}<span class="tg-bubble-time">бот</span></div>
+      </div>
+      <p class="text-[11px] tw-text-muted2 mt-2">Как уйдёт клиенту. HTML-теги Telegram показаны как текст.</p>
+      {% else %}
+      <p class="text-[13px] tw-text-muted2 italic">Текст не сохранён — задача создана до обновления или запись без текста.</p>
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
+
+  {% if error_details %}
+  <section class="ntk-panel">
+    <div class="ntk-panel-h">
+      <div class="ntk-panel-title">
+        <i data-lucide="alert-triangle" style="color:#f43f5e;"></i>
+        <span>Ошибки отправки</span>
+      </div>
+      <span class="text-[11px] tw-text-muted2 tabular-nums shrink-0">{{ errors_total }}</span>
+    </div>
+
+    <div class="ntk-mob-only">
+      {% for error in error_details %}
+      <div class="ntk-err-card">
+        <div class="ntk-err-n">#{{ errors_row_offset + loop.index }}</div>
+        <pre class="ntk-err-txt">{{ error }}</pre>
+      </div>
+      {% endfor %}
+    </div>
+
+    <div class="ntk-desk-only overflow-x-auto">
+      <table class="w-full text-[13px] border-collapse">
+        <thead>
+          <tr class="text-left text-[11px] uppercase tracking-wide tw-text-subtle2 border-b border-[rgb(var(--admin-border))]" style="background: var(--admin-bg-soft);">
+            <th class="py-2 px-4 font-semibold w-14">#</th>
+            <th class="py-2 px-4 font-semibold">Ошибка</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-[rgb(var(--admin-border))]">
+          {% for error in error_details %}
+          <tr>
+            <td class="py-2.5 px-4 tw-text-muted2 tabular-nums align-top">{{ errors_row_offset + loop.index }}</td>
+            <td class="py-2.5 px-4 align-top font-mono text-[12px] break-words min-w-0">{{ error }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if errors_total_pages > 1 %}
+    <div class="px-3 sm:px-4 py-2.5 flex flex-col sm:flex-row items-center justify-between gap-2 border-t border-[rgb(var(--admin-border))] bg-[rgb(var(--admin-bg-soft)/.25)]">
+      <div class="text-[12px] tw-text-muted2">
+        Страница <span class="font-semibold tw-text-base2">{{ errors_page }}</span> из
+        <span class="font-semibold tw-text-base2">{{ errors_total_pages }}</span>
+      </div>
+      <nav class="tw-pagination" aria-label="Страницы ошибок">
+        <a class="pg-item {% if errors_page <= 1 %}disabled{% endif %}"
+           href="{{ url_for('admin.task_details', task_id=task.task_id, err_page=errors_page-1, usr_page=users_page) if errors_page > 1 else '#' }}">
+          <i data-lucide="chevron-left" class="w-3.5 h-3.5"></i>
+        </a>
+        {% set ep_ns = namespace(last=0) %}
+        {% for pg in range(1, errors_total_pages + 1) %}
+          {% set ep_near = (pg == 1 or pg == errors_total_pages or (pg >= errors_page - 1 and pg <= errors_page + 1)) %}
+          {% if ep_near %}
+            {% if ep_ns.last and pg - ep_ns.last > 1 %}
+              <span class="pg-item disabled">…</span>
+            {% endif %}
+            <a class="pg-item {% if pg == errors_page %}active{% endif %}"
+               href="{{ url_for('admin.task_details', task_id=task.task_id, err_page=pg, usr_page=users_page) }}">{{ pg }}</a>
+            {% set ep_ns.last = pg %}
+          {% endif %}
+        {% endfor %}
+        <a class="pg-item {% if errors_page >= errors_total_pages %}disabled{% endif %}"
+           href="{{ url_for('admin.task_details', task_id=task.task_id, err_page=errors_page+1, usr_page=users_page) if errors_page < errors_total_pages else '#' }}">
+          <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+        </a>
+      </nav>
+    </div>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  {% if failed_users %}
+  <section class="ntk-panel">
+    <div class="ntk-panel-h">
+      <div class="ntk-panel-title">
+        <i data-lucide="users"></i>
+        <span>Не доставлено</span>
+      </div>
+      <span class="text-[11px] tw-text-muted2 tabular-nums shrink-0">{{ users_total }}</span>
+    </div>
+
+    <div class="ntk-mob-only">
+      {% for user in failed_users %}
+      <div class="ntk-user-card">
+        <div>
+          <div class="ntk-err-n">Telegram ID</div>
+          <code class="text-[13px] font-mono break-all tw-text-base2">{{ user.telegram_id }}</code>
+        </div>
+        <div>
+          <div class="ntk-err-n">Username</div>
+          <span class="text-[13px] tw-text-base2 break-words">{{ user.username or '—' }}</span>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+
+    <div class="ntk-desk-only overflow-x-auto">
+      <table class="w-full text-[13px] border-collapse">
+        <thead>
+          <tr class="text-left text-[11px] uppercase tracking-wide tw-text-subtle2 border-b border-[rgb(var(--admin-border))]" style="background: var(--admin-bg-soft);">
+            <th class="py-2 px-4 font-semibold w-12">#</th>
+            <th class="py-2 px-4 font-semibold">Telegram ID</th>
+            <th class="py-2 px-4 font-semibold">Username</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-[rgb(var(--admin-border))]">
+          {% for user in failed_users %}
+          <tr>
+            <td class="py-2.5 px-4 tw-text-muted2 tabular-nums">{{ users_row_offset + loop.index }}</td>
+            <td class="py-2.5 px-4 font-mono text-[12px]">{{ user.telegram_id }}</td>
+            <td class="py-2.5 px-4 break-words min-w-0">{{ user.username or '—' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if users_total_pages > 1 %}
+    <div class="px-3 sm:px-4 py-2.5 flex flex-col sm:flex-row items-center justify-between gap-2 border-t border-[rgb(var(--admin-border))] bg-[rgb(var(--admin-bg-soft)/.25)]">
+      <div class="text-[12px] tw-text-muted2">
+        Страница <span class="font-semibold tw-text-base2">{{ users_page }}</span> из
+        <span class="font-semibold tw-text-base2">{{ users_total_pages }}</span>
+      </div>
+      <nav class="tw-pagination" aria-label="Страницы пользователей">
+        <a class="pg-item {% if users_page <= 1 %}disabled{% endif %}"
+           href="{{ url_for('admin.task_details', task_id=task.task_id, err_page=errors_page, usr_page=users_page-1) if users_page > 1 else '#' }}">
+          <i data-lucide="chevron-left" class="w-3.5 h-3.5"></i>
+        </a>
+        {% set up_ns = namespace(last=0) %}
+        {% for pg in range(1, users_total_pages + 1) %}
+          {% set up_near = (pg == 1 or pg == users_total_pages or (pg >= users_page - 1 and pg <= users_page + 1)) %}
+          {% if up_near %}
+            {% if up_ns.last and pg - up_ns.last > 1 %}
+              <span class="pg-item disabled">…</span>
+            {% endif %}
+            <a class="pg-item {% if pg == users_page %}active{% endif %}"
+               href="{{ url_for('admin.task_details', task_id=task.task_id, err_page=errors_page, usr_page=pg) }}">{{ pg }}</a>
+            {% set up_ns.last = pg %}
+          {% endif %}
+        {% endfor %}
+        <a class="pg-item {% if users_page >= users_total_pages %}disabled{% endif %}"
+           href="{{ url_for('admin.task_details', task_id=task.task_id, err_page=errors_page, usr_page=users_page+1) if users_page < users_total_pages else '#' }}">
+          <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+        </a>
+      </nav>
+    </div>
+    {% endif %}
+  </section>
+  {% endif %}
+
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  if (window.adminRenderLucide) window.adminRenderLucide();
+
+  const root = document.getElementById('newsDetailRoot');
+  const STATUS_LABEL = {
+    running: 'Выполняется',
+    paused: 'Пауза',
+    completed: 'Готово',
+    cancelled: 'Прекращена',
+    failed: 'Ошибка'
+  };
+
+  document.querySelectorAll('.ntk-copy').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      const val = btn.dataset.copy || '';
+      if (!val) return;
+      const done = function () {
+        if (window.adminToast) window.adminToast('ID скопирован', 'success');
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(val).then(done).catch(done);
+      } else {
+        done();
+      }
+    });
+  });
+
+  function applyProgress(t) {
+    if (!root) return;
+    const p = t.progress || {};
+    const sent = p.sent != null ? p.sent : (t.success_count || 0);
+    const failed = p.failed != null ? p.failed : (t.failed_count || 0);
+    const doneN = p.done != null ? p.done : (sent + failed);
+    const total = p.total != null ? p.total : (t.user_count || 0);
+    const queued = p.queued != null ? p.queued : ((p.pending || 0) + (p.in_flight || 0));
+    const pct = total ? Math.round((p.done_pct != null ? p.done_pct : (100 * doneN / total))) : 0;
+    const q = function (sel) { return root.querySelector(sel); };
+    if (q('.news-task-sent')) q('.news-task-sent').textContent = sent;
+    if (q('.news-task-failed')) q('.news-task-failed').textContent = failed;
+    if (q('.news-task-done')) q('.news-task-done').textContent = doneN;
+    if (q('.news-task-total')) q('.news-task-total').textContent = total;
+    if (q('.news-task-total-n')) q('.news-task-total-n').textContent = total;
+    if (q('.news-task-queued-n')) q('.news-task-queued-n').textContent = queued;
+    if (q('.news-task-pct')) q('.news-task-pct').textContent = pct + '%';
+    const queuedEl = q('.news-task-queued');
+    if (queuedEl) {
+      queuedEl.textContent = queued ? (' · очередь ' + queued) : '';
+      queuedEl.classList.toggle('hidden', !queued);
+    }
+    if (q('.news-prog-ok')) q('.news-prog-ok').style.width = (p.ok_pct || 0) + '%';
+    if (q('.news-prog-fail')) q('.news-prog-fail').style.width = (p.fail_pct || 0) + '%';
+    const stEl = q('.news-task-status');
+    if (stEl && t.status) {
+      stEl.textContent = STATUS_LABEL[t.status] || t.status;
+      stEl.className = 'news-task-status ntk-badge is-' + t.status;
+    }
+    root.dataset.status = t.status || '';
+  }
+
+  async function pollProgress() {
+    if (!root) return;
+    try {
+      const r = await fetch(root.dataset.progressUrl, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+      const d = await r.json();
+      if (!d.ok || !d.tasks) return;
+      const t = d.tasks.find(function (x) { return x.task_id === root.dataset.taskId; });
+      if (t) applyProgress(t);
+    } catch (e) {}
+  }
+
+  if (root && (root.dataset.status === 'running' || root.dataset.status === 'paused')) {
+    pollProgress();
+    setInterval(pollProgress, 2000);
+  }
+
+  const wrap = document.getElementById('newsDetailControls');
+  if (!wrap || !root) return;
+  wrap.querySelectorAll('.news-detail-act').forEach(function (btn) {
+    btn.addEventListener('click', async function () {
+      const action = btn.dataset.action;
+      if (action === 'cancel' && !confirm('Прекратить рассылку? Оставшимся новость не уйдёт.')) return;
+      btn.disabled = true;
+      try {
+        const r = await fetch(root.dataset.controlUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+          body: JSON.stringify({ action: action })
+        });
+        const d = await r.json();
+        if (!d.ok) throw new Error(d.error || 'Ошибка');
+        if (window.adminToast) window.adminToast('Готово', 'success');
+        setTimeout(function () { location.reload(); }, 400);
+      } catch (err) {
+        if (window.adminToast) window.adminToast(err.message || String(err), 'error');
+        else alert(err.message || err);
+        btn.disabled = false;
+      }
+    });
+  });
+});
+</script>
+{% endblock %}

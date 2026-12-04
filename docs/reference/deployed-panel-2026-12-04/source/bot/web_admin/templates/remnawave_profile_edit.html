@@ -1,0 +1,554 @@
+{% extends "base.html" %}
+{% from '_partials/page_title_icon.html' import page_title_icon %}
+{% block title %}{% if mode == 'tgfree' %}Профиль Telegram Free — {{ super() }}{% elif mode == 'new' %}Новый профиль — Remnawave — {{ super() }}{% else %}Редактирование профиля — Remnawave — {{ super() }}{% endif %}{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/codemirror.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/theme/monokai.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/codemirror.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/mode/javascript/javascript.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/addon/edit/matchbrackets.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/addon/edit/closebrackets.min.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/addon/fold/foldgutter.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/addon/dialog/dialog.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/addon/selection/active-line.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/addon/fold/foldcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/addon/fold/foldgutter.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/addon/fold/brace-fold.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/addon/dialog/dialog.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/addon/search/searchcursor.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/addon/search/search.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.2/addon/search/jump-to-line.min.js"></script>
+{% endblock %}
+
+{% block content %}
+<div class="tw-anim space-y-4" id="rwPeRoot"
+     data-mode="{{ mode }}"
+     data-uuid="{{ profile_uuid }}"
+     data-name="{{ profile_name|e }}"
+     data-secret-path="{{ ('/' + admin_secret_path) if admin_secret_path else '' }}"
+     data-api-base="{{ url_for('admin.remnawave_profiles_list') }}"
+     {% if mode == 'tgfree' %}data-save-url="{{ url_for('admin.tgfree_profile_save') }}"{% endif %}
+     data-wildcard-url="{{ url_for('admin.remnawave_wildcard_certs') }}">
+
+  <div class="flex items-end justify-between gap-3 flex-wrap pt-2">
+    <div class="min-w-0">
+      <h1 class="text-[22px] font-semibold tracking-tight tw-text-base2 flex items-center gap-2">
+        {{ page_title_icon('layers') }}
+        <span>{% if mode == 'tgfree' %}Профиль Xray — Telegram Free{% elif mode == 'new' %}Новый config-профиль{% else %}Редактирование профиля{% endif %}</span>
+      </h1>
+      <p class="text-[13px] text-muted2 mt-1">Входящие, исходящие, маршрутизация и DNS — с синхронизацией JSON.</p>
+    </div>
+    <div class="flex items-center gap-2 flex-wrap">
+      <span id="rwPeDirtyState" class="text-[11.5px] text-muted2"></span>
+      {% if mode == 'tgfree' %}
+      <a href="{{ url_for('admin.settings_tgfree') }}#profile" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5">
+        <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+        К Telegram Free
+      </a>
+      {% else %}
+      <a href="{{ url_for('admin.remnawave_profiles_list') }}" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5">
+        <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+        К списку
+      </a>
+      {% endif %}
+      <button type="button" id="rwPeDiscardBtn" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5" style="display:none;">
+        <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+        <span>Отменить изменения</span>
+      </button>
+      <button type="button" id="rwPeSaveBtn" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5">
+        <i data-lucide="save" class="w-3.5 h-3.5"></i>
+        <span>Сохранить</span>
+      </button>
+    </div>
+  </div>
+
+  {% if mode == 'tgfree' %}
+  <div class="tw-surface rounded-[var(--radius-card)] p-4 text-[12.5px] text-muted2 space-y-1.5">
+    <input type="hidden" id="rwPeName" value="Telegram Free">
+    <p>Конфиг ноды для клиентов с истёкшей подпиской. Клиенты в VLESS и Trojan-инбаунды подставляются автоматически — список <code>clients</code> оставьте пустым.</p>
+    <p><code>flow</code> берётся из образца клиента в инбаунде, а если его нет — Vision для TCP с REALITY или TLS. Блоки <code>api</code> и <code>stats</code> нода добавляет сама.</p>
+    <p>После сохранения профиль сразу применяется на ноде, ссылки клиентов пересобираются.</p>
+  </div>
+  {% else %}
+  <div class="tw-surface rounded-[var(--radius-card)] p-4 space-y-4">
+    <div class="rw-pe-field" style="margin-bottom:0;">
+      <label for="rwPeName">Имя профиля</label>
+      <input type="text" id="rwPeName" maxlength="30" placeholder="Например: VKCLOUDEC (латиница, 2–30 символов)"
+             value="{{ profile_name }}">
+    </div>
+    {% if mode == 'edit' and profile_meta %}
+    <div class="text-[11.5px] text-muted2 flex flex-wrap gap-x-4 gap-y-1">
+      <span>UUID: <code>{{ profile_meta.uuid }}</code></span>
+      {% if profile_meta.nodes %}
+      <span>{{ profile_meta.nodes|length }} нод(а)</span>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  <div class="rw-pe-tabs" id="rwPeTabs">
+    <button type="button" class="rw-pe-tab is-active" data-tab="general">Общее</button>
+    <button type="button" class="rw-pe-tab" data-tab="inbounds">Инбаунды</button>
+    <button type="button" class="rw-pe-tab" data-tab="outbounds">Аутбаунды</button>
+    <button type="button" class="rw-pe-tab" data-tab="routing">Маршрутизация</button>
+    <button type="button" class="rw-pe-tab" data-tab="dns">DNS</button>
+    <button type="button" class="rw-pe-tab" data-tab="json">JSON</button>
+  </div>
+
+  {# ── General ── #}
+  <div class="rw-pe-pane is-active tw-surface rounded-[var(--radius-card)] p-4" data-pane="general">
+    <div class="text-[13px] font-semibold mb-3">Логи (log)</div>
+    <div class="rw-pe-field-grid">
+      <div class="rw-pe-field">
+        <label for="rwPeLogLevel">Уровень (loglevel)</label>
+        <select id="rwPeLogLevel">
+          <option value="none">none</option>
+          <option value="error">error</option>
+          <option value="warning">warning</option>
+          <option value="info">info</option>
+          <option value="debug">debug</option>
+        </select>
+      </div>
+      <div class="rw-pe-field">
+        <label for="rwPeDomainStrategy">Стратегия доменов (domainStrategy)</label>
+        <select id="rwPeDomainStrategy">
+          <option value="AsIs">AsIs</option>
+          <option value="IPIfNonMatch">IPIfNonMatch</option>
+          <option value="IPOnDemand">IPOnDemand</option>
+        </select>
+      </div>
+      <div class="rw-pe-field rw-pe-field-full">
+        <label for="rwPeLogError" class="rw-pe-label-row"><span>Ошибки (error)</span>
+          <button type="button" class="rw-pe-sample-btn" data-json-sample="rwPeLogError" title="Подставить путь"><i data-lucide="sparkles" class="w-3 h-3"></i> Пример</button></label>
+        <input type="text" id="rwPeLogError" class="tw-input font-mono text-[12px]" list="rwPeLogErrorList"
+               autocomplete="off" placeholder="/var/log/remnanode/error.log">
+        <datalist id="rwPeLogErrorList">
+          <option value="/var/log/remnanode/error.log">
+          <option value="/var/log/xray/error.log">
+          <option value="none">не писать</option>
+        </datalist>
+      </div>
+      <div class="rw-pe-field rw-pe-field-full">
+        <label for="rwPeLogAccess" class="rw-pe-label-row"><span>Access (access)</span>
+          <button type="button" class="rw-pe-sample-btn" data-json-sample="rwPeLogAccess" title="Подставить путь"><i data-lucide="sparkles" class="w-3 h-3"></i> Пример</button></label>
+        <input type="text" id="rwPeLogAccess" class="tw-input font-mono text-[12px]" list="rwPeLogAccessList"
+               autocomplete="off" placeholder="/var/log/remnanode/access.log">
+        <datalist id="rwPeLogAccessList">
+          <option value="/var/log/remnanode/access.log">
+          <option value="/var/log/xray/access.log">
+          <option value="none">не писать</option>
+        </datalist>
+        <p class="text-[11px] text-muted2 mb-0 mt-1">Пусто — путь не задаётся, <code>none</code> — лог отключён.</p>
+      </div>
+    </div>
+    <p class="text-[12px] text-muted2 mt-2">
+      Пути <code>error</code> / <code>access</code> — только если нужны файловые логи на ноде
+      (том <code>/var/log/remnanode</code> в docker compose). Пустые поля не попадают в JSON.
+      Остальное — на вкладках «Инбаунды», «Аутбаунды», «Маршрутизация».
+    </p>
+  </div>
+
+  {# ── Inbounds ── #}
+  <div class="rw-pe-pane tw-surface rounded-[var(--radius-card)] overflow-hidden" data-pane="inbounds">
+    <div class="px-4 py-3 border-b flex items-center justify-between gap-2 flex-wrap"
+         style="border-color: rgb(var(--admin-border));">
+      <span class="text-[13px] font-semibold">Инбаунды (входящие)</span>
+      <div class="flex items-center gap-2 flex-wrap">
+        <div class="rw-pe-chip-row" id="rwPeInboundPresets">
+          <button type="button" class="rw-pe-chip" data-preset="vless_reality">VLESS REALITY</button>
+          <button type="button" class="rw-pe-chip" data-preset="vless_ws">VLESS WS</button>
+          <button type="button" class="rw-pe-chip" data-preset="shadowsocks">Shadowsocks</button>
+          <button type="button" class="rw-pe-chip" data-preset="trojan_tls">Trojan TLS</button>
+          <button type="button" class="rw-pe-chip" data-preset="trojan_reality">Trojan REALITY</button>
+          <button type="button" class="rw-pe-chip" data-preset="hysteria">Hysteria</button>
+        </div>
+        <button type="button" id="rwPeInboundAdd" class="tw-btn tw-btn-secondary tw-btn-sm gap-1">
+          <i data-lucide="plus" class="w-3.5 h-3.5"></i> Пустой
+        </button>
+      </div>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="rw-pe-table">
+        <thead>
+          <tr>
+            <th style="width:28px;"></th>
+            <th>Тег</th>
+            <th>Протокол</th>
+            <th>Порт</th>
+            <th>Транспорт / TLS</th>
+            <th style="width:220px;"></th>
+          </tr>
+        </thead>
+        <tbody id="rwPeInboundTbody"></tbody>
+      </table>
+    </div>
+    <div id="rwPeInboundEmpty" class="rw-pe-empty" style="display:none;">Нет инбаундов — добавьте из шаблона или пустой.</div>
+  </div>
+
+  {# ── Outbounds ── #}
+  <div class="rw-pe-pane tw-surface rounded-[var(--radius-card)] overflow-hidden" data-pane="outbounds">
+    <div class="px-4 py-3 border-b flex items-center justify-between gap-2 flex-wrap"
+         style="border-color: rgb(var(--admin-border));">
+      <span class="text-[13px] font-semibold">Аутбаунды (исходящие)</span>
+      <div class="flex items-center gap-2 flex-wrap">
+        <button type="button" id="rwPeOutboundImport" class="tw-btn tw-btn-secondary tw-btn-sm gap-1">
+          <i data-lucide="link" class="w-3.5 h-3.5"></i> Из ссылки
+        </button>
+        <button type="button" id="rwPeOutboundRoutadmin" class="tw-btn tw-btn-secondary tw-btn-sm gap-1">
+          <i data-lucide="waypoints" class="w-3.5 h-3.5"></i> ROUTADMIN
+        </button>
+        <button type="button" class="rw-pe-chip" data-out-preset="freedom">+ DIRECT</button>
+        <button type="button" class="rw-pe-chip" data-out-preset="blackhole">+ BLOCK</button>
+        <button type="button" class="rw-pe-chip" id="rwPeOutboundWarp">+ WARP</button>
+        <button type="button" class="rw-pe-chip" id="rwPeOutboundPia">+ PIA</button>
+        <button type="button" class="rw-pe-chip" id="rwPeOutboundPiaRefresh" style="display:none;"
+                title="Перевыпустить ключи у всех PIA-аутбаундов: тот же регион, а если его нет — другой регион той же страны. Теги не меняются">
+          <i data-lucide="refresh-cw" class="w-3 h-3"></i> Обновить PIA
+        </button>
+        <button type="button" id="rwPeOutboundAdd" class="tw-btn tw-btn-secondary tw-btn-sm gap-1">
+          <i data-lucide="plus" class="w-3.5 h-3.5"></i> Пустой
+        </button>
+        <select id="rwPeCheckWhere" class="rw-pe-chk-via" title="Откуда проверять аутбаунды: сервер бота или внешний чекер из системных настроек">
+          <option value="0">С сервера бота</option>
+        </select>
+        <select id="rwPeCheckVia" class="rw-pe-chk-via"
+                title="Через какой аутбаунд пускать WireGuard при проверке. Нужно, если UDP WireGuard с сервера бота блокируется"></select>
+        <button type="button" id="rwPeOutboundCheckAll" class="tw-btn tw-btn-secondary tw-btn-sm gap-1"
+                title="Проверить все прокси-аутбаунды через временный Xray на сервере бота">
+          <i data-lucide="activity" class="w-3.5 h-3.5"></i> Проверить все
+        </button>
+      </div>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="rw-pe-table">
+        <thead>
+          <tr>
+            <th style="width:28px;"></th>
+            <th>Тег</th>
+            <th>Протокол</th>
+            <th>Адрес</th>
+            <th>Доступность</th>
+            <th style="width:170px;"></th>
+          </tr>
+        </thead>
+        <tbody id="rwPeOutboundTbody"></tbody>
+      </table>
+    </div>
+    <div id="rwPeOutboundEmpty" class="rw-pe-empty" style="display:none;">Нет аутбаундов.</div>
+  </div>
+
+  {# ── Routing ── #}
+  <div class="rw-pe-pane tw-surface rounded-[var(--radius-card)] overflow-hidden" data-pane="routing">
+    <div class="px-4 py-3 border-b flex items-center justify-between gap-2 flex-wrap"
+         style="border-color: rgb(var(--admin-border));">
+      <span class="text-[13px] font-semibold">Правила маршрутизации</span>
+      <div class="flex items-center gap-2 flex-wrap">
+        <button type="button" class="rw-pe-chip" data-rule-preset="block_private">BLOCK private</button>
+        <button type="button" class="rw-pe-chip" data-rule-preset="block_bt">BLOCK bittorrent</button>
+        <button type="button" id="rwPeRuleAdd" class="tw-btn tw-btn-secondary tw-btn-sm gap-1">
+          <i data-lucide="plus" class="w-3.5 h-3.5"></i> Правило
+        </button>
+      </div>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="rw-pe-table">
+        <thead>
+          <tr>
+            <th style="width:28px;"></th>
+            <th>#</th>
+            <th>Тип</th>
+            <th>Инбаунд</th>
+            <th>VLESS Route</th>
+            <th>Условие</th>
+            <th>Куда</th>
+            <th style="width:130px;"></th>
+          </tr>
+        </thead>
+        <tbody id="rwPeRuleTbody"></tbody>
+      </table>
+    </div>
+    <div id="rwPeRuleEmpty" class="rw-pe-empty" style="display:none;">Нет правил маршрутизации.</div>
+
+    <div class="px-4 py-3 border-y flex items-center justify-between gap-2 flex-wrap mt-2"
+         style="border-color: rgb(var(--admin-border));">
+      <span class="text-[13px] font-semibold flex items-center gap-1.5">
+        <i data-lucide="scale" class="w-3.5 h-3.5"></i> Балансировщики
+      </span>
+      <div class="flex items-center gap-2 flex-wrap">
+        <button type="button" id="rwPeObservationEdit" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5"
+                title="observatory / burstObservatory — источник задержек для leastPing и leastLoad">
+          <span id="rwPeObservationState" class="rw-pe-obs-dot"></span> Наблюдение
+        </button>
+        <button type="button" id="rwPeBalancerAdd" class="tw-btn tw-btn-secondary tw-btn-sm gap-1">
+          <i data-lucide="plus" class="w-3.5 h-3.5"></i> Балансировщик
+        </button>
+      </div>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="rw-pe-table">
+        <thead>
+          <tr>
+            <th>Тег</th>
+            <th>Selector</th>
+            <th>Запасной</th>
+            <th>Стратегия</th>
+            <th>Правил</th>
+            <th style="width:90px;"></th>
+          </tr>
+        </thead>
+        <tbody id="rwPeBalancerTbody"></tbody>
+      </table>
+    </div>
+    <div id="rwPeBalancerEmpty" class="rw-pe-empty" style="display:none;">
+      Нет балансировщиков. Балансировщик распределяет трафик между несколькими аутбаундами — правило отправляет на него через «Куда отправлять → Балансировщик».
+    </div>
+  </div>
+
+  {# ── DNS ── #}
+  <div class="rw-pe-pane tw-surface rounded-[var(--radius-card)] p-4" data-pane="dns">
+    <div class="flex items-center justify-between gap-2 mb-3">
+      <span class="text-[13px] font-semibold">DNS</span>
+      <div class="rw-pe-switch-row">
+        <span class="text-[12px]">Включить секцию dns</span>
+        <label class="tw-switch">
+          <input type="checkbox" id="rwPeDnsEnabled">
+          <span class="track"></span><span class="thumb"></span>
+        </label>
+      </div>
+    </div>
+    <div id="rwPeDnsBody" style="display:none;">
+      <div class="rw-pe-modal-views is-static" role="tablist">
+        <button type="button" data-dns-view="form" class="is-active"><i data-lucide="list" class="w-3.5 h-3.5"></i> Форма</button>
+        <button type="button" data-dns-view="json"><i data-lucide="braces" class="w-3.5 h-3.5"></i> JSON</button>
+      </div>
+      <div id="rwPeDnsJsonWrap" style="display:none;">
+        <div class="rw-pe-field">
+          <textarea id="rwPeDnsJson" class="rw-pe-item-json" spellcheck="false"></textarea>
+          <p class="text-[11px] text-muted2 mb-0 mt-1">Секция <code>dns</code> целиком. Правки сразу видны в форме и во вкладке «JSON» конфига.</p>
+        </div>
+        <p id="rwPeDnsJsonError" class="text-[12px] mt-1" style="color:#ef4444;display:none;"></p>
+      </div>
+      <div id="rwPeDnsFormWrap">
+      <div class="rw-pe-field-grid">
+        <div class="rw-pe-field">
+          <label for="rwPeDnsTag">tag</label>
+          <input type="text" id="rwPeDnsTag" placeholder="DNS" autocomplete="off">
+          <p class="text-[11px] text-muted2 mb-0 mt-1">Тег запросов самого DNS: на него можно сослаться в правиле через <code>inboundTag</code>.</p>
+        </div>
+        <div class="rw-pe-field">
+          <label for="rwPeDnsQueryStrategy">queryStrategy</label>
+          <select id="rwPeDnsQueryStrategy">
+            <option value="">— не задано (UseIP) —</option>
+            <option value="UseIP">UseIP</option>
+            <option value="UseIPv4">UseIPv4</option>
+            <option value="UseIPv6">UseIPv6</option>
+          </select>
+        </div>
+      </div>
+      <div class="rw-pe-field">
+        <label for="rwPeDnsServers">Серверы
+          <button type="button" class="rw-pe-mini-btn" id="rwPeDnsAddServer" title="Добавить сервер-объект"><i data-lucide="plus" class="w-3 h-3"></i></button>
+        </label>
+        <textarea id="rwPeDnsServers" rows="5" class="font-mono text-[12px]" spellcheck="false" placeholder="1.1.1.1&#10;https://dns.google/dns-query&#10;{&quot;address&quot;:&quot;192.0.2.1&quot;,&quot;domains&quot;:[&quot;geosite:category-ru&quot;],&quot;skipFallback&quot;:true}"></textarea>
+        <p class="text-[11px] text-muted2 mb-0 mt-1">По одному на строку. Простой сервер — адрес, расширенный (domains, expectedIPs, skipFallback, queryStrategy, tag) — JSON-объект в одну строку.</p>
+      </div>
+      <div class="rw-pe-field-grid">
+        <div class="rw-pe-field">
+          <label for="rwPeDnsClientIp">clientIp (EDNS Client Subnet)</label>
+          <input type="text" id="rwPeDnsClientIp" placeholder="192.0.2.1" autocomplete="off">
+        </div>
+        <div class="rw-pe-field">
+          <label for="rwPeDnsServeTtl">serveExpiredTTL (с)</label>
+          <input type="number" id="rwPeDnsServeTtl" min="0" placeholder="0">
+        </div>
+      </div>
+      <div class="rw-pe-switch-stack my-2">
+        <div class="rw-pe-switch-row"><span>disableFallback — не опрашивать прочие серверы</span>
+          <label class="tw-switch"><input type="checkbox" id="rwPeDnsDisableFallback"><span class="track"></span><span class="thumb"></span></label></div>
+        <div class="rw-pe-switch-row"><span>disableFallbackIfMatch — без fallback, если сработали domains</span>
+          <label class="tw-switch"><input type="checkbox" id="rwPeDnsDisableFallbackIfMatch"><span class="track"></span><span class="thumb"></span></label></div>
+        <div class="rw-pe-switch-row"><span>disableCache — отключить кэш</span>
+          <label class="tw-switch"><input type="checkbox" id="rwPeDnsDisableCache"><span class="track"></span><span class="thumb"></span></label></div>
+        <div class="rw-pe-switch-row"><span>serveStale — отдавать просроченные записи</span>
+          <label class="tw-switch"><input type="checkbox" id="rwPeDnsServeStale"><span class="track"></span><span class="thumb"></span></label></div>
+        <div class="rw-pe-switch-row"><span>enableParallelQuery — опрашивать серверы параллельно</span>
+          <label class="tw-switch"><input type="checkbox" id="rwPeDnsParallel"><span class="track"></span><span class="thumb"></span></label></div>
+        <div class="rw-pe-switch-row"><span>useSystemHosts — учитывать системный hosts</span>
+          <label class="tw-switch"><input type="checkbox" id="rwPeDnsUseSystemHosts"><span class="track"></span><span class="thumb"></span></label></div>
+      </div>
+      <div class="rw-pe-field">
+        <label for="rwPeDnsHosts" class="rw-pe-label-row"><span>hosts (JSON)</span>
+          <button type="button" class="rw-pe-sample-btn" data-json-sample="rwPeDnsHosts" title="Подставить пример"><i data-lucide="sparkles" class="w-3 h-3"></i> Пример</button></label>
+        <textarea id="rwPeDnsHosts" rows="5" class="rw-pe-json-field" spellcheck="false" placeholder="{&#10;  &quot;domain:example.com&quot;: &quot;REDACTED_CONFIG_VALUE&quot;,&#10;  &quot;geosite:category-ads-all&quot;: &quot;REDACTED_CONFIG_VALUE&quot;,&#10;  &quot;dns.google&quot;: [&quot;8.8.8.8&quot;, &quot;8.8.4.4&quot;]&#10;}"></textarea>
+        <p class="text-[11px] text-muted2 mb-0 mt-1">Статические записи: домен → IP, список IP или другой домен.</p>
+      </div>
+      <p id="rwPeDnsError" class="text-[12px] mt-1" style="color:#ef4444;display:none;"></p>
+      <p class="text-[11px] text-muted2 mt-2 mb-0">Поля, которых нет в форме, сохраняются как есть — их видно и можно править в режиме JSON.</p>
+      </div>
+    </div>
+    <p id="rwPeDnsOffHint" class="text-[12px] text-muted2">Секция <code>dns</code> отсутствует в конфиге. Включите, если нужны кастомные DNS-серверы.</p>
+  </div>
+
+  {# ── JSON ── #}
+  <div class="rw-pe-pane tw-surface rounded-[var(--radius-card)] p-4" data-pane="json">
+    <div class="flex items-center justify-between gap-2 mb-3 flex-wrap">
+      <div class="flex items-center gap-2 flex-wrap">
+        <span class="text-[13px] font-semibold">Полный JSON конфига</span>
+        <span id="rwPeJsonStatus" class="text-[11px] text-muted2">синхронизировано с формой</span>
+      </div>
+      <div class="flex gap-1.5 flex-wrap">
+        <button type="button" id="rwPeJsonDiff" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5" title="Сравнить с сохранённой версией">
+          <i data-lucide="git-compare" class="w-3.5 h-3.5"></i> Изменения
+        </button>
+        <button type="button" id="rwPeJsonFormat" class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5" title="Расставить отступы">
+          <i data-lucide="align-left" class="w-3.5 h-3.5"></i> Форматировать
+        </button>
+      </div>
+    </div>
+    <div class="rw-pe-json-editor" id="rwPeJsonHost">
+      <div class="rw-json-toolbar">
+        <span class="rw-json-engine" id="rwPeJsonEngine" title="Движок редактора">CodeMirror</span>
+        <span class="rw-json-fs-title">JSON конфига</span>
+        <div class="rw-json-tools">
+          <button type="button" class="rw-json-tool" data-json-tool="find" title="Поиск и замена (Ctrl+F / Ctrl+H)"><i data-lucide="search" class="w-3.5 h-3.5"></i></button>
+          <button type="button" class="rw-json-tool" data-json-tool="fold" title="Свернуть блоки"><i data-lucide="fold-vertical" class="w-3.5 h-3.5"></i></button>
+          <button type="button" class="rw-json-tool" data-json-tool="unfold" title="Развернуть всё"><i data-lucide="unfold-vertical" class="w-3.5 h-3.5"></i></button>
+          <button type="button" class="rw-json-tool" data-json-tool="fullscreen" title="Полный экран (Esc — выйти)"><i data-lucide="maximize-2" class="w-3.5 h-3.5"></i></button>
+        </div>
+      </div>
+      <div class="rw-json-surface">
+        <textarea id="rwPeJsonTextarea">{{ profile_config_json }}</textarea>
+      </div>
+    </div>
+    <p id="rwPeJsonError" class="text-[12px] mt-2" style="color:#ef4444;display:none;"></p>
+  </div>
+</div>
+
+{# ── Modal: inbound/outbound/rule editor ── #}
+<div class="rw-pe-modal-backdrop" id="rwPeModal">
+  <div class="rw-pe-modal">
+    <div class="rw-pe-modal-head">
+      <span class="text-[14px] font-semibold" id="rwPeModalTitle">Редактор</span>
+      <button type="button" class="rw-pe-icon-btn" id="rwPeModalClose" title="Закрыть">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+    <div class="rw-pe-modal-body" id="rwPeModalBody"></div>
+    <div class="rw-pe-modal-foot">
+      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" id="rwPeModalCancel">Отмена</button>
+      <button type="button" class="tw-btn tw-btn-primary tw-btn-sm" id="rwPeModalSave">Применить</button>
+    </div>
+  </div>
+</div>
+
+{# ── Modal: ROUTADMIN outbound ── #}
+<div class="rw-pe-modal-backdrop" id="rwPeRoutadminModal">
+  <div class="rw-pe-modal" style="max-width:640px;">
+    <div class="rw-pe-modal-head">
+      <span class="text-[14px] font-semibold">ROUTADMIN — исходящий с ноды</span>
+      <button type="button" class="rw-pe-icon-btn" id="rwPeRoutadminModalClose">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+    <div class="rw-pe-modal-body">
+      <p id="rwPeRoutadminHint" class="text-[12px] tw-text-subtle2 m-0 mb-3">Загрузка…</p>
+      <div id="rwPeRoutadminList" class="space-y-2"></div>
+    </div>
+    <div class="rw-pe-modal-foot">
+      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" id="rwPeRoutadminCancel">Закрыть</button>
+    </div>
+  </div>
+</div>
+
+{# ── Modal: import link ── #}
+<div class="rw-pe-modal-backdrop" id="rwPeLinkModal">
+  <div class="rw-pe-modal" style="max-width:560px;">
+    <div class="rw-pe-modal-head">
+      <span class="text-[14px] font-semibold">Импорт аутбаунда из ссылки</span>
+      <button type="button" class="rw-pe-icon-btn" id="rwPeLinkModalClose">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+    <div class="rw-pe-modal-body">
+      <div class="rw-pe-field">
+        <label>Ссылка</label>
+        <textarea id="rwPeLinkInput" rows="4" placeholder="REDACTED_SUBSCRIPTION_URI"></textarea>
+      </div>
+      <div class="rw-pe-field">
+        <label for="rwPeLinkTag">Тег (необязательно)</label>
+        <input type="text" id="rwPeLinkTag" placeholder="REALITY">
+      </div>
+    </div>
+    <div class="rw-pe-modal-foot">
+      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" id="rwPeLinkCancel">Отмена</button>
+      <button type="button" class="tw-btn tw-btn-primary tw-btn-sm" id="rwPeLinkImport">Импортировать</button>
+    </div>
+  </div>
+</div>
+
+<div class="rw-pe-modal-backdrop" id="rwPePiaModal">
+  <div class="rw-pe-modal" style="max-width:520px;">
+    <div class="rw-pe-modal-head">
+      <span class="text-[14px] font-semibold">Private Internet Access</span>
+      <button type="button" class="rw-pe-icon-btn" id="rwPePiaClose" title="Закрыть" aria-label="Закрыть">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+    <div class="rw-pe-modal-body" id="rwPePiaBody">
+      <p class="text-[12px] text-muted2">WireGuard-аутбаунд: вход, страна, сервер, регистрация ключа.</p>
+    </div>
+  </div>
+</div>
+
+<div class="rw-pe-modal-backdrop" id="rwPeGeoModal">
+  <div class="rw-pe-modal rw-pe-geo-modal">
+    <div class="rw-pe-modal-head">
+      <span class="text-[14px] font-semibold" id="rwPeGeoTitle">Справочник</span>
+      <button type="button" class="rw-pe-icon-btn" id="rwPeGeoClose" title="Закрыть" aria-label="Закрыть">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+    <div class="rw-pe-geo-tools">
+      <div class="rw-pe-tabs" role="tablist">
+        <button type="button" class="rw-pe-tab is-active" data-geo-tab="site">geosite</button>
+        <button type="button" class="rw-pe-tab" data-geo-tab="ip">geoip</button>
+      </div>
+      <input type="search" id="rwPeGeoSearch" class="tw-input" placeholder="Поиск по коду или описанию" autocomplete="off">
+    </div>
+    <div class="rw-pe-modal-body" id="rwPeGeoBody"></div>
+  </div>
+</div>
+
+<div class="rw-pe-modal-backdrop" id="rwPeDiffModal">
+  <div class="rw-pe-modal rw-diff-modal">
+    <div class="rw-pe-modal-head">
+      <div class="min-w-0">
+        <div class="text-[14px] font-semibold">Что изменилось</div>
+        <div class="text-[11.5px] text-muted2" id="rwPeDiffSummary"></div>
+      </div>
+      <button type="button" class="rw-pe-icon-btn" id="rwPeDiffClose" aria-label="Закрыть"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <div class="rw-diff-legend text-[11px] text-muted2">
+      <span><i class="rw-diff-dot is-del"></i> было (сохранённая версия)</span>
+      <span><i class="rw-diff-dot is-add"></i> станет</span>
+    </div>
+    <div class="rw-diff-body" id="rwPeDiffBody"></div>
+    <div class="rw-pe-modal-foot">
+      <label class="rw-diff-skip text-[11.5px] text-muted2" id="rwPeDiffSkipWrap">
+        <input type="checkbox" id="rwPeDiffSkip"> Не показывать перед сохранением
+      </label>
+      <div class="flex gap-2 ml-auto">
+        <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" id="rwPeDiffCancel">Закрыть</button>
+        <button type="button" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5" id="rwPeDiffConfirm"><i data-lucide="save" class="w-3.5 h-3.5"></i> Сохранить</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script type="application/json" id="rwPeInitialConfig">{{ profile_config_json|safe }}</script>
+<script src="{{ url_for('admin.admin_static', filename='js/rw_json_code_editor.js') }}?v={{ pwa_cache_version }}"></script>
+<script src="{{ url_for('admin.admin_static', filename='js/rw_profile_core.js') }}?v={{ pwa_cache_version }}"></script>
+<script src="{{ url_for('admin.admin_static', filename='js/rw_profile_editor.js') }}?v={{ pwa_cache_version }}"></script>
+{% endblock %}

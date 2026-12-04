@@ -1,0 +1,2107 @@
+{
+  "date": "2026-12-04",
+  "version": "3.4.11",
+  "note": "Names and field types extracted from installed OpenAPI and Prisma, without configuration values, examples or customer records.",
+  "paths": {
+    "/api/remnawave-settings": [
+      "get",
+      "patch"
+    ],
+    "/api/passkeys/registration/options": [
+      "get"
+    ],
+    "/api/passkeys/registration/verify": [
+      "post"
+    ],
+    "/api/passkeys": [
+      "get",
+      "delete",
+      "patch"
+    ],
+    "/api/auth/login": [
+      "post"
+    ],
+    "/api/auth/register": [
+      "post"
+    ],
+    "/api/auth/status": [
+      "get"
+    ],
+    "/api/auth/oauth2/authorize": [
+      "post"
+    ],
+    "/api/auth/oauth2/callback": [
+      "post"
+    ],
+    "/api/auth/passkey/authentication/options": [
+      "get"
+    ],
+    "/api/auth/passkey/authentication/verify": [
+      "post"
+    ],
+    "/api/subscription-page-configs/tags": [
+      "get",
+      "patch"
+    ],
+    "/api/subscription-page-configs": [
+      "get",
+      "patch",
+      "post"
+    ],
+    "/api/subscription-page-configs/{uuid}": [
+      "get",
+      "delete"
+    ],
+    "/api/subscription-page-configs/actions/reorder": [
+      "post"
+    ],
+    "/api/subscription-page-configs/actions/clone": [
+      "post"
+    ],
+    "/api/users": [
+      "post",
+      "patch",
+      "get"
+    ],
+    "/api/users/{userId}": [
+      "delete",
+      "get"
+    ],
+    "/api/users/stream": [
+      "get"
+    ],
+    "/api/users/tags": [
+      "get"
+    ],
+    "/api/users/{userId}/accessible-nodes": [
+      "get"
+    ],
+    "/api/users/{userId}/subscription-request-history": [
+      "get"
+    ],
+    "/api/users/by-short-uuid/{shortUuid}": [
+      "get"
+    ],
+    "/api/users/by-username/{username}": [
+      "get"
+    ],
+    "/api/users/{userId}/actions/revoke": [
+      "post"
+    ],
+    "/api/users/{userId}/actions/disable": [
+      "post"
+    ],
+    "/api/users/{userId}/actions/enable": [
+      "post"
+    ],
+    "/api/users/{userId}/actions/reset-traffic": [
+      "post"
+    ],
+    "/api/users/{userId}/actions/extend": [
+      "post"
+    ],
+    "/api/users/resolve": [
+      "post"
+    ],
+    "/api/users/bulk/delete-by-status": [
+      "post"
+    ],
+    "/api/users/bulk/delete": [
+      "post"
+    ],
+    "/api/users/bulk/revoke-subscription": [
+      "post"
+    ],
+    "/api/users/bulk/reset-traffic": [
+      "post"
+    ],
+    "/api/users/bulk/update": [
+      "post"
+    ],
+    "/api/users/bulk/update-squads": [
+      "post"
+    ],
+    "/api/users/bulk/extend-expiration-date": [
+      "post"
+    ],
+    "/api/users/bulk/all/update": [
+      "post"
+    ],
+    "/api/users/bulk/all/reset-traffic": [
+      "post"
+    ],
+    "/api/users/bulk/all/extend-expiration-date": [
+      "post"
+    ],
+    "/api/sub/{shortUuid}/info": [
+      "get"
+    ],
+    "/api/sub/{shortUuid}": [
+      "get"
+    ],
+    "/api/sub/{shortUuid}/{clientType}": [
+      "get"
+    ],
+    "/api/subscriptions": [
+      "get"
+    ],
+    "/api/subscriptions/by-username/{username}": [
+      "get"
+    ],
+    "/api/subscriptions/by-short-uuid/{shortUuid}": [
+      "get"
+    ],
+    "/api/subscriptions/by-id/{userId}": [
+      "get"
+    ],
+    "/api/subscriptions/by-short-uuid/{shortUuid}/raw": [
+      "get"
+    ],
+    "/api/subscriptions/subpage-config/{shortUuid}": [
+      "get"
+    ],
+    "/api/subscriptions/connection-keys/{userId}": [
+      "get"
+    ],
+    "/api/subscription-templates/tags": [
+      "get",
+      "patch"
+    ],
+    "/api/subscription-templates": [
+      "get",
+      "patch",
+      "post"
+    ],
+    "/api/subscription-templates/{uuid}": [
+      "get",
+      "delete"
+    ],
+    "/api/subscription-templates/actions/reorder": [
+      "post"
+    ],
+    "/api/tokens": [
+      "post",
+      "get"
+    ],
+    "/api/tokens/{uuid}": [
+      "delete"
+    ],
+    "/api/tokens/scopes": [
+      "get"
+    ],
+    "/api/config-profiles/tags": [
+      "get",
+      "patch"
+    ],
+    "/api/config-profiles": [
+      "get",
+      "post",
+      "patch"
+    ],
+    "/api/config-profiles/inbounds": [
+      "get"
+    ],
+    "/api/config-profiles/{uuid}/inbounds": [
+      "get"
+    ],
+    "/api/config-profiles/{uuid}": [
+      "get",
+      "delete"
+    ],
+    "/api/config-profiles/{uuid}/computed-config": [
+      "get"
+    ],
+    "/api/config-profiles/actions/reorder": [
+      "post"
+    ],
+    "/api/snippets": [
+      "get",
+      "delete",
+      "post",
+      "patch"
+    ],
+    "/api/snippets/actions/sync": [
+      "post"
+    ],
+    "/api/internal-squads/tags": [
+      "get",
+      "patch"
+    ],
+    "/api/internal-squads": [
+      "get",
+      "post",
+      "patch"
+    ],
+    "/api/internal-squads/{uuid}": [
+      "get",
+      "delete"
+    ],
+    "/api/internal-squads/{uuid}/accessible-nodes": [
+      "get"
+    ],
+    "/api/internal-squads/{uuid}/usage": [
+      "get"
+    ],
+    "/api/internal-squads/{uuid}/bulk-actions/add-users": [
+      "post"
+    ],
+    "/api/internal-squads/{uuid}/bulk-actions/remove-users": [
+      "delete"
+    ],
+    "/api/internal-squads/actions/reorder": [
+      "post"
+    ],
+    "/api/internal-squads/{uuid}/bulk-actions/add-many-users": [
+      "post"
+    ],
+    "/api/internal-squads/{uuid}/bulk-actions/remove-many-users": [
+      "delete"
+    ],
+    "/api/bandwidth-stats/internal-squads/{uuid}/usage": [
+      "get"
+    ],
+    "/api/bandwidth-stats/internal-squads/{squadUuid}/users/{userId}/usage": [
+      "get"
+    ],
+    "/api/external-squads/tags": [
+      "get",
+      "patch"
+    ],
+    "/api/external-squads": [
+      "get",
+      "post",
+      "patch"
+    ],
+    "/api/external-squads/{uuid}": [
+      "get",
+      "delete"
+    ],
+    "/api/external-squads/{uuid}/bulk-actions/add-users": [
+      "post"
+    ],
+    "/api/external-squads/{uuid}/bulk-actions/remove-users": [
+      "delete"
+    ],
+    "/api/external-squads/actions/reorder": [
+      "post"
+    ],
+    "/api/keygen": [
+      "get"
+    ],
+    "/api/nodes/tags": [
+      "get"
+    ],
+    "/api/nodes": [
+      "post",
+      "get",
+      "patch"
+    ],
+    "/api/nodes/{uuid}": [
+      "get",
+      "delete"
+    ],
+    "/api/nodes/{uuid}/actions/enable": [
+      "post"
+    ],
+    "/api/nodes/{uuid}/actions/disable": [
+      "post"
+    ],
+    "/api/nodes/{uuid}/actions/restart": [
+      "post"
+    ],
+    "/api/nodes/{uuid}/actions/reset-traffic": [
+      "post"
+    ],
+    "/api/nodes/actions/restart-all": [
+      "post"
+    ],
+    "/api/nodes/actions/reorder": [
+      "post"
+    ],
+    "/api/nodes/bulk-actions/profile-modification": [
+      "post"
+    ],
+    "/api/nodes/bulk-actions": [
+      "post"
+    ],
+    "/api/nodes/bulk-actions/update": [
+      "post"
+    ],
+    "/api/node-plugins/torrent-blocker": [
+      "get"
+    ],
+    "/api/node-plugins/torrent-blocker/stats": [
+      "get"
+    ],
+    "/api/node-plugins/torrent-blocker/truncate": [
+      "delete"
+    ],
+    "/api/node-plugins/tags": [
+      "get",
+      "patch"
+    ],
+    "/api/node-plugins/shared-lists": [
+      "get",
+      "post",
+      "patch",
+      "delete"
+    ],
+    "/api/node-plugins/shared-lists/by-name": [
+      "get"
+    ],
+    "/api/node-plugins/shared-lists/actions/sync": [
+      "post"
+    ],
+    "/api/node-plugins": [
+      "get",
+      "patch",
+      "post"
+    ],
+    "/api/node-plugins/{uuid}": [
+      "get",
+      "delete"
+    ],
+    "/api/node-plugins/actions/reorder": [
+      "post"
+    ],
+    "/api/node-plugins/actions/clone": [
+      "post"
+    ],
+    "/api/node-plugins/actions/sync": [
+      "post"
+    ],
+    "/api/node-plugins/executor": [
+      "post"
+    ],
+    "/api/node-integrations": [
+      "get",
+      "post",
+      "patch"
+    ],
+    "/api/node-integrations/{uuid}": [
+      "get",
+      "delete"
+    ],
+    "/api/hosts/tags": [
+      "get"
+    ],
+    "/api/hosts": [
+      "post",
+      "patch",
+      "get"
+    ],
+    "/api/hosts/{uuid}": [
+      "get",
+      "delete"
+    ],
+    "/api/hosts/actions/clone": [
+      "post"
+    ],
+    "/api/hosts/actions/reorder": [
+      "post"
+    ],
+    "/api/hosts/bulk/delete": [
+      "post"
+    ],
+    "/api/hosts/bulk/disable": [
+      "post"
+    ],
+    "/api/hosts/bulk/enable": [
+      "post"
+    ],
+    "/api/hosts/bulk/update": [
+      "patch"
+    ],
+    "/api/bandwidth-stats/nodes/usage": [
+      "post"
+    ],
+    "/api/bandwidth-stats/nodes/{uuid}/users": [
+      "get"
+    ],
+    "/api/bandwidth-stats/nodes/users": [
+      "post"
+    ],
+    "/api/bandwidth-stats/users/{userId}": [
+      "get"
+    ],
+    "/api/hwid/devices": [
+      "get",
+      "post"
+    ],
+    "/api/hwid/devices/delete": [
+      "post"
+    ],
+    "/api/hwid/devices/delete-all": [
+      "post"
+    ],
+    "/api/hwid/devices/stats": [
+      "get"
+    ],
+    "/api/hwid/devices/top-users": [
+      "get"
+    ],
+    "/api/hwid/devices/{userId}": [
+      "get"
+    ],
+    "/api/bandwidth-stats/nodes": [
+      "get"
+    ],
+    "/api/infra-billing/providers": [
+      "get",
+      "post",
+      "patch"
+    ],
+    "/api/infra-billing/providers/{uuid}": [
+      "get",
+      "delete"
+    ],
+    "/api/infra-billing/history": [
+      "post",
+      "get"
+    ],
+    "/api/infra-billing/history/{uuid}": [
+      "delete"
+    ],
+    "/api/infra-billing/nodes": [
+      "get",
+      "patch",
+      "post"
+    ],
+    "/api/infra-billing/nodes/{uuid}": [
+      "delete"
+    ],
+    "/api/subscription-request-history": [
+      "get"
+    ],
+    "/api/subscription-request-history/stats": [
+      "get"
+    ],
+    "/api/system/metadata": [
+      "get"
+    ],
+    "/api/system/configuration": [
+      "get"
+    ],
+    "/api/system/stats": [
+      "get"
+    ],
+    "/api/system/stats/bandwidth": [
+      "get"
+    ],
+    "/api/system/stats/nodes": [
+      "get"
+    ],
+    "/api/system/health": [
+      "get"
+    ],
+    "/api/system/nodes/metrics": [
+      "get"
+    ],
+    "/api/system/tools/x25519/generate": [
+      "get"
+    ],
+    "/api/system/testers/srr-matcher": [
+      "post"
+    ],
+    "/api/system/stats/recap": [
+      "get"
+    ],
+    "/api/system/stats/digest": [
+      "get"
+    ],
+    "/api/system/stats/http": [
+      "get"
+    ],
+    "/api/subscription-settings": [
+      "get",
+      "patch"
+    ],
+    "/api/connections/by-user/{userId}": [
+      "post"
+    ],
+    "/api/connections/by-user/{jobId}": [
+      "get"
+    ],
+    "/api/connections/drop": [
+      "post"
+    ],
+    "/api/connections/by-node/{nodeUuid}": [
+      "post"
+    ],
+    "/api/connections/by-node/{jobId}": [
+      "get"
+    ],
+    "/api/connections/geocheck/{nodeUuid}": [
+      "post"
+    ],
+    "/api/connections/geocheck/{jobId}": [
+      "get"
+    ],
+    "/api/metadata/user/{userId}": [
+      "get",
+      "put"
+    ],
+    "/api/metadata/node/{uuid}": [
+      "get",
+      "put"
+    ]
+  },
+  "models": [
+    {
+      "name": "RemnawaveSettings",
+      "fields": [
+        {
+          "name": "id",
+          "type": "Int"
+        },
+        {
+          "name": "passkeySettings",
+          "type": "Json?"
+        },
+        {
+          "name": "oauth2Settings",
+          "type": "Json?"
+        },
+        {
+          "name": "passwordSettings",
+          "type": "Json?"
+        },
+        {
+          "name": "brandingSettings",
+          "type": "Json?"
+        }
+      ]
+    },
+    {
+      "name": "Users",
+      "fields": [
+        {
+          "name": "id",
+          "type": "BigInt"
+        },
+        {
+          "name": "shortUuid",
+          "type": "String"
+        },
+        {
+          "name": "username",
+          "type": "String"
+        },
+        {
+          "name": "status",
+          "type": "String"
+        },
+        {
+          "name": "trafficLimitBytes",
+          "type": "BigInt"
+        },
+        {
+          "name": "trafficLimitStrategy",
+          "type": "String"
+        },
+        {
+          "name": "expireAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "lastTrafficResetAt",
+          "type": "DateTime?"
+        },
+        {
+          "name": "subRevokedAt",
+          "type": "DateTime?"
+        },
+        {
+          "name": "trojanPassword",
+          "type": "String"
+        },
+        {
+          "name": "vlessUuid",
+          "type": "String"
+        },
+        {
+          "name": "ssPassword",
+          "type": "String"
+        },
+        {
+          "name": "description",
+          "type": "String?"
+        },
+        {
+          "name": "tag",
+          "type": "String?"
+        },
+        {
+          "name": "telegramId",
+          "type": "BigInt?"
+        },
+        {
+          "name": "email",
+          "type": "String?"
+        },
+        {
+          "name": "hwidDeviceLimit",
+          "type": "Int?"
+        },
+        {
+          "name": "externalSquadUuid",
+          "type": "String?"
+        },
+        {
+          "name": "lastTriggeredThreshold",
+          "type": "Int"
+        },
+        {
+          "name": "createdAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "updatedAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "nodesUserUsageHistory",
+          "type": "NodesUserUsageHistory[]"
+        },
+        {
+          "name": "hwidUserDevices",
+          "type": "HwidUserDevices[]"
+        },
+        {
+          "name": "activeInternalSquads",
+          "type": "InternalSquadMembers[]"
+        },
+        {
+          "name": "userSubscriptionRequestHistory",
+          "type": "UserSubscriptionRequestHistory[]"
+        },
+        {
+          "name": "userMetas",
+          "type": "UserMeta[]"
+        },
+        {
+          "name": "torrentBlockerReports",
+          "type": "TorrentBlockerReports[]"
+        },
+        {
+          "name": "traffic",
+          "type": "UserTraffic?"
+        },
+        {
+          "name": "externalSquad",
+          "type": "ExternalSquads?"
+        }
+      ]
+    },
+    {
+      "name": "UserTraffic",
+      "fields": [
+        {
+          "name": "id",
+          "type": "BigInt"
+        },
+        {
+          "name": "usedTrafficBytes",
+          "type": "BigInt"
+        },
+        {
+          "name": "lifetimeUsedTrafficBytes",
+          "type": "BigInt"
+        },
+        {
+          "name": "onlineAt",
+          "type": "DateTime?"
+        },
+        {
+          "name": "lastConnectedNodeUuid",
+          "type": "String?"
+        },
+        {
+          "name": "firstConnectedAt",
+          "type": "DateTime?"
+        },
+        {
+          "name": "user",
+          "type": "Users"
+        },
+        {
+          "name": "lastConnectedNode",
+          "type": "Nodes?"
+        }
+      ]
+    },
+    {
+      "name": "ApiTokens",
+      "fields": [
+        {
+          "name": "uuid",
+          "type": "String"
+        },
+        {
+          "name": "name",
+          "type": "String"
+        },
+        {
+          "name": "expireAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "scopes",
+          "type": "String[]"
+        },
+        {
+          "name": "createdAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "updatedAt",
+          "type": "DateTime"
+        }
+      ]
+    },
+    {
+      "name": "Admin",
+      "fields": [
+        {
+          "name": "uuid",
+          "type": "String"
+        },
+        {
+          "name": "username",
+          "type": "String"
+        },
+        {
+          "name": "passwordHash",
+          "type": "String"
+        },
+        {
+          "name": "role",
+          "type": "String"
+        },
+        {
+          "name": "createdAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "updatedAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "passkeys",
+          "type": "Passkeys[]"
+        }
+      ]
+    },
+    {
+      "name": "Passkeys",
+      "fields": [
+        {
+          "name": "id",
+          "type": "String"
+        },
+        {
+          "name": "adminUuid",
+          "type": "String"
+        },
+        {
+          "name": "publicKey",
+          "type": "Bytes"
+        },
+        {
+          "name": "counter",
+          "type": "BigInt"
+        },
+        {
+          "name": "deviceType",
+          "type": "String"
+        },
+        {
+          "name": "backedUp",
+          "type": "Boolean"
+        },
+        {
+          "name": "transports",
+          "type": "String?"
+        },
+        {
+          "name": "passkeyProvider",
+          "type": "String?"
+        },
+        {
+          "name": "admin",
+          "type": "Admin"
+        },
+        {
+          "name": "createdAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "updatedAt",
+          "type": "DateTime"
+        }
+      ]
+    },
+    {
+      "name": "Keygen",
+      "fields": [
+        {
+          "name": "uuid",
+          "type": "String"
+        },
+        {
+          "name": "privKey",
+          "type": "String"
+        },
+        {
+          "name": "pubKey",
+          "type": "String"
+        },
+        {
+          "name": "caCert",
+          "type": "String?"
+        },
+        {
+          "name": "caKey",
+          "type": "String?"
+        },
+        {
+          "name": "clientCert",
+          "type": "String?"
+        },
+        {
+          "name": "clientKey",
+          "type": "String?"
+        },
+        {
+          "name": "createdAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "updatedAt",
+          "type": "DateTime"
+        }
+      ]
+    },
+    {
+      "name": "Nodes",
+      "fields": [
+        {
+          "name": "id",
+          "type": "BigInt"
+        },
+        {
+          "name": "uuid",
+          "type": "String"
+        },
+        {
+          "name": "name",
+          "type": "String"
+        },
+        {
+          "name": "address",
+          "type": "String"
+        },
+        {
+          "name": "port",
+          "type": "Int?"
+        },
+        {
+          "name": "proxyUrl",
+          "type": "String?"
+        },
+        {
+          "name": "activeConfigProfileUuid",
+          "type": "String?"
+        },
+        {
+          "name": "activePluginUuid",
+          "type": "String?"
+        },
+        {
+          "name": "isConnected",
+          "type": "Boolean"
+        },
+        {
+          "name": "isConnecting",
+          "type": "Boolean"
+        },
+        {
+          "name": "isDisabled",
+          "type": "Boolean"
+        },
+        {
+          "name": "lastStatusChange",
+          "type": "DateTime?"
+        },
+        {
+          "name": "lastStatusMessage",
+          "type": "String?"
+        },
+        {
+          "name": "note",
+          "type": "String?"
+        },
+        {
+          "name": "consumptionMultiplier",
+          "type": "BigInt"
+        },
+        {
+          "name": "nodeConsumptionMultiplier",
+          "type": "BigInt"
+        },
+        {
+          "name": "isTrafficTrackingActive",
+          "type": "Boolean"
+        },
+        {
+          "name": "trafficResetDay",
+          "type": "Int?"
+        },
+        {
+          "name": "trafficLimitBytes",
+          "type": "BigInt?"
+        },
+        {
+          "name": "trafficUsedBytes",
+          "type": "BigInt?"
+        },
+        {
+          "name": "notifyPercent",
+          "type": "Int?"
+        },
+        {
+          "name": "ips",
+          "type": "Json"
+        },
+        {
+          "name": "providerUuid",
+          "type": "String?"
+        },
+        {
+          "name": "viewPosition",
+          "type": "Int"
+        },
+        {
+          "name": "countryCode",
+          "type": "String"
+        },
+        {
+          "name": "tags",
+          "type": "String[]"
+        },
+        {
+          "name": "integrationUuids",
+          "type": "String[]"
+        },
+        {
+          "name": "createdAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "updatedAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "nodesUserUsageHistory",
+          "type": "NodesUserUsageHistory[]"
+        },
+        {
+          "name": "nodesUsageHistory",
+          "type": "NodesUsageHistory[]"
+        },
+        {
+          "name": "configProfileInboundsToNodes",
+          "type": "ConfigProfileInboundsToNodes[]"
+        },
+        {
+          "name": "infraBillingNodes",
+          "type": "InfraBillingNodes[]"
+        },
+        {
+          "name": "hosts",
+          "type": "HostsToNodes[]"
+        },
+        {
+          "name": "connectedUsers",
+          "type": "UserTraffic[]"
+        },
+        {
+          "name": "nodeMetas",
+          "type": "NodeMeta[]"
+        },
+        {
+          "name": "torrentBlockerReports",
+          "type": "TorrentBlockerReports[]"
+        },
+        {
+          "name": "activeConfigProfile",
+          "type": "ConfigProfiles?"
+        },
+        {
+          "name": "provider",
+          "type": "InfraProviders?"
+        },
+        {
+          "name": "activePlugin",
+          "type": "NodePlugin?"
+        }
+      ]
+    },
+    {
+      "name": "Integrations",
+      "fields": [
+        {
+          "name": "uuid",
+          "type": "String"
+        },
+        {
+          "name": "name",
+          "type": "String"
+        },
+        {
+          "name": "description",
+          "type": "String?"
+        },
+        {
+          "name": "config",
+          "type": "Json"
+        },
+        {
+          "name": "createdAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "updatedAt",
+          "type": "DateTime"
+        }
+      ]
+    },
+    {
+      "name": "NodesUserUsageHistory",
+      "fields": [
+        {
+          "name": "nodeId",
+          "type": "BigInt"
+        },
+        {
+          "name": "userId",
+          "type": "BigInt"
+        },
+        {
+          "name": "totalBytes",
+          "type": "BigInt"
+        },
+        {
+          "name": "createdAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "updatedAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "node",
+          "type": "Nodes"
+        },
+        {
+          "name": "user",
+          "type": "Users"
+        }
+      ]
+    },
+    {
+      "name": "NodesUsageHistory",
+      "fields": [
+        {
+          "name": "nodeUuid",
+          "type": "String"
+        },
+        {
+          "name": "downloadBytes",
+          "type": "BigInt"
+        },
+        {
+          "name": "uploadBytes",
+          "type": "BigInt"
+        },
+        {
+          "name": "totalBytes",
+          "type": "BigInt"
+        },
+        {
+          "name": "createdAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "updatedAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "node",
+          "type": "Nodes"
+        }
+      ]
+    },
+    {
+      "name": "Hosts",
+      "fields": [
+        {
+          "name": "uuid",
+          "type": "String"
+        },
+        {
+          "name": "viewPosition",
+          "type": "Int"
+        },
+        {
+          "name": "remark",
+          "type": "String"
+        },
+        {
+          "name": "address",
+          "type": "String"
+        },
+        {
+          "name": "port",
+          "type": "Int"
+        },
+        {
+          "name": "path",
+          "type": "String?"
+        },
+        {
+          "name": "sni",
+          "type": "String?"
+        },
+        {
+          "name": "host",
+          "type": "String?"
+        },
+        {
+          "name": "alpn",
+          "type": "String?"
+        },
+        {
+          "name": "fingerprint",
+          "type": "String?"
+        },
+        {
+          "name": "securityLayer",
+          "type": "String"
+        },
+        {
+          "name": "xhttpExtraParams",
+          "type": "Json?"
+        },
+        {
+          "name": "muxParams",
+          "type": "Json?"
+        },
+        {
+          "name": "sockoptParams",
+          "type": "Json?"
+        },
+        {
+          "name": "finalMask",
+          "type": "Json?"
+        },
+        {
+          "name": "isDisabled",
+          "type": "Boolean"
+        },
+        {
+          "name": "serverDescription",
+          "type": "String?"
+        },
+        {
+          "name": "vlessRouteId",
+          "type": "Int?"
+        },
+        {
+          "name": "pinnedPeerCertSha256",
+          "type": "String?"
+        },
+        {
+          "name": "verifyPeerCertByName",
+          "type": "String?"
+        },
+        {
+          "name": "shuffleHost",
+          "type": "Boolean"
+        },
+        {
+          "name": "mihomoX25519",
+          "type": "Boolean"
+        },
+        {
+          "name": "mihomoIpVersion",
+          "type": "String?"
+        },
+        {
+          "name": "xrayJsonTemplateUuid",
+          "type": "String?"
+        },
+        {
+          "name": "keepSniBlank",
+          "type": "Boolean"
+        },
+        {
+          "name": "excludeFromSubscriptionTypes",
+          "type": "String[]"
+        },
+        {
+          "name": "mapper",
+          "type": "Json"
+        },
+        {
+          "name": "includeInSrrRules",
+          "type": "String[]"
+        },
+        {
+          "name": "internalSquadsMode",
+          "type": "String"
+        },
+        {
+          "name": "tags",
+          "type": "String[]"
+        },
+        {
+          "name": "isHidden",
+          "type": "Boolean"
+        },
+        {
+          "name": "overrideSniFromAddress",
+          "type": "Boolean"
+        },
+        {
+          "name": "configProfileUuid",
+          "type": "String?"
+        },
+        {
+          "name": "configProfileInboundUuid",
+          "type": "String?"
+        },
+        {
+          "name": "configProfileInbounds",
+          "type": "ConfigProfileInbounds?"
+        },
+        {
+          "name": "configProfiles",
+          "type": "ConfigProfiles?"
+        },
+        {
+          "name": "xrayJsonTemplate",
+          "type": "SubscriptionTemplate?"
+        },
+        {
+          "name": "nodes",
+          "type": "HostsToNodes[]"
+        },
+        {
+          "name": "internalSquads",
+          "type": "InternalSquadHostLinks[]"
+        }
+      ]
+    },
+    {
+      "name": "InternalSquadHostLinks",
+      "fields": [
+        {
+          "name": "hostUuid",
+          "type": "String"
+        },
+        {
+          "name": "squadUuid",
+          "type": "String"
+        },
+        {
+          "name": "host",
+          "type": "Hosts"
+        },
+        {
+          "name": "squad",
+          "type": "InternalSquads"
+        }
+      ]
+    },
+    {
+      "name": "SubscriptionTemplate",
+      "fields": [
+        {
+          "name": "uuid",
+          "type": "String"
+        },
+        {
+          "name": "viewPosition",
+          "type": "Int"
+        },
+        {
+          "name": "name",
+          "type": "String"
+        },
+        {
+          "name": "tags",
+          "type": "String[]"
+        },
+        {
+          "name": "templateType",
+          "type": "String"
+        },
+        {
+          "name": "templateYaml",
+          "type": "String?"
+        },
+        {
+          "name": "templateJson",
+          "type": "Json?"
+        },
+        {
+          "name": "createdAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "updatedAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "externalSquadsTemplates",
+          "type": "ExternalSquadsTemplates[]"
+        },
+        {
+          "name": "hosts",
+          "type": "Hosts[]"
+        }
+      ]
+    },
+    {
+      "name": "SubscriptionSettings",
+      "fields": [
+        {
+          "name": "uuid",
+          "type": "String"
+        },
+        {
+          "name": "serveJsonAtBaseSubscription",
+          "type": "Boolean"
+        },
+        {
+          "name": "isShowCustomRemarks",
+          "type": "Boolean"
+        },
+        {
+          "name": "customRemarks",
+          "type": "Json"
+        },
+        {
+          "name": "customResponseHeaders",
+          "type": "Json?"
+        },
+        {
+          "name": "randomizeHosts",
+          "type": "Boolean"
+        },
+        {
+          "name": "responseRules",
+          "type": "Json?"
+        },
+        {
+          "name": "hwidSettings",
+          "type": "Json?"
+        },
+        {
+          "name": "createdAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "updatedAt",
+          "type": "DateTime"
+        }
+      ]
+    },
+    {
+      "name": "HwidUserDevices",
+      "fields": [
+        {
+          "name": "hwid",
+          "type": "String"
+        },
+        {
+          "name": "userId",
+          "type": "BigInt"
+        },
+        {
+          "name": "platform",
+          "type": "String?"
+        },
+        {
+          "name": "osVersion",
+          "type": "String?"
+        },
+        {
+          "name": "deviceModel",
+          "type": "String?"
+        },
+        {
+          "name": "userAgent",
+          "type": "String?"
+        },
+        {
+          "name": "requestIp",
+          "type": "String?"
+        },
+        {
+          "name": "user",
+          "type": "Users"
+        },
+        {
+          "name": "createdAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "updatedAt",
+          "type": "DateTime"
+        }
+      ]
+    },
+    {
+      "name": "InternalSquads",
+      "fields": [
+        {
+          "name": "uuid",
+          "type": "String"
+        },
+        {
+          "name": "viewPosition",
+          "type": "Int"
+        },
+        {
+          "name": "name",
+          "type": "String"
+        },
+        {
+          "name": "tags",
+          "type": "String[]"
+        },
+        {
+          "name": "createdAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "updatedAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "internalSquadMembers",
+          "type": "InternalSquadMembers[]"
+        },
+        {
+          "name": "internalSquadInbounds",
+          "type": "InternalSquadInbounds[]"
+        },
+        {
+          "name": "internalSquadHosts",
+          "type": "InternalSquadHostLinks[]"
+        }
+      ]
+    },
+    {
+      "name": "InternalSquadMembers",
+      "fields": [
+        {
+          "name": "internalSquadUuid",
+          "type": "String"
+        },
+        {
+          "name": "userId",
+          "type": "BigInt"
+        },
+        {
+          "name": "internalSquad",
+          "type": "InternalSquads"
+        },
+        {
+          "name": "user",
+          "type": "Users"
+        }
+      ]
+    },
+    {
+      "name": "InternalSquadInbounds",
+      "fields": [
+        {
+          "name": "internalSquadUuid",
+          "type": "String"
+        },
+        {
+          "name": "inboundUuid",
+          "type": "String"
+        },
+        {
+          "name": "internalSquad",
+          "type": "InternalSquads"
+        },
+        {
+          "name": "inbound",
+          "type": "ConfigProfileInbounds"
+        }
+      ]
+    },
+    {
+      "name": "ConfigProfiles",
+      "fields": [
+        {
+          "name": "uuid",
+          "type": "String"
+        },
+        {
+          "name": "viewPosition",
+          "type": "Int"
+        },
+        {
+          "name": "name",
+          "type": "String"
+        },
+        {
+          "name": "tags",
+          "type": "String[]"
+        },
+        {
+          "name": "config",
+          "type": "Json"
+        },
+        {
+          "name": "createdAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "updatedAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "nodes",
+          "type": "Nodes[]"
+        },
+        {
+          "name": "configProfileInbounds",
+          "type": "ConfigProfileInbounds[]"
+        },
+        {
+          "name": "hosts",
+          "type": "Hosts[]"
+        }
+      ]
+    },
+    {
+      "name": "ConfigProfileInbounds",
+      "fields": [
+        {
+          "name": "uuid",
+          "type": "String"
+        },
+        {
+          "name": "profileUuid",
+          "type": "String"
+        },
+        {
+          "name": "tag",
+          "type": "String"
+        },
+        {
+          "name": "type",
+          "type": "String"
+        },
+        {
+          "name": "network",
+          "type": "String?"
+        },
+        {
+          "name": "security",
+          "type": "String?"
+        },
+        {
+          "name": "port",
+          "type": "Int?"
+        },
+        {
+          "name": "rawInbound",
+          "type": "Json?"
+        },
+        {
+          "name": "profile",
+          "type": "ConfigProfiles"
+        },
+        {
+          "name": "hosts",
+          "type": "Hosts[]"
+        },
+        {
+          "name": "configProfileInboundsToNodes",
+          "type": "ConfigProfileInboundsToNodes[]"
+        },
+        {
+          "name": "internalSquadInbounds",
+          "type": "InternalSquadInbounds[]"
+        }
+      ]
+    },
+    {
+      "name": "ConfigProfileInboundsToNodes",
+      "fields": [
+        {
+          "name": "configProfileInboundUuid",
+          "type": "String"
+        },
+        {
+          "name": "nodeUuid",
+          "type": "String"
+        },
+        {
+          "name": "configProfileInbounds",
+          "type": "ConfigProfileInbounds"
+        },
+        {
+          "name": "node",
+          "type": "Nodes"
+        }
+      ]
+    },
+    {
+      "name": "InfraProviders",
+      "fields": [
+        {
+          "name": "uuid",
+          "type": "String"
+        },
+        {
+          "name": "name",
+          "type": "String"
+        },
+        {
+          "name": "faviconLink",
+          "type": "String?"
+        },
+        {
+          "name": "loginUrl",
+          "type": "String?"
+        },
+        {
+          "name": "createdAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "updatedAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "infraBillingNodes",
+          "type": "InfraBillingNodes[]"
+        },
+        {
+          "name": "infraBillingHistory",
+          "type": "InfraBillingHistory[]"
+        },
+        {
+          "name": "nodes",
+          "type": "Nodes[]"
+        }
+      ]
+    },
+    {
+      "name": "InfraBillingNodes",
+      "fields": [
+        {
+          "name": "uuid",
+          "type": "String"
+        },
+        {
+          "name": "nodeUuid",
+          "type": "String?"
+        },
+        {
+          "name": "name",
+          "type": "String?"
+        },
+        {
+          "name": "providerUuid",
+          "type": "String"
+        },
+        {
+          "name": "nextBillingAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "provider",
+          "type": "InfraProviders"
+        },
+        {
+          "name": "node",
+          "type": "Nodes?"
+        },
+        {
+          "name": "createdAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "updatedAt",
+          "type": "DateTime"
+        }
+      ]
+    },
+    {
+      "name": "InfraBillingHistory",
+      "fields": [
+        {
+          "name": "uuid",
+          "type": "String"
+        },
+        {
+          "name": "providerUuid",
+          "type": "String"
+        },
+        {
+          "name": "amount",
+          "type": "Float"
+        },
+        {
+          "name": "billedAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "provider",
+          "type": "InfraProviders"
+        }
+      ]
+    },
+    {
+      "name": "UserSubscriptionRequestHistory",
+      "fields": [
+        {
+          "name": "id",
+          "type": "BigInt"
+        },
+        {
+          "name": "userId",
+          "type": "BigInt"
+        },
+        {
+          "name": "requestIp",
+          "type": "String?"
+        },
+        {
+          "name": "userAgent",
+          "type": "String?"
+        },
+        {
+          "name": "srrRuleName",
+          "type": "String?"
+        },
+        {
+          "name": "srrResponseType",
+          "type": "String"
+        },
+        {
+          "name": "requestAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "user",
+          "type": "Users"
+        }
+      ]
+    },
+    {
+      "name": "HostsToNodes",
+      "fields": [
+        {
+          "name": "hostUuid",
+          "type": "String"
+        },
+        {
+          "name": "nodeUuid",
+          "type": "String"
+        },
+        {
+          "name": "host",
+          "type": "Hosts"
+        },
+        {
+          "name": "node",
+          "type": "Nodes"
+        }
+      ]
+    },
+    {
+      "name": "ConfigProfileSnippets",
+      "fields": [
+        {
+          "name": "name",
+          "type": "String"
+        },
+        {
+          "name": "snippet",
+          "type": "Json"
+        },
+        {
+          "name": "createdAt",
+          "type": "DateTime"
+        }
+      ]
+    },
+    {
+      "name": "ExternalSquads",
+      "fields": [
+        {
+          "name": "uuid",
+          "type": "String"
+        },
+        {
+          "name": "viewPosition",
+          "type": "Int"
+        },
+        {
+          "name": "name",
+          "type": "String"
+        },
+        {
+          "name": "tags",
+          "type": "String[]"
+        },
+        {
+          "name": "subscriptionSettings",
+          "type": "Json?"
+        },
+        {
+          "name": "hostOverrides",
+          "type": "Json?"
+        },
+        {
+          "name": "responseHeadersAdd",
+          "type": "Json"
+        },
+        {
+          "name": "responseHeadersRemove",
+          "type": "String[]"
+        },
+        {
+          "name": "hwidSettings",
+          "type": "Json?"
+        },
+        {
+          "name": "customRemarks",
+          "type": "Json?"
+        },
+        {
+          "name": "subpageConfigUuid",
+          "type": "String?"
+        },
+        {
+          "name": "createdAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "updatedAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "externalSquadsTemplates",
+          "type": "ExternalSquadsTemplates[]"
+        },
+        {
+          "name": "users",
+          "type": "Users[]"
+        },
+        {
+          "name": "subpageConfig",
+          "type": "SubscriptionPageConfig?"
+        }
+      ]
+    },
+    {
+      "name": "ExternalSquadsTemplates",
+      "fields": [
+        {
+          "name": "externalSquadUuid",
+          "type": "String"
+        },
+        {
+          "name": "templateUuid",
+          "type": "String"
+        },
+        {
+          "name": "templateType",
+          "type": "String"
+        },
+        {
+          "name": "externalSquad",
+          "type": "ExternalSquads"
+        },
+        {
+          "name": "template",
+          "type": "SubscriptionTemplate"
+        }
+      ]
+    },
+    {
+      "name": "SubscriptionPageConfig",
+      "fields": [
+        {
+          "name": "uuid",
+          "type": "String"
+        },
+        {
+          "name": "viewPosition",
+          "type": "Int"
+        },
+        {
+          "name": "name",
+          "type": "String"
+        },
+        {
+          "name": "tags",
+          "type": "String[]"
+        },
+        {
+          "name": "config",
+          "type": "Json"
+        },
+        {
+          "name": "createdAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "updatedAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "externalSquads",
+          "type": "ExternalSquads[]"
+        }
+      ]
+    },
+    {
+      "name": "SharedLists",
+      "fields": [
+        {
+          "name": "name",
+          "type": "String"
+        },
+        {
+          "name": "config",
+          "type": "Json"
+        },
+        {
+          "name": "createdAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "updatedAt",
+          "type": "DateTime"
+        }
+      ]
+    },
+    {
+      "name": "NodePlugin",
+      "fields": [
+        {
+          "name": "uuid",
+          "type": "String"
+        },
+        {
+          "name": "viewPosition",
+          "type": "Int"
+        },
+        {
+          "name": "name",
+          "type": "String"
+        },
+        {
+          "name": "tags",
+          "type": "String[]"
+        },
+        {
+          "name": "pluginConfig",
+          "type": "Json"
+        },
+        {
+          "name": "createdAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "updatedAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "nodes",
+          "type": "Nodes[]"
+        }
+      ]
+    },
+    {
+      "name": "UserMeta",
+      "fields": [
+        {
+          "name": "userId",
+          "type": "BigInt"
+        },
+        {
+          "name": "metadata",
+          "type": "Json"
+        },
+        {
+          "name": "user",
+          "type": "Users"
+        }
+      ]
+    },
+    {
+      "name": "NodeMeta",
+      "fields": [
+        {
+          "name": "nodeId",
+          "type": "BigInt"
+        },
+        {
+          "name": "metadata",
+          "type": "Json"
+        },
+        {
+          "name": "node",
+          "type": "Nodes"
+        }
+      ]
+    },
+    {
+      "name": "TorrentBlockerReports",
+      "fields": [
+        {
+          "name": "id",
+          "type": "BigInt"
+        },
+        {
+          "name": "userId",
+          "type": "BigInt"
+        },
+        {
+          "name": "nodeId",
+          "type": "BigInt"
+        },
+        {
+          "name": "report",
+          "type": "Json"
+        },
+        {
+          "name": "createdAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "user",
+          "type": "Users"
+        },
+        {
+          "name": "node",
+          "type": "Nodes"
+        }
+      ]
+    }
+  ]
+}

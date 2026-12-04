@@ -1,0 +1,373 @@
+{% extends 'base.html' %}
+{% block title %}{{ campaign.name }} — {{ super() }}{% endblock %}
+
+{% macro fmt_money(v) -%}
+  {%- if v is none -%}<span class="promo-dash">—</span>{%- else -%}{{ '%.0f'|format(v) }} ₽{%- endif -%}
+{%- endmacro %}
+
+{% macro source_badge_class(st) -%}
+  {%- if st in ['telegram_channel', 'telegram_ads'] -%}is-tg
+  {%- elif st in ['instagram', 'threads', 'tiktok'] -%}is-social
+  {%- elif st == 'youtube' -%}is-video
+  {%- elif st == 'outdoor' -%}is-outdoor
+  {%- elif st == 'yandex_ads' -%}is-yandex
+  {%- elif st == 'google_ads' -%}is-google
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro status_badge_class(st) -%}
+  {%- if st == 'active' -%}is-active{%- elif st == 'completed' -%}is-completed{%- elif st == 'archived' -%}is-archived{%- endif -%}
+{%- endmacro %}
+
+{% block content %}
+{% set hero_tone = '' %}
+{% if campaign.has_expense %}
+  {% if kpi.profit is not none and kpi.profit > 0 %}{% set hero_tone = 'is-profit' %}
+  {% elif kpi.profit is not none and kpi.profit < 0 %}{% set hero_tone = 'is-loss' %}{% endif %}
+{% endif %}
+
+<div class="tw-anim promo-detail-page space-y-3">
+
+  {# ── Hero ── #}
+  <div class="promo-detail-hero {{ hero_tone }}">
+    <div class="promo-detail-hero-top">
+      <div class="min-w-0 flex-1">
+        <div class="promo-detail-title-row">
+          <a href="{{ url_for('admin.promotion_list') }}" class="tw-btn tw-btn-ghost tw-btn-icon-sm shrink-0"><i data-lucide="chevron-left" class="w-4 h-4"></i></a>
+          <h1 class="promo-detail-title" id="campaignTitle">{{ campaign.name }}</h1>
+          <button type="button" id="renameBtn" class="tw-btn tw-btn-ghost tw-btn-icon-sm shrink-0"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+        </div>
+        <div class="promo-detail-sub">
+          <span>ID <code data-copy="{{ campaign.telegram_id }}">{{ campaign.telegram_id }}</code></span>
+          {% if owner and (owner.real_username or owner.username) %}<span>· {{ owner.real_username or owner.username }}</span>{% endif %}
+          {% if campaign.created_at %}<span>· {{ campaign.created_at[:10] }}</span>{% endif %}
+          <span class="promo-src-badge {{ source_badge_class(campaign.source_type) }}">{{ campaign.source_label }}</span>
+          <span class="promo-status-badge {{ status_badge_class(campaign.status) }}">{{ campaign.status_label }}</span>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        {% if owner %}
+        <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" onclick="window.openUserModal({{ campaign.telegram_id }}); return false;">
+          <i data-lucide="user" class="w-3.5 h-3.5"></i> Клиент
+        </button>
+        {% endif %}
+        <form method="post" action="{{ url_for('admin.promotion_delete', telegram_id=campaign.telegram_id) }}"
+              onsubmit="return confirm('Удалить кампанию? Реф-связи сохранятся.');" class="inline">
+          <button type="submit" class="tw-btn tw-btn-secondary tw-btn-sm"><i data-lucide="trash-2" class="w-3.5 h-3.5" style="color:#f43f5e"></i></button>
+        </form>
+      </div>
+    </div>
+
+    <form method="post" action="{{ url_for('admin.promotion_rename', telegram_id=campaign.telegram_id) }}" id="renameForm" class="hidden mt-3 relative z-10">
+      <div class="flex items-center gap-2">
+        <input type="text" name="name" value="{{ campaign.name }}" maxlength="120" class="tw-input flex-1" required>
+        <button type="submit" class="tw-btn tw-btn-primary tw-btn-sm"><i data-lucide="check" class="w-3.5 h-3.5"></i></button>
+        <button type="button" id="renameCancel" class="tw-btn tw-btn-ghost tw-btn-icon-sm"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
+      </div>
+    </form>
+
+    {% if not owner %}
+    <div class="mt-3 flex items-start gap-2 text-[12px] relative z-10" style="color:#f43f5e">
+      <i data-lucide="alert-triangle" class="w-4 h-4 mt-0.5 shrink-0"></i>
+      <span>Клиент удалён — новые приглашения по ссылке не привяжутся.</span>
+    </div>
+    {% endif %}
+
+    <div class="promo-detail-quick">
+      <div class="promo-dq-item">
+        <div class="promo-dq-lbl">Привлечено</div>
+        <div class="promo-dq-val">{{ kpi.invited or 0 }}</div>
+      </div>
+      <div class="promo-dq-item">
+        <div class="promo-dq-lbl">Платных</div>
+        <div class="promo-dq-val is-green">{{ kpi.paid_users or 0 }}</div>
+      </div>
+      <div class="promo-dq-item">
+        <div class="promo-dq-lbl">Конверсия</div>
+        <div class="promo-dq-val">{{ '%.1f'|format(kpi.conv or 0) }}%</div>
+      </div>
+      <div class="promo-dq-item">
+        <div class="promo-dq-lbl">Доход</div>
+        <div class="promo-dq-val is-amber">{{ fmt_money(kpi.revenue) }}</div>
+      </div>
+      <div class="promo-dq-item">
+        <div class="promo-dq-lbl">Средний чек</div>
+        <div class="promo-dq-val">{{ fmt_money(kpi.avg_check) }}</div>
+      </div>
+    </div>
+
+{% if campaign.has_expense and campaign.expense %}
+    <div class="promo-detail-romi-block">
+      <div class="promo-romi-scale-head">
+        <span>Эффективность · расход {{ '%.0f'|format(campaign.expense) }} ₽</span>
+        <strong class="{% if kpi.profit is not none and kpi.profit >= 0 %}is-pos{% elif kpi.profit is not none %}is-neg{% endif %}">
+          {% if kpi.profit is not none %}{% if kpi.profit >= 0 %}+{% endif %}{{ fmt_money(kpi.profit) }}{% else %}—{% endif %}
+          · ROMI {% if kpi.romi is none %}—{% else %}{% if kpi.romi >= 0 %}+{% endif %}{{ '%.0f'|format(kpi.romi) }}%{% endif %}
+        </strong>
+      </div>
+      {% if kpi.romi is not none %}
+      <div class="promo-romi-track">
+        <div class="promo-romi-fill {{ kpi.romi_bar_class }}" style="width:{{ kpi.romi_bar_width }}%"></div>
+      </div>
+      {% endif %}
+      <div class="flex gap-4 mt-2 text-[11px]">
+        <span class="tw-text-muted2">CAC: {% if kpi.cac is none %}—{% else %}{{ '%.0f'|format(kpi.cac) }} ₽{% endif %}</span>
+        <span class="tw-text-muted2">100% = ROMI +100%</span>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+
+  {# Period filter #}
+  <form method="get" class="promo-toolbar">
+    <div class="promo-toolbar-field">
+      <label>Период</label>
+      <select name="period" class="tw-select" onchange="promoToggleCustom(this)">
+        <option value="all" {% if filters.period == 'all' %}selected{% endif %}>Всё время</option>
+        <option value="7d" {% if filters.period == '7d' %}selected{% endif %}>7 дней</option>
+        <option value="30d" {% if filters.period == '30d' %}selected{% endif %}>30 дней</option>
+        <option value="custom" {% if filters.period == 'custom' %}selected{% endif %}>Диапазон</option>
+      </select>
+    </div>
+    <div class="promo-toolbar-field promo-custom-dates" {% if filters.period != 'custom' %}style="display:none"{% endif %}><label>С</label><input type="date" name="date_from" value="{{ filters.date_from }}" class="tw-input"></div>
+    <div class="promo-toolbar-field promo-custom-dates" {% if filters.period != 'custom' %}style="display:none"{% endif %}><label>По</label><input type="date" name="date_to" value="{{ filters.date_to }}" class="tw-input"></div>
+    <button type="submit" class="tw-btn tw-btn-primary tw-btn-sm"><i data-lucide="filter" class="w-3.5 h-3.5"></i></button>
+  </form>
+
+  {# ── Grid: sidebar + main ── #}
+  <div class="promo-detail-grid">
+
+    {# Sidebar #}
+    <aside class="space-y-3">
+      <div class="promo-d-panel">
+        <div class="promo-d-panel-head"><i data-lucide="wallet"></i> Расход и настройки</div>
+        <div class="promo-d-panel-body">
+          <form method="post" action="{{ url_for('admin.promotion_update', telegram_id=campaign.telegram_id) }}" class="promo-expense-form">
+            <div>
+              <label class="text-[10px] tw-text-muted2 block mb-1">Статус</label>
+              <select name="status" class="tw-select w-full">
+                {% for k, lbl in campaign_statuses.items() %}
+                <option value="{{ k }}" {% if campaign.status == k %}selected{% endif %}>{{ lbl }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div>
+              <label class="text-[10px] tw-text-muted2 block mb-1">Источник</label>
+              <select name="source_type" class="tw-select w-full">
+                {% for k, lbl in source_types.items() %}
+                <option value="{{ k }}" {% if campaign.source_type == k %}selected{% endif %}>{{ lbl }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="promo-expense-current">
+              <div class="promo-expense-current-lbl">Текущий расход</div>
+              <div class="promo-expense-current-val">
+                {% if campaign.expense is not none %}{{ '%.0f'|format(campaign.expense) }} ₽{% else %}<span class="promo-dash">не указан</span>{% endif %}
+              </div>
+            </div>
+            <div>
+              <label class="text-[10px] tw-text-muted2 block mb-1">Сумма, ₽</label>
+              <input type="number" name="expense" min="0" step="0.01" placeholder="5000" class="tw-input">
+            </div>
+            <div>
+              <label class="text-[10px] tw-text-muted2 block mb-1">Действие</label>
+              <select name="expense_mode" class="tw-select w-full">
+                <option value="set">Установить итого</option>
+                <option value="add">Добавить к расходу</option>
+              </select>
+            </div>
+            <button type="submit" class="tw-btn tw-btn-primary tw-btn-sm w-full"><i data-lucide="save" class="w-3.5 h-3.5"></i> Сохранить</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="promo-d-panel">
+        <div class="promo-d-panel-head"><i data-lucide="link-2"></i> Реф-ссылки</div>
+        <div class="promo-d-panel-body promo-d-links">
+          {% if links.bot %}
+          <div class="promo-d-link-item">
+            <i data-lucide="bot" class="w-4 h-4 tw-text-muted2 shrink-0"></i>
+            <code title="{{ links.bot }}">{{ links.bot }}</code>
+            <button type="button" class="tw-btn tw-btn-ghost tw-btn-icon-sm shrink-0" data-copy="{{ links.bot }}"><i data-lucide="copy" class="w-3.5 h-3.5"></i></button>
+          </div>
+          {% endif %}
+          {% if links.site %}
+          <div class="promo-d-link-item">
+            <i data-lucide="globe" class="w-4 h-4 tw-text-muted2 shrink-0"></i>
+            <code title="{{ links.site }}">{{ links.site }}</code>
+            <button type="button" class="tw-btn tw-btn-ghost tw-btn-icon-sm shrink-0" data-copy="{{ links.site }}"><i data-lucide="copy" class="w-3.5 h-3.5"></i></button>
+          </div>
+          {% endif %}
+          {% if not links.bot and not links.site %}
+          <p class="text-[12px] tw-text-muted2 text-center py-2">Ссылки недоступны</p>
+          {% endif %}
+        </div>
+      </div>
+    </aside>
+
+    {# Main #}
+    <div class="space-y-3">
+      <div class="promo-d-panel">
+        <div class="promo-d-panel-head"><i data-lucide="bar-chart-3"></i> Подробная аналитика</div>
+        <div class="promo-d-panel-body">
+          <div class="promo-d-metrics">
+            <div class="promo-d-metric">
+              <div class="promo-d-metric-lbl">Продление 2+</div>
+              <div class="promo-d-metric-val" style="color:#4a63c4">{{ kpi.renewals_2 or 0 }}</div>
+            </div>
+            <div class="promo-d-metric">
+              <div class="promo-d-metric-lbl">Продление 3+</div>
+              <div class="promo-d-metric-val" style="color:#4a63c4">{{ kpi.renewals_3 or 0 }}</div>
+            </div>
+            <div class="promo-d-metric">
+              <div class="promo-d-metric-lbl">До оплаты</div>
+              <div class="promo-d-metric-val">{% if kpi.median_days_to_pay is none %}—{% else %}{{ kpi.median_days_to_pay }} дн.{% endif %}</div>
+            </div>
+            <div class="promo-d-metric">
+              <div class="promo-d-metric-lbl">Активных</div>
+              <div class="promo-d-metric-val" style="color:#10b981">{{ kpi.active_subs or 0 }}</div>
+            </div>
+            <div class="promo-d-metric">
+              <div class="promo-d-metric-lbl">Истёкших</div>
+              <div class="promo-d-metric-val" style="color:#ef4444">{{ kpi.expired_subs or 0 }}</div>
+            </div>
+            <div class="promo-d-metric">
+              <div class="promo-d-metric-lbl">Без подписки</div>
+              <div class="promo-d-metric-val">{{ kpi.no_sub or 0 }}</div>
+            </div>
+            <div class="promo-d-metric">
+              <div class="promo-d-metric-lbl">Только триал</div>
+              <div class="promo-d-metric-val" style="color:#4a63c4">{{ kpi.trial_only or 0 }}</div>
+            </div>
+            {% if campaign.has_expense %}
+            <div class="promo-d-metric">
+              <div class="promo-d-metric-lbl">CAC</div>
+              <div class="promo-d-metric-val">{% if kpi.cac is none %}—{% else %}{{ '%.0f'|format(kpi.cac) }} ₽{% endif %}</div>
+            </div>
+            <div class="promo-d-metric">
+              <div class="promo-d-metric-lbl">Прибыль</div>
+              <div class="promo-d-metric-val" style="color:{% if kpi.profit is not none and kpi.profit >= 0 %}#10b981{% elif kpi.profit is not none %}#ef4444{% endif %}">{{ fmt_money(kpi.profit) }}</div>
+            </div>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+
+      <div class="promo-d-panel">
+        <div class="promo-d-panel-head"><i data-lucide="trending-up"></i> Новые рефералы · 30 дней</div>
+        <div class="promo-d-panel-body">
+          <div id="sparkChart" class="spark-wrap" data-days='{{ chart_days|tojson }}'></div>
+        </div>
+      </div>
+
+      <div class="promo-d-panel">
+        <div class="promo-d-panel-head">
+          <i data-lucide="user-plus"></i> Приглашённые
+          <span class="ml-auto text-[10px] font-normal tw-text-muted2">{{ invited_total }}</span>
+        </div>
+        <div class="hidden md:block overflow-x-auto">
+          <table class="tw-tbl">
+            <thead><tr>
+              <th>Пользователь</th><th>Регистрация</th><th>Подписка</th>
+              <th class="text-center">Платежей</th><th class="text-end">Сумма</th>
+            </tr></thead>
+            <tbody>
+              {% if not referrals %}
+              <tr><td colspan="5" class="text-center py-8 tw-text-muted2">Пока никого нет</td></tr>
+              {% endif %}
+              {% for r in referrals %}
+              <tr>
+                <td>
+                  <button type="button" class="text-left" onclick="window.openUserModal({{ r.telegram_id }}); return false;">
+                    <div class="text-[13px] font-medium">{{ (r.real_username or r.username) or 'N/A' }}</div>
+                    <div class="text-[11px] tw-text-muted2">ID {{ r.telegram_id }}</div>
+                  </button>
+                </td>
+                <td class="text-[12px]">{{ r.created_at[:10] if r.created_at else '—' }}</td>
+                <td>
+                  {% if r.sub_status == 'active' %}<span class="tw-status-badge tw-status-succeeded">Активна</span>
+                  {% elif r.sub_status == 'expired' %}<span class="tw-status-badge tw-status-failed">Истекла</span>
+                  {% else %}<span class="tw-status-badge tw-status-canceled">Нет</span>{% endif %}
+                </td>
+                <td class="text-center">{{ r.pays_count }}</td>
+                <td class="text-end">{% if r.pays_sum > 0 %}{{ '%.0f'|format(r.pays_sum) }} ₽{% else %}—{% endif %}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {# Mobile cards #}
+        <div class="md:hidden divide-y" style="border-color:rgb(var(--admin-border))">
+          {% if not referrals %}
+          <div class="p-6 text-center text-[13px] tw-text-muted2">Пока никого нет</div>
+          {% endif %}
+          {% for r in referrals %}
+          <div class="p-3 space-y-1">
+            <button type="button" class="text-left w-full" onclick="window.openUserModal({{ r.telegram_id }}); return false;">
+              <div class="text-[13px] font-medium">{{ (r.real_username or r.username) or 'N/A' }}</div>
+              <div class="text-[11px] tw-text-muted2">ID {{ r.telegram_id }} · {{ r.created_at[:10] if r.created_at else '—' }}</div>
+            </button>
+            <div class="flex items-center justify-between text-[12px]">
+              {% if r.sub_status == 'active' %}<span class="tw-status-badge tw-status-succeeded">Активна</span>
+              {% elif r.sub_status == 'expired' %}<span class="tw-status-badge tw-status-failed">Истекла</span>
+              {% else %}<span class="tw-status-badge tw-status-canceled">Нет</span>{% endif %}
+              <span>{{ r.pays_count }} пл. · {% if r.pays_sum > 0 %}{{ '%.0f'|format(r.pays_sum) }} ₽{% else %}—{% endif %}</span>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        {% if total_pages > 1 %}
+        <div class="p-3 flex justify-between items-center border-t" style="border-color:rgb(var(--admin-border))">
+          <span class="text-[12px] tw-text-muted2">Стр. {{ page }} / {{ total_pages }}</span>
+          <nav class="tw-pagination">
+            <a class="pg-item {% if page == 1 %}disabled{% endif %}" href="{{ url_for('admin.promotion_details', telegram_id=campaign.telegram_id, page=page-1, period=filters.period, date_from=filters.date_from, date_to=filters.date_to) if page > 1 else '#' }}"><i data-lucide="chevron-left" class="w-3.5 h-3.5"></i></a>
+            <a class="pg-item {% if page == total_pages %}disabled{% endif %}" href="{{ url_for('admin.promotion_details', telegram_id=campaign.telegram_id, page=page+1, period=filters.period, date_from=filters.date_from, date_to=filters.date_to) if page < total_pages else '#' }}"><i data-lucide="chevron-right" class="w-3.5 h-3.5"></i></a>
+          </nav>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+function promoToggleCustom(sel) {
+  var show = sel.value === 'custom';
+  document.querySelectorAll('.promo-custom-dates').forEach(function(el) { el.style.display = show ? '' : 'none'; });
+}
+(function() {
+  document.addEventListener('click', function(e) {
+    var t = e.target.closest('[data-copy]');
+    if (!t) return;
+    var val = t.getAttribute('data-copy');
+    if (!val) return;
+    e.preventDefault();
+    if (navigator.clipboard) navigator.clipboard.writeText(val).then(function() {
+      if (window.adminToast) window.adminToast('Скопировано', 'success');
+    });
+  });
+  var rb = document.getElementById('renameBtn'), rf = document.getElementById('renameForm'), rc = document.getElementById('renameCancel');
+  if (rb && rf) rb.addEventListener('click', function() { rf.classList.toggle('hidden'); });
+  if (rc && rf) rc.addEventListener('click', function() { rf.classList.add('hidden'); });
+  var chartEl = document.getElementById('sparkChart');
+  if (chartEl) {
+    var days = []; try { days = JSON.parse(chartEl.dataset.days || '[]'); } catch (_) {}
+    if (days.length) {
+      var vals = days.map(function(d) { return parseFloat(d.value || 0); });
+      var max = Math.max.apply(null, vals.concat([1]));
+      var frag = document.createDocumentFragment();
+      days.forEach(function(d) {
+        var v = parseFloat(d.value || 0);
+        var bar = document.createElement('div');
+        bar.className = 'spark-bar' + (v === 0 ? ' is-zero' : '');
+        bar.style.height = Math.max(2, Math.round((v / max) * 86)) + 'px';
+        bar.title = d.date + ': ' + v;
+        frag.appendChild(bar);
+      });
+      chartEl.innerHTML = ''; chartEl.appendChild(frag);
+    }
+  }
+  if (window.lucide) try { window.lucide.createIcons(); } catch (_) {}
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,1543 @@
+{% extends "base.html" %}
+{% from '_partials/page_title_icon.html' import page_title_icon %}
+{% block title %}Настройки Subpage · {{ super() }}{% endblock %}
+{% set sp_sub_tokens = ['[Email]', '[TelegramID]', '[UUID]', '[REGTYPE]', '[MagicToken]', '[RMID]'] %}
+{% macro sp_copy_tokens(row_id='', extra_class='') %}
+<div class="sp-chip-presets sp-copy-tokens {{ extra_class }}"{% if row_id %} id="{{ row_id }}"{% endif %}>
+  {% for tok in sp_sub_tokens %}
+  <span class="sp-chip-preset sp-ph-chip sp-ph-copy-only" data-ph="{{ tok }}" title="Скопировать">{{ tok }}</span>
+  {% endfor %}
+</div>
+{% endmacro %}
+{% block content %}
+<div class="tw-anim space-y-4 min-w-0 max-w-full">
+  {# ── Заголовок раздела ───────────────────────────────────────── #}
+  <div class="sp-card">
+    <div class="sp-card-head">
+      <div class="min-w-0">
+        <div class="text-base font-semibold text-[var(--admin-text-base)] flex items-center gap-2 mb-1">
+          {{ page_title_icon('layout-template') }}
+          Настройки Subpage
+        </div>
+        <div class="text-xs text-[var(--admin-text-muted)] leading-relaxed">
+          Управление контентом страницы подписки (subpage) без правки <code class="font-mono">.env</code> на сервере.
+          При <code class="font-mono">API_CUSTOM_SETTINGS=true</code> subpage подхватывает изменения из xuiweb
+          <b>автоматически</b> — перезапуск не нужен.
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  {# ── Табы ──────────────────────────────────────────────────────── #}
+  <div class="sp-tabs-wrap">
+  <div class="sp-tabs">
+    <div class="sp-tab active" data-tab="main">
+      <i data-lucide="info" class="w-4 h-4"></i> Основная информация
+    </div>
+    <div class="sp-tab" data-tab="notes">
+      <i data-lucide="message-square-text" class="w-4 h-4"></i> Примечания
+    </div>
+    <div class="sp-tab" data-tab="links">
+      <i data-lucide="download" class="w-4 h-4"></i> Ссылки приложений
+    </div>
+    <div class="sp-tab" data-tab="headers">
+      <i data-lucide="braces" class="w-4 h-4"></i> HTTP-заголовки
+    </div>
+    <div class="sp-tab" data-tab="info">
+      <i data-lucide="info" class="w-4 h-4"></i> Info клиент
+    </div>
+    <div class="sp-tab" data-tab="custom">
+      <i data-lucide="palette" class="w-4 h-4"></i> Custom
+    </div>
+  </div>
+  </div>
+
+  {# ── Таб 1: Основная информация ──────────────────────────────── #}
+  <div class="sp-pane active sp-card" data-pane="main">
+    <div class="sp-card-body space-y-4">
+
+      {# ── Профили заголовков подписки по приложению ─────────────── #}
+      <div class="sp-main-content">
+        {{ sp_copy_tokens('sp-main-ph', 'mb-3') }}
+
+        <div class="sp-app-tabs-wrap">
+          <div class="sp-app-tabs">
+            {% for app_key, app_spec in app_profile_ui.items() %}
+            <button type="button" class="sp-app-tab{% if loop.first %} active{% endif %}" data-app-tab="{{ app_key }}">
+              <img class="sp-app-tab-icon" src="{{ url_for('admin.admin_static', filename='icons/' ~ app_spec.icon) }}" alt="" width="20" height="20" loading="lazy">
+              <span>{{ app_spec.label }}</span>
+            </button>
+            {% endfor %}
+          </div>
+        </div>
+
+        {% for app_key, app_spec in app_profile_ui.items() %}
+        {% set prof = cfg.apps.get(app_key, {}) %}
+        <div class="sp-app-pane{% if loop.first %} active{% endif %}" data-app-pane="{{ app_key }}">
+          {% if app_key != 'happ' %}
+          <div class="hint mb-3">Пустые поля берутся из вкладки Happ.</div>
+          {% endif %}
+          <div class="sp-grid-main">
+            {% for field in app_spec.fields %}
+            {% if field == 'update_interval_hours' %}
+            <div class="sp-field">
+              <label>{{ app_profile_field_labels[field] }}</label>
+              {% set interval = prof.get('update_interval_hours', cfg.main.UPDATE_INTERVAL_HOURS) | int %}
+              <select class="sp-select sp-app-field" data-app="{{ app_key }}" data-field="{{ field }}">
+                {% if interval < 1 or interval > 24 %}
+                <option value="{{ interval }}" selected>{{ interval }} ч</option>
+                {% endif %}
+                {% for h in range(1, 25) %}
+                <option value="{{ h }}" {% if interval == h %}selected{% endif %}>{{ h }} ч</option>
+                {% endfor %}
+              </select>
+            </div>
+            {% elif field == 'announce' %}
+            <div class="sp-field sp-field-announce sp-grid-full">
+              <label>
+                {{ app_profile_field_labels[field] }}
+                <span class="ml-auto text-[11px] font-normal text-[var(--admin-text-muted)]">
+                  <span class="sp-app-announce-counter" data-app="{{ app_key }}">0</span> / 200
+                </span>
+              </label>
+              <textarea class="sp-textarea sp-app-field sp-app-announce" rows="2" maxlength="200"
+                        data-app="{{ app_key }}" data-field="{{ field }}"
+                        placeholder="↖️💵Продлить подписку можно нажав на ℹ️">{{ prof.get('announce', '') }}</textarea>
+            </div>
+            {% elif field == 'profile_title' %}
+            <div class="sp-field sp-grid-full">
+              <label>{{ app_profile_field_labels[field] }}</label>
+              <input type="text" class="sp-input sp-app-field" data-app="{{ app_key }}" data-field="{{ field }}"
+                     value="{{ prof.get('profile_title', '') }}" placeholder="🛡 BARNAUL V">
+            </div>
+            {% elif field == 'support_url' %}
+            <div class="sp-field sp-grid-full">
+              <label>{{ app_profile_field_labels[field] }}</label>
+              <input type="text" class="sp-input sp-app-field" data-app="{{ app_key }}" data-field="{{ field }}"
+                     value="{{ prof.get('support_url', '') }}" placeholder="REDACTED_CONFIG_VALUE">
+            </div>
+            {% elif field == 'profile_web_page_url' %}
+            <div class="sp-field sp-grid-full">
+              <label>{{ app_profile_field_labels[field] }}</label>
+              <div class="sp-fill-row">
+                <input type="text" class="sp-input sp-app-field" data-app="{{ app_key }}" data-field="{{ field }}"
+                       value="{{ prof.get('profile_web_page_url', '') }}"
+                       placeholder="{{ site_url_page or 'https://example.com' }}">
+                <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm sp-fill-btn"
+                        data-fill="site" data-app="{{ app_key }}" data-field="{{ field }}"
+                        {% if not site_url_page %}disabled title="Нет site_url_page — задайте SITE_URL и перезапустите бота"{% endif %}>
+                  Сайт
+                </button>
+                <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm sp-fill-btn"
+                        data-fill="cabinet" data-app="{{ app_key }}" data-field="{{ field }}"
+                        {% if not site_url_page %}disabled title="Нет site_url_page — задайте SITE_URL и перезапустите бота"{% endif %}>
+                  Кабинет
+                </button>
+              </div>
+              <div class="hint mt-1">Сайт или вход в кабинет. Можно свой URL и <code class="text-[11px]">[MagicToken]</code>.</div>
+            </div>
+            {% elif field == 'announce_url' %}
+            <div class="sp-field sp-grid-full">
+              <label>{{ app_profile_field_labels[field] }}</label>
+              <div class="sp-fill-row">
+                <input type="text" class="sp-input sp-app-field" data-app="{{ app_key }}" data-field="{{ field }}"
+                       value="{{ prof.get('announce_url', '') }}"
+                       placeholder="{{ (site_url_page ~ '/auth/magic/[MagicToken]') if site_url_page else 'https://example.com/auth/magic/[MagicToken]' }}">
+                <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm sp-fill-btn"
+                        data-fill="cabinet" data-app="{{ app_key }}" data-field="{{ field }}"
+                        {% if not site_url_page %}disabled title="Нет site_url_page — задайте SITE_URL и перезапустите бота"{% endif %}>
+                  Подставить
+                </button>
+              </div>
+              <div class="hint mt-1">Ссылка в анонсе, обычно вход в кабинет. Можно свой URL и <code class="text-[11px]">[MagicToken]</code>.</div>
+            </div>
+            {% endif %}
+            {% endfor %}
+          </div>
+        </div>
+        {% endfor %}
+
+      </div>
+
+      {# ── Системные настройки ─────────────────────────────────── #}
+      <div class="sp-section-h">
+        <i data-lucide="settings-2" class="w-4 h-4"></i>
+        Системные настройки
+      </div>
+
+      <div class="sp-system-settings">
+        <div class="sp-setting-row">
+          <div class="sp-toggle-text">
+            <label for="sp-theme" class="sp-toggle-title">
+              SUBSCRIPTION_THEME <span class="lbl-key">— тема страницы</span>
+            </label>
+          </div>
+          <select class="sp-select sp-select-inline" id="sp-theme">
+            {% for t in allowed_themes %}
+              <option value="{{ t }}" {% if cfg.main.SUBSCRIPTION_THEME == t %}selected{% endif %}>{{ t }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="sp-toggle-row">
+            <label class="tw-switch" title="Позволяет пользователям копировать ключи из подписки">
+              <input type="checkbox" id="sp-enable-copy" {% if cfg.main.ENABLE_COPY_KEYS %}checked{% endif %}>
+              <span class="track"></span>
+              <span class="thumb"></span>
+            </label>
+            <div class="sp-toggle-text">
+              <label for="sp-enable-copy" class="sp-toggle-title">
+                Включить копирование ключей на странице подписки
+              </label>
+            </div>
+          </div>
+
+          <div class="sp-toggle-row">
+            <label class="tw-switch" title="Требовать заголовок X-HWID от не-браузерных клиентов">
+              <input type="checkbox" id="sp-require-hwid" {% if cfg.main.REQUIRE_HWID %}checked{% endif %}>
+              <span class="track"></span>
+              <span class="thumb"></span>
+            </label>
+            <div class="sp-toggle-text">
+              <label for="sp-require-hwid" class="sp-toggle-title">
+                Принудительно требовать <code class="font-mono">X-HWID</code> от приложений
+              </label>
+            </div>
+          </div>
+
+          <div class="sp-toggle-row">
+            <label class="tw-switch" title="Фильтр по меткам в имени сервера; классификация только по X-Device-OS">
+              <input type="checkbox" id="sp-platform-filter" {% if cfg.main.PLATFORM_FILTER_ENABLED %}checked{% endif %}>
+              <span class="track"></span>
+              <span class="thumb"></span>
+            </label>
+            <div class="sp-toggle-text">
+              <label for="sp-platform-filter" class="sp-toggle-title">
+                Фильтр серверов по платформе (<code class="font-mono">[PC]</code>, <code class="font-mono">[MOBILE]</code>, …)
+              </label>
+              <div class="sp-toggle-hint">
+                В имя сервера в панели: <code class="font-mono">[PC]</code> или <code class="font-mono">[P]</code>,
+                <code class="font-mono">[MOBILE]</code> или <code class="font-mono">[M]</code>,
+                <code class="font-mono">[ROUTER]</code> или <code class="font-mono">[R]</code>,
+                <code class="font-mono">[TV]</code> или <code class="font-mono">[T]</code> — можно несколько.
+                Без меток сервер для всех. У кого нет <code class="font-mono">X-Device-OS</code> — все сервера.
+                Так же режется JSON-подписка: имя в <code class="font-mono">remarks</code> и теги серверов внутри конфига.
+                Применяется автоматически в течение ~30&nbsp;с (при <code class="font-mono">API_CUSTOM_SETTINGS=true</code>).
+              </div>
+            </div>
+          </div>
+
+          <div class="sp-toggle-row">
+            <label class="tw-switch" title="Лимит устройств по HWID — работает только при запущенном SUBPAGE">
+              <input type="checkbox" id="sp-hwid-limit" {% if hwid_limit_enabled %}checked{% endif %}>
+              <span class="track"></span>
+              <span class="thumb"></span>
+            </label>
+            <div class="sp-toggle-text">
+              <label for="sp-hwid-limit" class="sp-toggle-title">
+                Активировать лимит устройств по HWID
+              </label>
+              <div class="sp-toggle-hint">
+                Если у пользователя <code class="font-mono">limit_ip</code> исчерпан и приходит запрос
+                с новым HWID — отдаётся примечание «Превышен лимит устройств». Применяется
+                <b>сразу</b> после сохранения, без рестарта xuiweb.
+              </div>
+            </div>
+          </div>
+
+        <div class="sp-field sp-field-ua">
+          <label>ALLOWED_APP_USER_AGENTS <span class="lbl-key">— разрешенные приложения</span></label>
+          <div class="sp-chips" id="sp-ua-chips"></div>
+          <div class="sp-ua-input">
+            <input type="text" class="sp-input" id="sp-ua-input" placeholder="Подстрока UA (например: hiddify) и Enter">
+            <button type="button" class="sp-add-btn" style="margin:0;" id="sp-ua-add-btn">
+              <i data-lucide="plus" class="w-4 h-4"></i> Добавить
+            </button>
+          </div>
+          <div class="hint">
+            Если список пуст — подписку получают <b>все приложения</b>. Если задан — только те, чей User-Agent
+            содержит одну из подстрок (без учёта регистра). Браузеры эта проверка не затрагивает.
+          </div>
+          <div class="sp-chip-presets" id="sp-ua-presets">
+            {% for ua, label in known_uas %}
+              <span class="sp-chip-preset" data-ua="{{ ua }}" title="{{ label }}">{{ ua }}</span>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  {# ── Таб: Примечания ─────────────────────────────────────────── #}
+  <div class="sp-pane sp-card" data-pane="notes">
+    <div class="sp-card-body space-y-5">
+      <div class="sp-banner info">
+        <i data-lucide="message-square-text" class="w-4 h-4 mt-0.5 flex-shrink-0"></i>
+        <div>
+          Примечания указываются при истечении подписки, блокировке, превышении лимита,
+          приложение не поддерживается.
+        </div>
+      </div>
+
+      <div class="sp-notes-cards space-y-3">
+        <div class="sp-grid-2">
+          <div class="sp-note-card">
+            <div class="sp-note-card-head">
+              <div class="sp-note-card-title">Нет HWID</div>
+              <div class="sp-note-card-desc">
+                Клиент не передал <code class="font-mono">X-HWID</code> при включённом REQUIRE_HWID.
+                Пусто → «Приложение не поддерживается».
+              </div>
+            </div>
+            <div class="sp-note-list" id="sp-stub-hwid-list"></div>
+            <button type="button" class="sp-add-btn" data-add-stub="HWID">
+              <i data-lucide="plus" class="w-4 h-4"></i> Добавить примечание
+            </button>
+          </div>
+          <div class="sp-note-card">
+            <div class="sp-note-card-head">
+              <div class="sp-note-card-title">Неподдерживаемое приложение</div>
+              <div class="sp-note-card-desc">
+                User-Agent не в ALLOWED_APP_USER_AGENTS.
+                Пусто → «Приложение не поддерживается».
+              </div>
+            </div>
+            <div class="sp-note-list" id="sp-stub-ua-list"></div>
+            <button type="button" class="sp-add-btn" data-add-stub="UA">
+              <i data-lucide="plus" class="w-4 h-4"></i> Добавить примечание
+            </button>
+          </div>
+        </div>
+        <div class="sp-grid-2">
+          <div class="sp-note-card">
+            <div class="sp-note-card-head">
+              <div class="sp-note-card-title">Заблокирован</div>
+              <div class="sp-note-card-desc">
+                <code class="font-mono">is_blocked=1</code> в БД.
+                Пусто → «Вы были заблокированы».
+              </div>
+            </div>
+            <div class="sp-note-list" id="sp-stub-blocked-list"></div>
+            <button type="button" class="sp-add-btn" data-add-stub="BLOCKED">
+              <i data-lucide="plus" class="w-4 h-4"></i> Добавить примечание
+            </button>
+          </div>
+          <div class="sp-note-card">
+            <div class="sp-note-card-head">
+              <div class="sp-note-card-title">Превышен лимит устройств</div>
+              <div class="sp-note-card-desc">
+                HWID-лимит исчерпан, новое устройство.
+                Пусто → три стандартные фразы про лимит.
+              </div>
+            </div>
+            <div class="sp-note-list" id="sp-stub-device-limit-list"></div>
+            <button type="button" class="sp-add-btn" data-add-stub="DEVICE_LIMIT">
+              <i data-lucide="plus" class="w-4 h-4"></i> Добавить примечание
+            </button>
+          </div>
+        </div>
+        <div class="sp-grid-2">
+          <div class="sp-note-card">
+            <div class="sp-note-card-head">
+              <div class="sp-note-card-title">HWID заблокирован</div>
+              <div class="sp-note-card-desc">
+                {% if rwa_admin_connected %}Чёрный список HWID и накрутка триалов — по решению Remnawave Admin.{% else %}Глобальный blocklist (Задачи → HWID Control).{% endif %}
+                Пусто → «Данное устройство ограничено» + «Обратитесь в поддержку».
+              </div>
+            </div>
+            <div class="sp-note-list" id="sp-stub-hwid-blocked-list"></div>
+            <button type="button" class="sp-add-btn" data-add-stub="HWID_BLOCKED">
+              <i data-lucide="plus" class="w-4 h-4"></i> Добавить примечание
+            </button>
+          </div>
+          <div class="sp-note-card">
+            <div class="sp-note-card-head">
+              <div class="sp-note-card-title">Устройство в корзине</div>
+              <div class="sp-note-card-desc">
+                Клиент удалил устройство («Мои устройства» → корзина). Пока оно в корзине, по этому HWID отдаются заглушки.
+                Каждая строка — отдельный ключ. Пусто → «🚫 Устройство недоступно», «♻️ Восстановите его в боте», «📱 Мои устройства», «🗑 Корзина», «🔑 HWID: {hwid}». Плейсхолдер <code class="font-mono">{hwid}</code> заменяется на HWID устройства (полностью).
+              </div>
+            </div>
+            <div class="sp-note-list" id="sp-stub-device-trashed-list"></div>
+            <button type="button" class="sp-add-btn" data-add-stub="DEVICE_TRASHED">
+              <i data-lucide="plus" class="w-4 h-4"></i> Добавить примечание
+            </button>
+          </div>
+          <div class="sp-note-card">
+            <div class="sp-note-card-head">
+              <div class="sp-note-card-title">Срок подписки истёк</div>
+              <div class="sp-note-card-desc">
+                Статус «Истекла» (<code class="font-mono">sub_status</code>). Пусто → «Подписка истекла».
+                Текст всегда остаётся заглушкой. Готовая ссылка <code class="font-mono">REDACTED_SUBSCRIPTION_URI</code> и др.
+                показывается только 3 дня после окончания, потом убирается.
+              </div>
+            </div>
+            <div class="sp-note-list" id="sp-stub-expired-list"></div>
+            <button type="button" class="sp-add-btn" data-add-stub="EXPIRED">
+              <i data-lucide="plus" class="w-4 h-4"></i> Добавить примечание
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  {# ── Таб 2: Ссылки ──────────────────────────────────────────── #}
+  <div class="sp-pane sp-card" data-pane="links">
+    <div class="sp-card-body">
+      {% for group_name, items in link_groups %}
+        <div class="sp-section-h">
+          <i data-lucide="package" class="w-4 h-4"></i>
+          {{ group_name }}
+          <span class="sp-section-sub">{{ items|length }} платформ</span>
+        </div>
+        <div class="sp-grid-2">
+          {% for key, label, icon in items %}
+            <div class="sp-field">
+              <label>
+                <i data-lucide="{{ icon }}" class="w-4 h-4 text-[var(--admin-text-muted)]"></i>
+                {{ label }}
+                <span class="lbl-key ml-auto">{{ key }}</span>
+              </label>
+              <input type="url" class="sp-input link-input" data-link-key="{{ key }}"
+                     value="{{ cfg.links[key] }}" placeholder="https://...">
+            </div>
+          {% endfor %}
+        </div>
+      {% endfor %}
+      <div class="hint mt-3">
+        Пустое поле — кнопка в шаблоне станет no-op (значение по умолчанию из subpage не подставится,
+        потому что админка явно сказала «оставь пусто»). Если хочешь дефолт — оставь поле с дефолтным значением.
+      </div>
+    </div>
+  </div>
+
+  {# ── Таб 3: Заголовки ───────────────────────────────────────── #}
+  <div class="sp-pane sp-card" data-pane="headers">
+    <div class="sp-card-body">
+      {{ sp_copy_tokens('sp-headers-ph', 'mb-3') }}
+
+      <div class="hint mb-2">
+        Перетаскивайте за «≡» или стрелками, чтобы менять порядок. Пустые строки при сохранении отбрасываются.
+      </div>
+      <div id="sp-headers-list"></div>
+
+      <button type="button" class="sp-add-btn" id="sp-add-header">
+        <i data-lucide="plus" class="w-4 h-4"></i> Добавить заголовок
+      </button>
+
+      <div class="sp-section-h" style="margin-top:24px;">
+        <i data-lucide="lightbulb" class="w-4 h-4"></i> Примеры
+      </div>
+      <div class="hint" style="font-size:12px; line-height:1.7;">
+        <code class="font-mono">providerid</code> — ID провайдера в Happ (привязка подписки к вашему аккаунту).<br>
+        <code class="font-mono">hide-settings = 1</code> — скрыть просмотр конфигов от пользователя.<br>
+        <code class="font-mono">profile-update-interval</code> — переопределить интервал обновления для приложения.<br>
+        <a href="https://www.happ.su/main/ru/dev-docs/app-management" target="_blank" class="text-[rgb(var(--admin-accent))] hover:underline">📄 Документация Happ</a>
+      </div>
+    </div>
+  </div>
+
+  {# ── Таб 4: Info клиент (/sub/uuid/info) ─────────────────────── #}
+  <div class="sp-pane sp-card" data-pane="info">
+    <div class="sp-card-body space-y-4">
+      <div class="sp-banner info">
+        <i data-lucide="info" class="w-4 h-4 mt-0.5 flex-shrink-0"></i>
+        <div>
+          Страница <code class="font-mono">/sub/{uuid}/info</code> — сводка без ключей подключения.
+          PROJECT_NAME и SUPPORT_URL берутся из вкладки «Основная информация». Применяется сразу через xuiweb.
+        </div>
+      </div>
+
+      <div class="sp-field" style="gap:0;">
+        <div class="sp-toggle-row">
+          <label class="tw-switch" title="Страница /sub/{uuid}/info">
+            <input type="checkbox" id="sp-info-enabled" {% if cfg.info.enabled %}checked{% endif %}>
+            <span class="track"></span>
+            <span class="thumb"></span>
+          </label>
+          <div class="sp-toggle-text">
+            <label for="sp-info-enabled" class="sp-toggle-title">Включить страницу Info</label>
+            <div class="sp-toggle-hint">Сводка о подписке без ключей подключения.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="sp-section-h"><i data-lucide="layout-grid" class="w-4 h-4"></i> Секции на странице</div>
+      <div class="sp-field" style="gap:0;">
+        {% for sec_key, sec_label, sec_hint in [
+          ('REDACTED_CONFIG_VALUE', 'Подписка', 'Статус, срок, трафик'),
+          ('devices', 'Устройства', 'Список подключённых устройств (если включён HWID-лимит)'),
+          ('referral', 'Реферальная программа', 'Ссылки и бонусы'),
+          ('share', 'Поделиться подпиской', 'Только при активной подписке и свободном слоте'),
+          ('renew', 'Продление', 'Кнопка продления по типу регистрации'),
+          ('faq', 'FAQ', 'Вопросы и ответы'),
+        ] %}
+        <div class="sp-toggle-row">
+          <label class="tw-switch">
+            <input type="checkbox" class="sp-info-sec" id="sp-info-sec-{{ sec_key }}" data-sec="{{ sec_key }}"
+                   {% if cfg.info.sections.get(sec_key, True) %}checked{% endif %}>
+            <span class="track"></span>
+            <span class="thumb"></span>
+          </label>
+          <div class="sp-toggle-text">
+            <label for="sp-info-sec-{{ sec_key }}" class="sp-toggle-title">{{ sec_label }}</label>
+            {% if sec_hint %}<div class="sp-toggle-hint">{{ sec_hint }}</div>{% endif %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+
+      <div class="sp-section-h"><i data-lucide="link" class="w-4 h-4"></i> Реферальные ссылки</div>
+      <div class="sp-field sp-grid-full">
+        <div class="hint sp-ref-hint">
+          Укажите полную ссылку. На странице Info вместо
+          <code class="font-mono">{% raw %}{user_id}{% endraw %}</code>
+          подставится Telegram ID владельца подписки.
+        </div>
+        <div class="sp-chip-presets sp-ref-ph-row" id="sp-info-ref-ph">
+          <span class="sp-chip-preset sp-ph-chip sp-ph-copy-only" data-ph="{% raw %}{user_id}{% endraw %}" title="Скопировать в буфер">{% raw %}{user_id}{% endraw %}</span>
+          <span class="sp-ref-ph-note">клик — скопировать, вставьте в поле вручную</span>
+        </div>
+      </div>
+      <div class="sp-grid-2">
+        <div class="sp-field">
+          <label>Ссылка Telegram</label>
+          <input type="text" class="sp-input sp-info-ref-input" id="sp-info-ref-bot"
+                 value="{{ cfg.info.referral.get('link_bot') or cfg.info.referral.get('link_bot_template', '') }}"
+                 placeholder="https://t.me/mybot?start={user_id}">
+        </div>
+        <div class="sp-field">
+          <label>Ссылка сайта</label>
+          <input type="text" class="sp-input sp-info-ref-input" id="sp-info-ref-site"
+                 value="{{ cfg.info.referral.get('link_site') or cfg.info.referral.get('link_site_template', '') }}"
+                 placeholder="https://example.com/?ref={user_id}">
+        </div>
+      </div>
+
+      <div class="sp-section-h"><i data-lucide="credit-card" class="w-4 h-4"></i> Продление</div>
+      <div class="sp-grid-2">
+        <div class="sp-field">
+          <label>Ссылка на кабинет (для SITE)</label>
+          <input type="text" class="sp-input" id="sp-info-renew-site-path"
+                 value="{{ cfg.info.renew.site_path }}" placeholder="https://ваш-сайт.ру/cabinet">
+          <div class="hint">Кнопка «Продлить» для пользователей <b>SITE</b> ведёт на эту ссылку — страница оплаты / личный кабинет на сайте. Укажите полную ссылку.</div>
+        </div>
+        <div class="sp-field">
+          <label>Ссылка продления Telegram</label>
+          <input type="text" class="sp-input" id="sp-info-renew-bot"
+                 value="{{ cfg.info.renew.get('bot_url') or cfg.info.renew.get('bot_url_template', '') }}"
+                 placeholder="https://t.me/mybot">
+          <div class="hint">Для <b>TG</b>. Если пусто — используется ссылка на Telegram-бота.</div>
+        </div>
+      </div>
+
+      <div class="sp-section-h"><i data-lucide="type" class="w-4 h-4"></i> Тексты</div>
+      <div class="sp-grid-2">
+        <div class="sp-field">
+          <label>Заголовок страницы</label>
+          <input type="text" class="sp-input" id="sp-info-page-title" value="{{ cfg.info.texts.page_title }}">
+        </div>
+        <div class="sp-field">
+          <label>Подпись у времени обновления</label>
+          <input type="text" class="sp-input" id="sp-info-last-update-label" value="{{ cfg.info.texts.last_update_label }}" placeholder="Обновлялась подписка">
+          <div class="hint">Над относительным временем («3 мин назад») на странице Info.</div>
+        </div>
+        <div class="sp-field sp-grid-full">
+          <label>Подсказка «поделиться»</label>
+          <textarea class="sp-input" id="sp-info-share-hint" rows="2">{{ cfg.info.texts.share_hint }}</textarea>
+        </div>
+        <div class="sp-field">
+          <label>Кнопка продления (сайт)</label>
+          <input type="text" class="sp-input" id="sp-info-renew-label-site" value="{{ cfg.info.texts.renew_label_site }}">
+        </div>
+        <div class="sp-field">
+          <label>Кнопка продления (Telegram)</label>
+          <input type="text" class="sp-input" id="sp-info-renew-label-tg" value="{{ cfg.info.texts.renew_label_tg }}">
+        </div>
+        <div class="sp-field sp-grid-full">
+          <label>Пустой список устройств</label>
+          <input type="text" class="sp-input" id="sp-info-devices-empty" value="{{ cfg.info.texts.devices_empty }}">
+        </div>
+        <div class="sp-field sp-grid-full">
+          <label>Реферальная подсказка</label>
+          <input type="text" class="sp-input" id="sp-info-referral-hint" value="{{ cfg.info.texts.referral_hint }}">
+        </div>
+      </div>
+
+      <div class="sp-section-h"><i data-lucide="help-circle" class="w-4 h-4"></i> FAQ</div>
+      <div class="sp-banner info mb-3">
+        <i data-lucide="image" class="w-4 h-4 mt-0.5 flex-shrink-0"></i>
+        <div>
+          Картинки по умолчанию — из <code class="font-mono">{{ sub_page_url or 'https://subpage…' }}/static/</code>
+          (положите файл на сервер subpage, например <code class="font-mono">static/faq/happ-update.png</code>).
+          Можно указать свой полный URL.
+        </div>
+      </div>
+      <div id="sp-faq-list" class="sp-faq-list"></div>
+      <button type="button" class="sp-add-btn" id="sp-faq-add">
+        <i data-lucide="plus" class="w-4 h-4"></i> Добавить пункт FAQ
+      </button>
+    </div>
+  </div>
+
+  {# ── Таб: Custom — свои шаблоны страницы подписки ───────────── #}
+  <div class="sp-pane sp-card" data-pane="custom">
+    <div class="sp-card-body space-y-4">
+      <div class="sp-banner info">
+        <i data-lucide="info" class="w-4 h-4 mt-0.5 flex-shrink-0"></i>
+        <div>
+          Свои шаблоны меняют внешний вид страницы подписки целиком. Стандартные шаблоны Subpage остаются на месте:
+          если какого-то кастомного файла нет, отдаётся обычный.
+        </div>
+      </div>
+
+      <ol class="sp-steps">
+        <li>
+          <div class="sp-step-title">Скачайте шаблоны</div>
+          <div class="hint">Архив с исходниками Subpage, шаблоны лежат в папке <code class="font-mono">templates/</code>.</div>
+          <a class="tw-btn tw-btn-secondary tw-btn-sm gap-1.5 mt-2" href="https://update.3xstore.org/subpagerm/subpage.zip" target="_blank" rel="noopener">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i> subpage.zip
+          </a>
+        </li>
+        <li>
+          <div class="sp-step-title">Отредактируйте шаблоны под себя</div>
+          <div class="hint">
+            Все доступные плейсхолдеры уже есть в шаблонах — меняйте вёрстку и тексты вокруг них.
+            Сохраните файл с суффиксом <code class="font-mono">_custom</code>, иначе Subpage его не возьмёт:
+          </div>
+          <div class="sp-custom-map">
+            <code>REDACTED_CONFIG_VALUE.html</code><span>→</span><code>REDACTED_CONFIG_VALUE_custom.html</code><em>главная страница подписки</em>
+            <code>android.html</code><span>→</span><code>android_custom.html</code><em>/sub/uuid/android</em>
+            <code>apple.html</code><span>→</span><code>apple_custom.html</code><em>/sub/uuid/apple</em>
+            <code>router.html</code><span>→</span><code>router_custom.html</code><em>/sub/uuid/router</em>
+            <code>info.html</code><span>→</span><code>info_custom.html</code><em>/sub/uuid/info</em>
+          </div>
+          <div class="hint mt-2">Можно сделать только нужные — например, один <code class="font-mono">REDACTED_CONFIG_VALUE_custom.html</code>.</div>
+        </li>
+        <li>
+          <div class="sp-step-title">Загрузите на сервер</div>
+          <div class="hint">Положите файлы в папку шаблонов Subpage:</div>
+          <div class="sp-custom-path">
+            <code id="sp-custom-dir">/root/subpage/templates</code>
+            <button type="button" class="tw-btn tw-btn-ghost tw-btn-icon-sm" id="sp-custom-copy" title="Копировать путь" aria-label="Копировать путь">
+              <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </li>
+        <li>
+          <div class="sp-step-title">Включите тему</div>
+          <div class="hint">
+            Во вкладке «Основная информация» смените <code class="font-mono">SUBSCRIPTION_THEME — тема страницы</code>
+            на <code class="font-mono">REDACTED_CONFIG_VALUE_custom</code> и нажмите «Сохранить».
+          </div>
+          <button type="button" class="tw-btn tw-btn-primary tw-btn-sm gap-1.5 mt-2" id="sp-custom-theme">
+            <i data-lucide="wand-sparkles" class="w-3.5 h-3.5"></i> Выбрать REDACTED_CONFIG_VALUE_custom
+          </button>
+        </li>
+      </ol>
+    </div>
+  </div>
+
+  {# ── Save bar ──────────────────────────────────────────────── #}
+  <div class="sp-savebar">
+    <div class="info">
+      <span id="sp-status">Готово к сохранению</span>
+    </div>
+    <button type="button" class="tw-btn tw-btn-primary" id="sp-save-btn">
+      <i data-lucide="save" class="w-3.5 h-3.5"></i>
+      Сохранить
+    </button>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
+<script id="sp-initial-cfg" type="application/json">{{ cfg|tojson }}</script>
+<script id="sp-sub-page-url" type="application/json">{{ sub_page_url | tojson }}</script>
+<script>
+(() => {
+  // ── Загружаем состояние ────────────────────────────────────────
+  const cfg = JSON.parse(document.getElementById('sp-initial-cfg').textContent);
+  const SUB_PAGE_URL = JSON.parse(document.getElementById('sp-sub-page-url').textContent || '""') || '';
+  const STATIC_BASE = SUB_PAGE_URL ? `${SUB_PAGE_URL.replace(/\/$/, '')}/static` : '';
+  const $ = (s, root = document) => root.querySelector(s);
+  const $$ = (s, root = document) => Array.from(root.querySelectorAll(s));
+
+  function bindHorizontalTabScroll(el) {
+    if (!el || el.dataset.tabWheelBound === '1') return;
+    el.dataset.tabWheelBound = '1';
+    el.addEventListener('wheel', (e) => {
+      if (el.scrollWidth <= el.clientWidth + 1) return;
+      let dx = e.deltaX;
+      const dy = e.deltaY;
+      if (Math.abs(dx) < Math.abs(dy)) dx = dy;
+      if (!dx) return;
+      const prev = el.scrollLeft;
+      el.scrollLeft += dx;
+      if (el.scrollLeft !== prev) e.preventDefault();
+    }, { passive: false });
+  }
+  bindHorizontalTabScroll($('.sp-tabs'));
+
+  bindHorizontalTabScroll($('.sp-app-tabs'));
+
+  // ── App profile sub-tabs (Happ / INCY / v2RayTun) ───────────────
+  $$('.sp-app-tab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.appTab;
+      $$('.sp-app-tab').forEach(x => x.classList.remove('active'));
+      $$('.sp-app-pane').forEach(x => x.classList.remove('active'));
+      btn.classList.add('active');
+      $(`.sp-app-pane[data-app-pane="${key}"]`)?.classList.add('active');
+    });
+  });
+
+  // ── announce counters per app ─────────────────────────────────
+  const ANNOUNCE_LIMIT = 200;
+  const collapseSpaces = (s) => s.replace(/[ \t]{2,}/g, ' ');
+  const refreshAnnounceCounter = (el) => {
+    const app = el.dataset.app;
+    const counter = $(`.sp-app-announce-counter[data-app="${app}"]`);
+    if (!counter) return;
+    const len = el.value.length;
+    counter.textContent = String(len);
+    counter.style.color = len > ANNOUNCE_LIMIT * 0.9
+      ? 'rgb(245 158 11)'
+      : 'var(--admin-text-muted)';
+  };
+  $$('.sp-app-announce').forEach(el => {
+    el.addEventListener('input', () => {
+      const before = el.value;
+      const collapsed = collapseSpaces(before);
+      if (collapsed !== before) {
+        const caret = el.selectionStart;
+        const leftCollapsed = collapseSpaces(before.slice(0, caret));
+        el.value = collapsed;
+        el.setSelectionRange(leftCollapsed.length, leftCollapsed.length);
+      }
+      if (el.value.length > ANNOUNCE_LIMIT) {
+        el.value = el.value.slice(0, ANNOUNCE_LIMIT);
+      }
+      refreshAnnounceCounter(el);
+    });
+    el.addEventListener('paste', () => setTimeout(() => {
+      el.value = collapseSpaces(el.value).slice(0, ANNOUNCE_LIMIT);
+      refreshAnnounceCounter(el);
+    }, 0));
+    refreshAnnounceCounter(el);
+  });
+
+  const collectAppProfiles = () => {
+    const apps = {};
+    ['happ', 'incy', 'v2raytun'].forEach(appKey => {
+      const prof = {};
+      $$(`.sp-app-field[data-app="${appKey}"]`).forEach(el => {
+        const field = el.dataset.field;
+        if (!field) return;
+        if (field === 'update_interval_hours') {
+          prof[field] = parseInt(el.value, 10) || 1;
+        } else {
+          prof[field] = el.value;
+        }
+      });
+      apps[appKey] = prof;
+    });
+    return apps;
+  };
+
+  // ── Tabs ───────────────────────────────────────────────────────
+  $$('.sp-tab').forEach(t => {
+    t.addEventListener('click', () => {
+      $$('.sp-tab').forEach(x => x.classList.remove('active'));
+      $$('.sp-pane').forEach(x => x.classList.remove('active'));
+      t.classList.add('active');
+      try {
+        t.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+      } catch (_) { t.scrollIntoView(false); }
+      $(`.sp-pane[data-pane="${t.dataset.tab}"]`).classList.add('active');
+    });
+  });
+
+  $('#sp-custom-copy')?.addEventListener('click', async () => {
+    const text = $('#sp-custom-dir').textContent.trim();
+    try {
+      await navigator.clipboard.writeText(text);
+      if (window.adminToast) window.adminToast('Путь скопирован', 'success');
+    } catch (_) {
+      if (window.adminToast) window.adminToast(text, 'info');
+    }
+  });
+  $('#sp-custom-theme')?.addEventListener('click', () => {
+    const sel = $('#sp-theme');
+    if (!sel || ![...sel.options].some(o => o.value === 'REDACTED_CONFIG_VALUE_custom')) return;
+    sel.value = 'REDACTED_CONFIG_VALUE_custom';
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+    $('.sp-tab[data-tab="main"]')?.click();
+    sel.closest('.sp-setting-row')?.classList.add('sp-flash');
+    setTimeout(() => sel.closest('.sp-setting-row')?.classList.remove('sp-flash'), 1600);
+    sel.focus({ preventScroll: true });
+    sel.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (window.adminToast) window.adminToast('Тема выбрана — нажмите «Сохранить»', 'info');
+  });
+
+  // ── ALLOWED_APP_USER_AGENTS chips ─────────────────────────────
+  let uaList = Array.isArray(cfg.main?.ALLOWED_APP_USER_AGENTS) ? [...cfg.main.ALLOWED_APP_USER_AGENTS] : [];
+  const uaChips = $('#sp-ua-chips');
+  const uaInput = $('#sp-ua-input');
+
+  const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, c => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+
+  const renderUaChips = () => {
+    if (!uaList.length) {
+      uaChips.innerHTML = '<span class="text-xs text-[var(--admin-text-muted)] italic">пусто — подписка для всех приложений</span>';
+    } else {
+      uaChips.innerHTML = uaList.map(ua => `
+        <span class="sp-chip">
+          ${escHtml(ua)}
+          <button type="button" data-rm-ua="${escHtml(ua)}" title="Удалить">
+            <i data-lucide="x" class="w-3 h-3"></i>
+          </button>
+        </span>
+      `).join('');
+    }
+    $$('#sp-ua-presets .sp-chip-preset').forEach(p => {
+      p.classList.toggle('active', uaList.includes(p.dataset.ua));
+    });
+    if (window.lucide) lucide.createIcons();
+  };
+  uaChips.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-rm-ua]');
+    if (!btn) return;
+    uaList = uaList.filter(x => x !== btn.dataset.rmUa);
+    renderUaChips();
+  });
+  const addUa = (raw) => {
+    const v = String(raw || '').trim().toLowerCase();
+    if (!v || uaList.includes(v)) return;
+    uaList.push(v);
+    renderUaChips();
+  };
+  $('#sp-ua-add-btn').addEventListener('click', () => { addUa(uaInput.value); uaInput.value = ''; uaInput.focus(); });
+  uaInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); addUa(uaInput.value); uaInput.value = ''; }
+  });
+  $('#sp-ua-presets').addEventListener('click', (e) => {
+    const p = e.target.closest('.sp-chip-preset');
+    if (!p || p.classList.contains('active')) return;
+    addUa(p.dataset.ua);
+  });
+  renderUaChips();
+
+  // ── Примечания (HWID / UA / BLOCKED / DEVICE_LIMIT / HWID_BLOCKED / EXPIRED) ──
+  const stubLists = {
+    HWID:         $('#sp-stub-hwid-list'),
+    UA:           $('#sp-stub-ua-list'),
+    BLOCKED:      $('#sp-stub-blocked-list'),
+    DEVICE_LIMIT: $('#sp-stub-device-limit-list'),
+    HWID_BLOCKED: $('#sp-stub-hwid-blocked-list'),
+    DEVICE_TRASHED: $('#sp-stub-device-trashed-list'),
+    EXPIRED:      $('#sp-stub-expired-list'),
+  };
+  const stubEmptyHints = {
+    HWID:         'Нет примечаний — будет текст по умолчанию.',
+    UA:           'Нет примечаний — будет текст по умолчанию.',
+    BLOCKED:      'Нет примечаний — будет текст по умолчанию.',
+    DEVICE_LIMIT: 'Нет примечаний — будет текст по умолчанию.',
+    HWID_BLOCKED: 'Нет примечаний — «Данное устройство ограничено».',
+    DEVICE_TRASHED: 'Нет примечаний — «🚫 Устройство недоступно».',
+    EXPIRED:      'Нет примечаний — будет текст по умолчанию.',
+  };
+  let stubData = {
+    HWID:         Array.isArray(cfg.stubs?.HWID)         ? [...cfg.stubs.HWID]         : [],
+    UA:           Array.isArray(cfg.stubs?.UA)           ? [...cfg.stubs.UA]           : [],
+    BLOCKED:      Array.isArray(cfg.stubs?.BLOCKED)      ? [...cfg.stubs.BLOCKED]      : [],
+    DEVICE_LIMIT: Array.isArray(cfg.stubs?.DEVICE_LIMIT) ? [...cfg.stubs.DEVICE_LIMIT] : [],
+    HWID_BLOCKED: Array.isArray(cfg.stubs?.HWID_BLOCKED) ? [...cfg.stubs.HWID_BLOCKED] : [],
+    DEVICE_TRASHED: Array.isArray(cfg.stubs?.DEVICE_TRASHED) ? [...cfg.stubs.DEVICE_TRASHED] : [],
+    EXPIRED:      Array.isArray(cfg.stubs?.EXPIRED)      ? [...cfg.stubs.EXPIRED]      : [],
+  };
+  const renderStubs = (which) => {
+    const list = stubData[which];
+    const root = stubLists[which];
+    const useLong = which === 'EXPIRED';
+    if (!list.length) {
+      root.innerHTML = `<div class="text-xs text-[var(--admin-text-muted)] italic px-1 py-2">
+        ${escHtml(stubEmptyHints[which] || stubEmptyHints.HWID)}
+      </div>`;
+      return;
+    }
+    root.innerHTML = list.map((txt, i) => {
+      const esc = escHtml(txt);
+      const ctrl = useLong
+        ? `<textarea class="sp-textarea sp-stub-long" data-stub-which="${which}" data-stub-idx="${i}" rows="2">${esc}</textarea>`
+        : `<input type="text" class="sp-input" data-stub-which="${which}" data-stub-idx="${i}" value="${esc}">`;
+      return `
+      <div class="sp-list-row">
+        ${ctrl}
+        <button type="button" class="del" data-rm-stub-which="${which}" data-rm-stub-idx="${i}" title="Удалить">
+          <i data-lucide="trash-2" class="w-4 h-4"></i>
+        </button>
+      </div>`;
+    }).join('');
+    if (window.lucide) lucide.createIcons();
+  };
+  document.body.addEventListener('input', (e) => {
+    const inp = e.target.closest('input[data-stub-which], textarea[data-stub-which]');
+    if (!inp) return;
+    const w = inp.dataset.stubWhich, i = +inp.dataset.stubIdx;
+    stubData[w][i] = inp.value;
+  });
+  document.body.addEventListener('click', (e) => {
+    const rm = e.target.closest('[data-rm-stub-which]');
+    if (rm) {
+      const w = rm.dataset.rmStubWhich, i = +rm.dataset.rmStubIdx;
+      stubData[w].splice(i, 1);
+      renderStubs(w);
+      return;
+    }
+    const add = e.target.closest('[data-add-stub]');
+    if (add) {
+      const w = add.dataset.addStub;
+      stubData[w].push('');
+      renderStubs(w);
+      // Сфокусируем последний инпут
+      const last = stubLists[w].querySelector('[data-stub-which]:last-of-type');
+      if (last) last.focus();
+    }
+  });
+  renderStubs('HWID');
+  renderStubs('UA');
+  renderStubs('BLOCKED');
+  renderStubs('DEVICE_LIMIT');
+  renderStubs('HWID_BLOCKED');
+  renderStubs('DEVICE_TRASHED');
+  renderStubs('EXPIRED');
+
+  // ── FAQ (Info клиент) ───────────────────────────────────────────
+  const faqListEl = $('#sp-faq-list');
+
+  const splitFaqImage = (stored) => {
+    const img = String(stored || '').trim();
+    if (!img) return { mode: 'static', path: '', custom: '' };
+    if (/^https?:\/\//i.test(img)) return { mode: 'custom', path: '', custom: img };
+    if (img.startsWith('/static/')) return { mode: 'static', path: img.slice('/static/'.length), custom: '' };
+    if (img.startsWith('static/')) return { mode: 'static', path: img.slice('static/'.length), custom: '' };
+    return { mode: 'static', path: img.replace(/^\/+/, ''), custom: '' };
+  };
+
+  const normalizeFaqItemForUi = (raw, idx) => {
+    const split = splitFaqImage(raw?.image);
+    return {
+      id: String(raw?.id || '').trim() || `faq-${idx + 1}`,
+      enabled: raw?.enabled !== false,
+      title: String(raw?.title || ''),
+      heading: String(raw?.heading || ''),
+      html: String(raw?.html || ''),
+      _imageMode: split.mode,
+      _imagePath: split.path,
+      _imageCustom: split.custom,
+      _open: false,
+    };
+  };
+
+  let faqData = (Array.isArray(cfg.info?.faq_items) ? cfg.info.faq_items : [])
+    .map((item, i) => normalizeFaqItemForUi(item, i));
+
+  const FAQ_HTML_TAGS = [
+    { label: 'p', open: '<p>', close: '</p>', hint: 'абзац' },
+    { label: 'b', open: '<b>', close: '</b>', hint: 'жирный' },
+    { label: 'ul', open: '<ul>\n<li>', close: '</li>\n</ul>', hint: 'список' },
+    { label: 'li', open: '<li>', close: '</li>', hint: 'пункт' },
+    { label: 'a', open: '<a href="">', close: '</a>', hint: 'ссылка' },
+    { label: 'br', open: '<br>', close: '', hint: 'перенос' },
+  ];
+
+  const wrapFaqHtmlAtCursor = (textarea, openTag, closeTag) => {
+    if (!textarea) return;
+    const start = textarea.selectionStart ?? textarea.value.length;
+    const end = textarea.selectionEnd ?? textarea.value.length;
+    const val = textarea.value;
+    const selected = val.slice(start, end);
+    let insert;
+    if (selected) {
+      insert = openTag + selected + closeTag;
+    } else if (closeTag) {
+      insert = openTag + 'текст' + closeTag;
+    } else {
+      insert = openTag;
+    }
+    textarea.value = val.slice(0, start) + insert + val.slice(end);
+    textarea.focus();
+    const caret = start + insert.length;
+    textarea.setSelectionRange(caret, caret);
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+
+  const resolveFaqImage = (item) => {
+    if (item._imageMode === 'custom') return String(item._imageCustom || '').trim();
+    const rel = String(item._imagePath || '').trim().replace(/^\/+/, '');
+    if (!rel) return '';
+    const path = rel.startsWith('static/') ? rel.slice('static/'.length) : rel;
+    return `/static/${path}`;
+  };
+
+  const faqPreviewUrl = (item) => {
+    if (item._imageMode === 'custom') return String(item._imageCustom || '').trim();
+    const rel = String(item._imagePath || '').trim().replace(/^\/+/, '');
+    if (!rel || !STATIC_BASE) return '';
+    const path = rel.startsWith('static/') ? rel.slice('static/'.length) : rel;
+    return `${STATIC_BASE}/${path}`;
+  };
+
+  const renderFaqList = () => {
+    if (!faqData.length) {
+      faqListEl.innerHTML = `<div class="sp-faq-empty">Пока нет пунктов FAQ. Нажмите «Добавить пункт FAQ».</div>`;
+      return;
+    }
+    faqListEl.innerHTML = faqData.map((item, idx) => {
+      const preview = faqPreviewUrl(item);
+      const staticHint = STATIC_BASE
+        ? `${STATIC_BASE}/${String(item._imagePath || '').replace(/^\/+/, '').replace(/^static\//, '')}`
+        : '/static/…';
+      return `
+      <div class="sp-faq-card${item._open ? ' is-open' : ''}${item.enabled ? '' : ' is-disabled'}" data-faq-idx="${idx}">
+        <div class="sp-faq-card-head">
+          <button type="button" class="sp-faq-toggle" data-faq-toggle="${idx}" title="Развернуть">
+            <i data-lucide="chevron-right" class="w-4 h-4 sp-faq-chevron"></i>
+          </button>
+          <div class="sp-faq-head-main" data-faq-toggle="${idx}">
+            <div class="sp-faq-head-title">${escHtml(item.title || 'Новый пункт')}</div>
+            <div class="sp-faq-head-meta">${item.enabled ? 'активен' : 'скрыт'} · ${escHtml(item.id)}</div>
+          </div>
+          <div class="sp-faq-head-actions">
+            <button type="button" class="sp-faq-icon-btn" data-faq-up="${idx}" title="Выше" ${idx === 0 ? 'disabled' : ''}>
+              <i data-lucide="arrow-up" class="w-3.5 h-3.5"></i>
+            </button>
+            <button type="button" class="sp-faq-icon-btn" data-faq-down="${idx}" title="Ниже" ${idx === faqData.length - 1 ? 'disabled' : ''}>
+              <i data-lucide="arrow-down" class="w-3.5 h-3.5"></i>
+            </button>
+            <button type="button" class="sp-faq-icon-btn del" data-faq-del="${idx}" title="Удалить">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </div>
+        <div class="sp-faq-card-body">
+          <div class="sp-grid-2">
+            <div class="sp-field sp-grid-full">
+              <div class="sp-toggle-row" style="padding:0;">
+                <label class="tw-switch">
+                  <input type="checkbox" data-faq-enabled="${idx}" ${item.enabled ? 'checked' : ''}>
+                  <span class="track"></span>
+                  <span class="thumb"></span>
+                </label>
+                <div class="sp-toggle-text">
+                  <span class="sp-toggle-title">Показывать на странице Info</span>
+                </div>
+              </div>
+            </div>
+            <div class="sp-field">
+              <label>ID <span class="lbl-key">латиница</span></label>
+              <input type="text" class="sp-input" data-faq-id="${idx}" value="${escHtml(item.id)}" placeholder="happ-update">
+            </div>
+            <div class="sp-field sp-grid-full">
+              <label>Заголовок в списке</label>
+              <input type="text" class="sp-input" data-faq-title="${idx}" value="${escHtml(item.title)}" placeholder="Как обновить подписку в Happ">
+            </div>
+            <div class="sp-field sp-grid-full">
+              <label>Подзаголовок внутри</label>
+              <input type="text" class="sp-input" data-faq-heading="${idx}" value="${escHtml(item.heading)}" placeholder="Обновление подписки в Happ">
+            </div>
+          </div>
+
+          <div class="sp-field sp-faq-image-block">
+            <label>Картинка</label>
+            <div class="sp-faq-image-modes">
+              <label class="sp-faq-mode">
+                <input type="radio" name="faq-img-mode-${idx}" value="static" data-faq-img-mode="${idx}" ${item._imageMode === 'static' ? 'checked' : ''}>
+                <span>Subpage /static</span>
+              </label>
+              <label class="sp-faq-mode">
+                <input type="radio" name="faq-img-mode-${idx}" value="custom" data-faq-img-mode="${idx}" ${item._imageMode === 'custom' ? 'checked' : ''}>
+                <span>Свой URL</span>
+              </label>
+            </div>
+            <div class="sp-faq-image-static" data-faq-static-wrap="${idx}" ${item._imageMode === 'custom' ? 'hidden' : ''}>
+              <div class="sp-faq-image-prefix">
+                <span class="sp-faq-prefix-label">${escHtml(STATIC_BASE ? STATIC_BASE + '/' : '/static/')}</span>
+                <input type="text" class="sp-input" data-faq-img-path="${idx}" value="${escHtml(item._imagePath)}" placeholder="faq/happ-update.png">
+              </div>
+              <div class="hint">Загрузите файл на сервер subpage в папку <code class="font-mono">static/</code>, например <code class="font-mono">static/faq/happ-update.png</code></div>
+            </div>
+            <div class="sp-faq-image-custom" data-faq-custom-wrap="${idx}" ${item._imageMode === 'static' ? 'hidden' : ''}>
+              <input type="url" class="sp-input" data-faq-img-custom="${idx}" value="${escHtml(item._imageCustom)}" placeholder="https://…">
+            </div>
+            ${preview ? `<div class="sp-faq-preview"><img src="${escHtml(preview)}" alt="" loading="lazy" onerror="this.closest('.sp-faq-preview').classList.add('is-broken')"><span class="sp-faq-preview-fallback">Не удалось загрузить превью</span></div>` : ''}
+          </div>
+
+          <div class="sp-field">
+            <label>Текст ответа</label>
+            <div class="hint mb-2">
+              Теги: <code class="font-mono">p</code>, <code class="font-mono">b</code>,
+              <code class="font-mono">ul</code>, <code class="font-mono">li</code>,
+              <code class="font-mono">a</code>, <code class="font-mono">br</code>.
+              Клик по тегу — вставить или обернуть выделенный текст.
+            </div>
+            <div class="sp-chip-presets sp-faq-html-chips mb-2">
+              ${FAQ_HTML_TAGS.map(t => `
+                <span class="sp-chip-preset sp-faq-html-chip" title="${escHtml(t.hint)}"
+                      data-faq-html-idx="${idx}" data-open="${escHtml(t.open)}" data-close="${escHtml(t.close)}">${escHtml(t.label)}</span>
+              `).join('')}
+            </div>
+            <textarea class="sp-textarea sp-faq-html" rows="5" data-faq-html="${idx}" placeholder="Откройте Happ и нажмите «Обновить».">${escHtml(item.html)}</textarea>
+          </div>
+        </div>
+      </div>`;
+    }).join('');
+    if (window.lucide) lucide.createIcons();
+  };
+
+  // Обновляет только превью картинки внутри карточки, не перестраивая список
+  // (иначе input пересоздаётся и теряет фокус при вводе).
+  const updateFaqPreview = (idx) => {
+    const card = faqListEl.querySelector(`.sp-faq-card[data-faq-idx="${idx}"]`);
+    if (!card) return;
+    const block = card.querySelector('.sp-faq-image-block');
+    if (!block) return;
+    const url = faqPreviewUrl(faqData[idx]);
+    let preview = block.querySelector('.sp-faq-preview');
+    if (url) {
+      if (!preview) {
+        preview = document.createElement('div');
+        preview.className = 'sp-faq-preview';
+        const img = document.createElement('img');
+        img.alt = ''; img.loading = 'lazy';
+        img.addEventListener('error', () => preview.classList.add('is-broken'));
+        const fb = document.createElement('span');
+        fb.className = 'sp-faq-preview-fallback';
+        fb.textContent = 'Не удалось загрузить превью';
+        preview.appendChild(img);
+        preview.appendChild(fb);
+        block.appendChild(preview);
+      }
+      const img = preview.querySelector('img');
+      preview.classList.remove('is-broken');
+      if (img.getAttribute('src') !== url) img.setAttribute('src', url);
+    } else if (preview) {
+      preview.remove();
+    }
+  };
+
+  const syncFaqFromDom = () => {
+    faqData.forEach((item, idx) => {
+      const en = document.querySelector(`[data-faq-enabled="${idx}"]`);
+      const id = document.querySelector(`[data-faq-id="${idx}"]`);
+      const title = document.querySelector(`[data-faq-title="${idx}"]`);
+      const heading = document.querySelector(`[data-faq-heading="${idx}"]`);
+      const html = document.querySelector(`[data-faq-html="${idx}"]`);
+      const path = document.querySelector(`[data-faq-img-path="${idx}"]`);
+      const custom = document.querySelector(`[data-faq-img-custom="${idx}"]`);
+      const mode = document.querySelector(`[data-faq-img-mode="${idx}"]:checked`);
+      if (en) item.enabled = en.checked;
+      if (id) item.id = id.value.trim() || item.id;
+      if (title) item.title = title.value;
+      if (heading) item.heading = heading.value;
+      if (html) item.html = html.value;
+      if (path) item._imagePath = path.value;
+      if (custom) item._imageCustom = custom.value;
+      if (mode) item._imageMode = mode.value;
+    });
+  };
+
+  faqListEl.addEventListener('click', (e) => {
+    const toggle = e.target.closest('[data-faq-toggle]');
+    if (toggle) {
+      syncFaqFromDom();
+      const idx = +toggle.dataset.faqToggle;
+      faqData[idx]._open = !faqData[idx]._open;
+      renderFaqList();
+      return;
+    }
+    const up = e.target.closest('[data-faq-up]');
+    if (up) {
+      syncFaqFromDom();
+      const idx = +up.dataset.faqUp;
+      if (idx > 0) {
+        [faqData[idx - 1], faqData[idx]] = [faqData[idx], faqData[idx - 1]];
+        renderFaqList();
+      }
+      return;
+    }
+    const down = e.target.closest('[data-faq-down]');
+    if (down) {
+      syncFaqFromDom();
+      const idx = +down.dataset.faqDown;
+      if (idx < faqData.length - 1) {
+        [faqData[idx + 1], faqData[idx]] = [faqData[idx], faqData[idx + 1]];
+        renderFaqList();
+      }
+      return;
+    }
+    const del = e.target.closest('[data-faq-del]');
+    if (del) {
+      syncFaqFromDom();
+      faqData.splice(+del.dataset.faqDel, 1);
+      renderFaqList();
+      return;
+    }
+    const htmlChip = e.target.closest('.sp-faq-html-chip');
+    if (htmlChip) {
+      const idx = htmlChip.dataset.faqHtmlIdx;
+      const ta = document.querySelector(`[data-faq-html="${idx}"]`);
+      wrapFaqHtmlAtCursor(ta, htmlChip.dataset.open || '', htmlChip.dataset.close || '');
+      syncFaqFromDom();
+    }
+  });
+
+  faqListEl.addEventListener('input', (e) => {
+    const t = e.target;
+    if (!t.matches('[data-faq-title], [data-faq-id], [data-faq-img-path], [data-faq-img-custom], [data-faq-html]')) return;
+    syncFaqFromDom();
+    if (t.matches('[data-faq-title]')) {
+      const card = t.closest('.sp-faq-card');
+      const titleEl = card?.querySelector('.sp-faq-head-title');
+      if (titleEl) titleEl.textContent = t.value.trim() || 'Новый пункт';
+    }
+    if (t.matches('[data-faq-img-path], [data-faq-img-custom]')) {
+      const idx = +(t.dataset.faqImgPath ?? t.dataset.faqImgCustom);
+      updateFaqPreview(idx);
+    }
+  });
+
+  faqListEl.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.matches('[data-faq-enabled]')) {
+      syncFaqFromDom();
+      const card = t.closest('.sp-faq-card');
+      card?.classList.toggle('is-disabled', !t.checked);
+      const meta = card?.querySelector('.sp-faq-head-meta');
+      if (meta && faqData[+t.dataset.faqEnabled]) {
+        meta.textContent = `${t.checked ? 'активен' : 'скрыт'} · ${faqData[+t.dataset.faqEnabled].id}`;
+      }
+      return;
+    }
+    if (t.matches('[data-faq-img-mode]')) {
+      syncFaqFromDom();
+      const idx = +t.dataset.faqImgMode;
+      const staticWrap = document.querySelector(`[data-faq-static-wrap="${idx}"]`);
+      const customWrap = document.querySelector(`[data-faq-custom-wrap="${idx}"]`);
+      if (staticWrap) staticWrap.hidden = t.value !== 'static';
+      if (customWrap) customWrap.hidden = t.value !== 'custom';
+      updateFaqPreview(idx);
+    }
+  });
+
+  $('#sp-faq-add').addEventListener('click', () => {
+    syncFaqFromDom();
+    faqData.forEach(x => { x._open = false; });
+    faqData.push(normalizeFaqItemForUi({
+      id: `faq-${faqData.length + 1}`,
+      enabled: true,
+      title: '',
+      heading: '',
+      html: '',
+      image: '',
+    }, faqData.length));
+    faqData[faqData.length - 1]._open = true;
+    renderFaqList();
+    const titleInput = document.querySelector(`[data-faq-title="${faqData.length - 1}"]`);
+    if (titleInput) titleInput.focus();
+  });
+
+  renderFaqList();
+
+  // ── Headers ────────────────────────────────────────────────────
+  const loadHeadersFromCfg = (cfgHeaders) => {
+    if (Array.isArray(cfgHeaders)) {
+      return cfgHeaders.map((h) => {
+        if (Array.isArray(h)) return { k: h[0] || '', v: h[1] || '' };
+        return { k: h.name || h.k || '', v: h.value ?? h.v ?? '' };
+      });
+    }
+    if (cfgHeaders && typeof cfgHeaders === 'object') {
+      return Object.entries(cfgHeaders).map(([k, v]) => ({ k, v }));
+    }
+    return [];
+  };
+  let headers = loadHeadersFromCfg(cfg.headers);
+  const headersList = $('#sp-headers-list');
+  let headerSortable = null;
+
+  const normalizeHeader = (s) => String(s || '').trim().toLowerCase().replace(/_/g, '-').replace(/^-+|-+$/g, '');
+
+  const mountHeaderSortable = () => {
+    if (headerSortable) {
+      headerSortable.destroy();
+      headerSortable = null;
+    }
+    if (!headers.length || typeof Sortable === 'undefined') return;
+    headerSortable = new Sortable(headersList, {
+      handle: '.sp-hdr-grip',
+      animation: 150,
+      ghostClass: 'sortable-ghost',
+      dragClass: 'sortable-drag',
+      onEnd(evt) {
+        if (evt.oldIndex == null || evt.newIndex == null || evt.oldIndex === evt.newIndex) return;
+        const from = evt.oldDraggableIndex != null ? evt.oldDraggableIndex : evt.oldIndex;
+        const to = evt.newDraggableIndex != null ? evt.newDraggableIndex : evt.newIndex;
+        queueMicrotask(() => moveHeader(from, to));
+      },
+    });
+  };
+  const renderHeaders = () => {
+    if (headerSortable) {
+      headerSortable.destroy();
+      headerSortable = null;
+    }
+    if (!headers.length) {
+      headersList.innerHTML = `<div class="text-xs text-[var(--admin-text-muted)] italic px-1 py-2">
+        нет заголовков
+      </div>`;
+      return;
+    }
+    headersList.innerHTML = headers.map((h, i) => {
+      const norm = normalizeHeader(h.k);
+      const showPreview = norm && norm !== (h.k || '').toLowerCase();
+      const last = i === headers.length - 1;
+      return `
+        <div class="sp-hdr-row" data-hdr-row="${i}">
+          <div class="sp-hdr-order">
+            <span class="sp-hdr-grip" data-hdr-drag="${i}" title="Перетащите для изменения порядка">
+              <i data-lucide="grip-vertical" class="w-3.5 h-3.5"></i>
+            </span>
+            <button type="button" class="tw-btn tw-btn-ghost tw-btn-icon-sm" data-hdr-move="up" data-hdr-i="${i}" title="Выше"${i === 0 ? ' disabled' : ''}>
+              <i data-lucide="chevron-up" class="w-3.5 h-3.5"></i>
+            </button>
+            <button type="button" class="tw-btn tw-btn-ghost tw-btn-icon-sm" data-hdr-move="down" data-hdr-i="${i}" title="Ниже"${last ? ' disabled' : ''}>
+              <i data-lucide="chevron-down" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+          <input type="text" class="sp-input" data-hdr-k="${i}" placeholder="имя (например, announce)" value="${escHtml(h.k)}">
+          <textarea class="sp-input val sp-textarea" rows="2" data-hdr-v="${i}" placeholder="текст; перенос — Enter или \\n">${escHtml(h.v)}</textarea>
+          <button type="button" class="del" data-rm-hdr="${i}" title="Удалить">
+            <i data-lucide="trash-2" class="w-4 h-4"></i>
+          </button>
+          ${showPreview ? `<div class="preview">→ <b>${escHtml(norm)}</b>: ${escHtml(h.v || '')}</div>` : ''}
+        </div>
+      `;
+    }).join('');
+    if (window.lucide) lucide.createIcons();
+    mountHeaderSortable();
+  };
+  document.body.addEventListener('input', (e) => {
+    const k = e.target.closest('[data-hdr-k]');
+    const v = e.target.closest('[data-hdr-v]');
+    if (k) {
+      headers[+k.dataset.hdrK].k = k.value;
+      // ленивый ререндер только превью — но проще полный ре-render
+      renderHeaders();
+      const f = headersList.querySelector(`[data-hdr-k="${+k.dataset.hdrK}"]`);
+      if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); }
+    } else if (v) {
+      headers[+v.dataset.hdrV].v = v.value;
+    }
+  });
+  const moveHeader = (from, to) => {
+    if (from < 0 || to < 0 || from >= headers.length || to >= headers.length || from === to) return;
+    const [item] = headers.splice(from, 1);
+    headers.splice(to, 0, item);
+    renderHeaders();
+  };
+  document.body.addEventListener('click', (e) => {
+    const mv = e.target.closest('[data-hdr-move]');
+    if (mv && !mv.disabled) {
+      const i = +mv.dataset.hdrI;
+      moveHeader(i, i + (mv.dataset.hdrMove === 'up' ? -1 : 1));
+      return;
+    }
+    const rm = e.target.closest('[data-rm-hdr]');
+    if (rm) {
+      headers.splice(+rm.dataset.rmHdr, 1);
+      renderHeaders();
+    }
+  });
+  $('#sp-add-header').addEventListener('click', () => {
+    headers.push({ k: '', v: '' });
+    renderHeaders();
+    const last = headersList.querySelector('.sp-hdr-row:last-of-type [data-hdr-k]');
+    if (last) last.focus();
+  });
+  renderHeaders();
+
+  const SITE_URL_PAGE = {{ (site_url_page or '')|tojson }};
+  const cabinetMagicUrl = () => {
+    const base = String(SITE_URL_PAGE || '').replace(/\/+$/, '');
+    return base ? `${base}/auth/magic/[MagicToken]` : '';
+  };
+  const fillValueFor = (kind) => (kind === 'cabinet' ? cabinetMagicUrl() : String(SITE_URL_PAGE || '').replace(/\/+$/, ''));
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('.sp-fill-btn');
+    if (!btn || btn.disabled) return;
+    const app = btn.dataset.app;
+    const field = btn.dataset.field;
+    const val = fillValueFor(btn.dataset.fill);
+    if (!val || !app || !field) return;
+    const inp = $(`.sp-app-field[data-app="${app}"][data-field="${field}"]`);
+    if (!inp) return;
+    inp.value = val;
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    inp.focus();
+  });
+
+  let lastAppField = null;
+  document.addEventListener('focusin', (e) => {
+    if (e.target.classList && e.target.classList.contains('sp-app-field')) {
+      lastAppField = e.target;
+    }
+  });
+  function insertAtCursor(el, tok) {
+    const start = el.selectionStart ?? el.value.length;
+    const end = el.selectionEnd ?? start;
+    el.value = el.value.slice(0, start) + tok + el.value.slice(end);
+    const pos = start + tok.length;
+    try { el.setSelectionRange(pos, pos); } catch (_) {}
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.focus();
+  }
+
+  // ── Плейсхолдеры: копирование в буфер ───────────────────────────
+  async function copyPlaceholderToken(tok) {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(tok);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = tok;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      if (typeof window.adminToast === 'function') {
+        window.adminToast('Скопировано: ' + tok, 'success');
+      }
+    } catch (_) {}
+  }
+
+  document.addEventListener('click', (e) => {
+    const ph = e.target.closest('.sp-ph-chip');
+    if (!ph) return;
+    e.preventDefault();
+    const tok = ph.dataset.ph || '';
+    if (!tok) return;
+    if (lastAppField && document.contains(lastAppField)) {
+      insertAtCursor(lastAppField, tok);
+      return;
+    }
+    copyPlaceholderToken(tok);
+  });
+
+  // ── Save ───────────────────────────────────────────────────────
+  const saveBtn = $('#sp-save-btn');
+  const statusEl = $('#sp-status');
+
+  const buildPayload = () => {
+    // Собираем headers как список пар (дубликаты имён разрешены).
+    const hList = [];
+    for (const { k, v } of headers) {
+      const nk = normalizeHeader(k);
+      const nv = String(v || '').trim();
+      if (nk && nv) hList.push({ name: nk, value: nv });
+    }
+    const infoSections = {};
+    $$('.sp-info-sec').forEach(el => { infoSections[el.dataset.sec] = el.checked; });
+    syncFaqFromDom();
+    const faqItems = faqData.map((item, idx) => ({
+      id: (item.id || `faq-${idx + 1}`).trim(),
+      enabled: !!item.enabled,
+      title: String(item.title || '').trim(),
+      heading: String(item.heading || '').trim(),
+      image: resolveFaqImage(item),
+      html: String(item.html || '').trim(),
+    })).filter(x => x.title);
+    return {
+      cfg: {
+        main: {
+          ENABLE_COPY_KEYS: $('#sp-enable-copy').checked,
+          SUBSCRIPTION_THEME: $('#sp-theme').value,
+          ALLOWED_APP_USER_AGENTS: uaList,
+          REQUIRE_HWID: $('#sp-require-hwid').checked,
+          PLATFORM_FILTER_ENABLED: $('#sp-platform-filter').checked,
+        },
+        apps: collectAppProfiles(),
+        links: Object.fromEntries(
+          $$('.link-input').map(el => [el.dataset.linkKey, el.value])
+        ),
+        headers: hList,
+        stubs: {
+          HWID:         stubData.HWID.filter(s => String(s).trim()),
+          UA:           stubData.UA.filter(s => String(s).trim()),
+          BLOCKED:      stubData.BLOCKED.filter(s => String(s).trim()),
+          DEVICE_LIMIT: stubData.DEVICE_LIMIT.filter(s => String(s).trim()),
+          HWID_BLOCKED: stubData.HWID_BLOCKED.filter(s => String(s).trim()),
+          DEVICE_TRASHED: stubData.DEVICE_TRASHED.filter(s => String(s).trim()),
+          EXPIRED:      stubData.EXPIRED.filter(s => String(s).trim()),
+        },
+        info: {
+          enabled: $('#sp-info-enabled').checked,
+          sections: infoSections,
+          texts: {
+            page_title: $('#sp-info-page-title').value,
+            share_hint: $('#sp-info-share-hint').value,
+            renew_label_site: $('#sp-info-renew-label-site').value,
+            renew_label_tg: $('#sp-info-renew-label-tg').value,
+            devices_empty: $('#sp-info-devices-empty').value,
+            referral_hint: $('#sp-info-referral-hint').value,
+            last_update_label: $('#sp-info-last-update-label').value,
+          },
+          referral: {
+            link_bot: $('#sp-info-ref-bot').value,
+            link_site: $('#sp-info-ref-site').value,
+          },
+          renew: {
+            site_path: $('#sp-info-renew-site-path').value,
+            bot_url: $('#sp-info-renew-bot').value,
+          },
+          faq_items: faqItems,
+        },
+      },
+      // Отдельные ключи в settings (живут вне subpage_config).
+      hwid_limit_enabled: $('#sp-hwid-limit').checked,
+    };
+  };
+
+  saveBtn.addEventListener('click', async () => {
+    syncFaqFromDom();
+    saveBtn.disabled = true;
+    statusEl.textContent = 'Сохраняю...';
+    statusEl.style.color = 'var(--admin-text-muted)';
+    try {
+      const resp = await fetch('{{ url_for("admin.settings_subpage_save") }}', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(buildPayload()),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+      statusEl.textContent = '✅ Сохранено. Subpage подхватит изменения автоматически (~30 с), если в .env включено API_CUSTOM_SETTINGS=true.';
+      statusEl.style.color = 'rgb(34 197 94)';
+    } catch (e) {
+      statusEl.textContent = `❌ Ошибка: ${e.message || e}`;
+      statusEl.style.color = 'rgb(239 68 68)';
+    } finally {
+      saveBtn.disabled = false;
+    }
+  });
+
+  if (window.lucide) lucide.createIcons();
+})();
+</script>
+{% endblock %}

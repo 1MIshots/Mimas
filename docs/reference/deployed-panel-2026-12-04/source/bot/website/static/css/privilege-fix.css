@@ -1,0 +1,167 @@
+/* Privilege V2.2 — coherent visual system
+   Fixes theme contrast, navigation labels and the mixed green/yellow/black palette. */
+:root{
+  --canvas:var(--bg);
+  --brand:#5b5bd6;
+  --brand-strong:#4f46c8;
+  --brand-soft:rgba(91,91,214,.10);
+  --brand-border:rgba(91,91,214,.22);
+  --brand-glow:rgba(91,91,214,.16);
+  --success:#159b73;
+  --warning:#c97918;
+  --danger:#d9485f;
+}
+.dark{
+  --canvas:var(--bg);
+  --brand:#8b83ff;
+  --brand-strong:#7c73f2;
+  --brand-soft:rgba(139,131,255,.13);
+  --brand-border:rgba(139,131,255,.28);
+  --brand-glow:rgba(139,131,255,.20);
+  --success:#35c995;
+  --warning:#f0ad55;
+  --danger:#ff7186;
+}
+
+/* Primary actions inherit one accent across the whole product. */
+.btn-primary{background:var(--brand)!important;color:#fff!important;box-shadow:0 8px 24px var(--brand-glow);}
+.btn-primary:hover{background:var(--brand-strong)!important;opacity:1!important;box-shadow:0 10px 28px var(--brand-glow);}
+
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{
+  outline-color:var(--brand)!important;
+}
+
+/* ---------- Top bar ---------- */
+#app-nav nav,.app-nav-shell{
+  background:color-mix(in srgb,var(--surface) 94%,transparent)!important;
+  border-color:var(--hairline)!important;
+  box-shadow:0 10px 34px rgba(16,20,40,.07), inset 0 1px 0 rgba(255,255,255,.72)!important;
+}
+.dark #app-nav nav,.dark .app-nav-shell{
+  background:rgba(18,19,29,.88)!important;
+  box-shadow:0 14px 40px rgba(0,0,0,.34), inset 0 1px 0 rgba(255,255,255,.05)!important;
+}
+.app-nav-logo{background:var(--text)!important;color:var(--canvas)!important;box-shadow:none!important;}
+.app-nav-link.is-current{
+  background:var(--brand)!important;
+  color:#fff!important;
+  box-shadow:0 7px 18px var(--brand-glow)!important;
+}
+.dark .app-nav-link.is-current{background:var(--brand)!important;color:#fff!important;}
+.app-nav-login{background:var(--brand)!important;color:#fff!important;box-shadow:0 7px 18px var(--brand-glow)!important;}
+.dark .app-nav-login{background:var(--brand)!important;color:#fff!important;}
+.app-nav-link:hover{background:var(--surface-2)!important;color:var(--text)!important;}
+.app-nav-icon{background:var(--surface-2)!important;color:var(--text)!important;}
+.app-nav-icon:hover{background:var(--surface-3)!important;}
+.app-nav-logout{color:var(--danger)!important;}
+.app-nav-logout:hover{background:rgba(217,72,95,.09)!important;color:var(--danger)!important;}
+
+/* Prevent the mobile header from becoming a row of oversized pills. */
+@media(max-width:640px){
+  .app-nav-shell{min-height:48px!important;}
+  .app-nav-brand{gap:7px!important;}
+  .app-nav-logo{width:30px!important;height:30px!important;}
+  .app-nav-name{font-size:11px!important;font-weight:800!important;}
+  .app-nav-link{font-size:10.5px!important;}
+}
+
+/* ---------- Cabinet section tabs ---------- */
+.cabinet-tabs-shell{
+  background:color-mix(in srgb,var(--surface) 94%,transparent)!important;
+  border-color:var(--hairline)!important;
+  box-shadow:0 10px 32px rgba(16,20,40,.06),inset 0 1px 0 rgba(255,255,255,.7)!important;
+}
+.dark .cabinet-tabs-shell{background:rgba(18,19,29,.90)!important;box-shadow:0 14px 38px rgba(0,0,0,.30)!important;}
+.cabinet-mobile-tab,
+.cabinet-mobile-tab.active,
+#cab-tab-connect:not(.active),#cab-tab-connect.active,
+#cab-tab-renew:not(.active),#cab-tab-renew.active{
+  background:transparent!important;
+  color:var(--text-2)!important;
+  box-shadow:none!important;
+  border:1px solid transparent!important;
+}
+.cabinet-mobile-tab:hover{background:var(--surface-2)!important;color:var(--text)!important;}
+.cabinet-mobile-tab.active{
+  background:var(--brand)!important;
+  color:#fff!important;
+  border-color:transparent!important;
+  box-shadow:0 8px 22px var(--brand-glow)!important;
+}
+.cabinet-mobile-tab.active span,.cabinet-mobile-tab.active svg{color:#fff!important;}
+#cab-tab-connect:not(.active):hover,#cab-tab-renew:not(.active):hover{background:var(--surface-2)!important;color:var(--text)!important;}
+.dark .cabinet-mobile-tab.active{background:var(--brand)!important;color:#fff!important;}
+.dark .cabinet-mobile-tab.active span,.dark .cabinet-mobile-tab.active svg{color:#fff!important;}
+
+/* ---------- Account chips ---------- */
+.cab-chip{background:var(--surface-2)!important;border-color:var(--hairline)!important;color:var(--text-2)!important;}
+.cab-chip:hover{background:var(--surface-3)!important;color:var(--text)!important;}
+.cab-chip-support,
+.dark .cab-chip-support{
+  background:var(--brand-soft)!important;
+  border-color:var(--brand-border)!important;
+  color:var(--brand-strong)!important;
+}
+.cab-chip-support svg,.dark .cab-chip-support svg{color:var(--brand)!important;}
+.cab-chip-support:hover{background:var(--brand-soft)!important;border-color:var(--brand-border)!important;}
+
+/* ---------- Subscription card ---------- */
+#cab-section-info{border-color:var(--hairline)!important;background:var(--surface)!important;box-shadow:0 14px 42px rgba(16,20,40,.055)!important;}
+.dark #cab-section-info{box-shadow:0 18px 50px rgba(0,0,0,.30)!important;}
+.cab-sub-card{background:var(--surface-2)!important;border-color:var(--hairline)!important;}
+.sub-metric{background:var(--surface)!important;border-color:var(--hairline)!important;}
+.sub-metric-main .sub-metric-ico{background:rgba(21,155,115,.10)!important;color:var(--success)!important;}
+.dark .sub-metric-main .sub-metric-ico{background:rgba(53,201,149,.12)!important;color:var(--success)!important;}
+.sub-metric-main.is-low .sub-metric-ico{background:rgba(201,121,24,.11)!important;color:var(--warning)!important;}
+.dark .sub-metric-main.is-low .sub-metric-ico{color:var(--warning)!important;}
+.sub-metric-main.is-low .sub-metric-value,.dark .sub-metric-main.is-low .sub-metric-value{color:var(--warning)!important;}
+
+/* Status pills stay semantic, not decorative. */
+.cab-sub-card .bg-emerald-50{background:rgba(21,155,115,.08)!important;}
+.cab-sub-card .text-emerald-700{color:var(--success)!important;}
+
+/* ---------- Warning / expiry ---------- */
+.cabinet-page .bg-orange-50{
+  background:rgba(201,121,24,.075)!important;
+  border-color:rgba(201,121,24,.20)!important;
+}
+.cabinet-page .text-orange-700{color:var(--warning)!important;}
+.cabinet-page .text-orange-600\/80{color:color-mix(in srgb,var(--warning) 76%,transparent)!important;}
+.dark .cabinet-page .bg-orange-950\/20{background:rgba(240,173,85,.08)!important;}
+
+/* ---------- Checkout ---------- */
+#cab-section-renew .pay-step-num{background:var(--brand)!important;color:#fff!important;}
+#cab-section-renew .tariff-pick.is-selected,
+#cab-section-renew .tariff-row.is-selected{
+  border-color:var(--brand)!important;
+  box-shadow:0 0 0 1.5px var(--brand)!important;
+  background:var(--brand-soft)!important;
+}
+#cab-section-renew .pay-method-btn.is-selected,
+#cab-section-renew .pay-method-btn.selected{
+  border-color:var(--brand)!important;
+  box-shadow:0 0 0 1.5px var(--brand)!important;
+  background:var(--brand-soft)!important;
+}
+#cab-section-renew .pay-method-btn:hover{background:var(--surface-2)!important;}
+
+/* ---------- Auth ---------- */
+#auth-email-form .input-field{min-height:54px;border-radius:17px;background:var(--surface-2);}
+#auth-email-form .input-field:focus{border-color:var(--brand-border);box-shadow:0 0 0 4px var(--brand-soft);background:var(--surface);}
+#auth-email-form .btn-primary{min-height:54px;border-radius:17px;font-weight:750;}
+#last-email-hint{background:var(--surface-2)!important;}
+#last-email-btn{background:var(--surface)!important;}
+
+/* ---------- Landing primary CTA ---------- */
+.priv-btn-primary{background:var(--brand)!important;color:#fff!important;box-shadow:0 12px 30px var(--brand-glow)!important;}
+.priv-btn-primary:hover{background:var(--brand-strong)!important;}
+.priv-btn-secondary{background:var(--surface)!important;color:var(--text)!important;border-color:var(--hairline)!important;}
+.priv-hero-title span,#hero-word{color:var(--brand)!important;-webkit-text-fill-color:var(--brand)!important;}
+.dark .priv-hero-title span,.dark #hero-word{color:var(--brand)!important;-webkit-text-fill-color:var(--brand)!important;}
+
+/* Do not let long hero labels become transparent or low-contrast. */
+#hero-word{opacity:1!important;background:none!important;background-clip:border-box!important;-webkit-background-clip:border-box!important;}
+
+@media(prefers-reduced-motion:reduce){
+  *,*:before,*:after{scroll-behavior:auto!important;}
+}

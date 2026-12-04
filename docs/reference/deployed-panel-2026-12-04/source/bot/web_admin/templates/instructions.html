@@ -1,0 +1,764 @@
+{% extends 'base.html' %}
+{% block title %}Инструкции — 3XUIStore{% endblock %}
+{% block content %}
+<div class="instructions-container">
+  <div class="instructions-header">
+    <h1>
+      <i class="bi bi-journal-text"></i>
+      Инструкции
+    </h1>
+    <div class="mt-2 opacity-75">
+      Подробные руководства по настройке и использованию системы
+    </div>
+  </div>
+
+  <!-- Инструкции в виде плиток в 3 ряда -->
+  <div class="row g-3">
+    <div class="col-12 col-md-6 col-lg-4">
+      <div class="instruction-card">
+        <div class="icon-wrapper text-primary">
+          <i class="bi bi-shield-lock"></i>
+        </div>
+        <h5>Смена секретного пути</h5>
+        <p>Текущий: <code>/{{ current_secret_path }}/</code></p>
+        <div class="mt-auto">
+          <button class="btn btn-outline-primary w-100" data-bs-toggle="modal" data-bs-target="#changeSecretPathModal">
+            <i class="bi bi-book me-1"></i> Открыть инструкцию
+          </button>
+        </div>
+      </div>
+    </div>
+
+
+    <div class="col-12 col-md-6 col-lg-4">
+      <div class="instruction-card">
+        <div class="icon-wrapper text-success">
+          <i class="bi bi-pc-display"></i>
+        </div>
+        <h5>Запуск бота на PC</h5>
+        <p>Windows 10+ • Локальный запуск для разработчиков</p>
+        <div class="mt-auto d-grid gap-2">
+          <a href="{{ url_for('admin.download_local_zip') }}" class="btn btn-success btn-sm">
+            <i class="bi bi-download me-1"></i> Скачать архив
+          </a>
+          <button class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#localRunModal">
+            <i class="bi bi-book me-1"></i> Открыть инструкцию
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-12 col-md-6 col-lg-4">
+      <div class="instruction-card">
+        <div class="icon-wrapper text-secondary">
+          <i class="bi bi-type"></i>
+        </div>
+        <h5>Редактирование текстов</h5>
+        <p>HTML‑оформление сообщений и новостей</p>
+        <div class="mt-auto d-grid gap-2">
+          <a href="{{ url_for('admin.settings_texts') }}" class="btn btn-outline-secondary btn-sm">
+            <i class="bi bi-chat-left-text me-1"></i> Открыть тексты
+          </a>
+          <button class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#textsAndNewsModal">
+            <i class="bi bi-book me-1"></i> Открыть инструкцию
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-12 col-md-6 col-lg-4">
+      <div class="instruction-card">
+        <div class="icon-wrapper text-danger">
+          <i class="bi bi-credit-card"></i>
+        </div>
+        <h5>Методы оплаты</h5>
+        <p>YooKassa, Platega, TG Star, CryptoBot, YooMoney</p>
+        <div class="mt-auto d-grid gap-2">
+          <a href="{{ url_for('admin.settings_general') }}#payments" class="btn btn-outline-secondary btn-sm">
+            <i class="bi bi-gear me-1"></i> Открыть настройки
+          </a>
+          <button class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#paymentsGuideModal">
+            <i class="bi bi-book me-1"></i> Открыть инструкцию
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-12 col-md-6 col-lg-4">
+      <div class="instruction-card">
+        <div class="icon-wrapper text-success">
+          <i class="bi bi-globe2"></i>
+        </div>
+        <h5>Обновление сертификата</h5>
+        <p>Замена домена и обновление SSL</p>
+        <div class="mt-auto">
+          <button class="btn btn-outline-primary w-100 btn-sm" data-bs-toggle="modal" data-bs-target="#updomainGuideModal">
+            <i class="bi bi-book me-1"></i> Открыть инструкцию
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-12 col-md-6 col-lg-4">
+      <div class="instruction-card">
+        <div class="icon-wrapper text-danger">
+          <i class="bi bi-play-circle"></i>
+        </div>
+        <h5>Приветственное видео</h5>
+        <p>Добавление видео для триала пользователей</p>
+        <div class="mt-auto">
+          <button class="btn btn-outline-primary w-100 btn-sm" data-bs-toggle="modal" data-bs-target="#welcomeVideoModal">
+            <i class="bi bi-book me-1"></i> Открыть инструкцию
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-12 col-md-6 col-lg-4">
+      <div class="instruction-card">
+        <div class="icon-wrapper text-warning">
+          <i class="bi bi-key"></i>
+        </div>
+        <h5>Конфигуратор ключа</h5>
+        <p>Использование шаблонов ключей вместо запросов к 3XUI</p>
+        <div class="mt-auto">
+          <button class="btn btn-outline-primary w-100 btn-sm" data-bs-toggle="modal" data-bs-target="#keyTemplateModal">
+            <i class="bi bi-book me-1"></i> Открыть инструкцию
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-12 col-md-6 col-lg-4">
+      <div class="instruction-card">
+        <div class="icon-wrapper text-info">
+          <i class="bi bi-window-sidebar"></i>
+        </div>
+        <h5>Настройка сайта</h5>
+        <p>Шаблон инструкции по установке сайта (website.html)</p>
+        <div class="mt-auto">
+          <a href="/{{ current_secret_path }}/static/website.html" target="_blank" class="btn btn-outline-info w-100 btn-sm">
+            <i class="bi bi-box-arrow-up-right me-1"></i> Открыть редактор
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+  <!-- Modal: Updomain Guide -->
+  <div class="modal fade" id="updomainGuideModal" tabindex="-1" aria-labelledby="updomainGuideModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="updomainGuideModalLabel"><i class="bi bi-globe2 me-2"></i>Обновление сертификата / замена домена — подробная инструкция</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
+        </div>
+        <div class="modal-body">
+          <div class="alert alert-info" role="alert">
+            Скрипт <code>updomain.sh</code> автоматически подготовит окружение, запросит/обновит сертификаты (Let’s Encrypt) и перезапустит службы. Если порт 80 закрыт, он будет временно открыт для валидации certbot.
+          </div>
+
+          <h6 class="mb-2">1) Подготовка</h6>
+          <ul>
+            <li>Проверьте DNS A‑запись нового домена — должна указывать на IP этого сервера.</li>
+            <li>Убедитесь, что домен <em>резолвится</em> и отвечает на <code>ping</code>.</li>
+            <li>Убедитесь, что внешний порт <code>80/tcp</code> доступен из интернета (на время валидации).</li>
+          </ul>
+
+          <h6 class="mb-2">2) Вариант А — только обновить сертификат текущего домена</h6>
+          <div class="mb-2 small text-muted">Если домен не меняется, достаточно обновить сертификаты. При обновлении сертификата достаточно ввести действующий домен бота.</div>
+          <pre class="bg-body-tertiary p-3 rounded border position-relative"><code id="cmd-renew">cd /root/bot/
+chmod +x updomain.sh
+./updomain.sh</code><button type="button" class="btn btn-sm btn-outline-secondary position-absolute" style="top:8px; right:8px" data-copy-target="#cmd-renew">Копировать</button></pre>
+
+          <h6 class="mb-2 mt-4">3) Вариант B — смена домена</h6>
+          <div class="row g-2 align-items-end">
+            <div class="col-12 col-md-6">
+              <label class="form-label">Текущий домен</label>
+              <input type="text" class="form-control" id="oldDomain" placeholder="old.example.com">
+            </div>
+            <div class="col-12 col-md-6">
+              <label class="form-label">Новый домен</label>
+              <input type="text" class="form-control" id="newDomain" placeholder="new.example.com">
+            </div>
+          </div>
+          <div class="form-text mb-2">Скрипт запросит подтверждение и проведёт все шаги автоматически.</div>
+          <pre class="bg-body-tertiary p-3 rounded border position-relative"><code id="cmd-change">cd /root/bot/
+chmod +x updomain.sh
+./updomain.sh</code><button type="button" class="btn btn-sm btn-outline-secondary position-absolute" style="top:8px; right:8px" data-copy-target="#cmd-change">Копировать</button></pre>
+          <div class="small text-muted">Примечание: если скрипт поддерживает параметры доменов, укажите их согласно подсказкам скрипта.</div>
+
+          <h6 class="mb-2 mt-4">4) После выполнения</h6>
+          <ul>
+            <li>Перезапустите прокси/веб‑службы, если скрипт не сделал это сам (обычно делает).</li>
+            <li>Проверьте открытие <code>https://новый‑домен/</code> в браузере (сертификат должен быть валиден).</li>
+            <li>Сообщите пользователям о новой ссылке подписки. Старая перестанет работать при смене домена.</li>
+          </ul>
+
+          <div class="alert alert-warning" role="alert">
+            В случае ошибок проверьте логи certbot и nginx, а также корректность DNS A‑записи. Частая причина — домен ещё не обновился у DNS‑провайдера (подождите 5–15 минут).
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Закрыть</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  try {
+    if (location.hash === '#changeSecretPathModal') {
+      var modalEl = document.getElementById('changeSecretPathModal');
+      if (modalEl) {
+        var modal = new bootstrap.Modal(modalEl);
+        modal.show();
+      }
+    }
+  } catch (e) {
+    // ignore
+  }
+
+  // Copy buttons in Updomain modal
+  document.querySelectorAll('[data-copy-target]').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var targetSel = this.getAttribute('data-copy-target');
+      try {
+        var el = document.querySelector(targetSel);
+        if (!el) return;
+        var text = el.textContent || el.innerText || '';
+        navigator.clipboard.writeText(text.trim());
+        this.textContent = 'Скопировано';
+        var self = this;
+        setTimeout(function(){ self.textContent = 'Копировать'; }, 1500);
+      } catch(e){}
+    });
+  });
+});
+</script>
+
+
+<!-- Modal: Change Secret Path -->
+<div class="modal fade" id="changeSecretPathModal" tabindex="-1" aria-labelledby="changeSecretPathModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="changeSecretPathModalLabel">
+          <i class="bi bi-shield-lock me-2"></i>Смена секретного пути входа в админку
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
+      </div>
+      <div class="modal-body">
+        <ol class="ps-3">
+          <li class="mb-3">
+            В веб-админке в разделе <strong>Настройки → Основные</strong> найдите параметр
+            <div class="mt-2">
+              <code>admin_secret_path</code><br>
+              <span class="text-muted">Секретный путь для входа в админку</span>
+            </div>
+            <div class="mt-2">
+              Укажите желаемое значение, например: <code>GfdyUiPosd</code>
+            </div>
+            <div class="mt-2">
+              Нажмите кнопку <strong>Сохранить</strong>.
+            </div>
+          </li>
+          <li class="mb-3">
+            На сервере откройте в текстовом редакторе файл
+            <code>/etc/nginx/conf.d/xuiweb.conf</code>
+          </li>
+          <li class="mb-3">
+            В /admin123/ измените на указанный вами ранее в admin_secret_path . Было:
+            <pre class="bg-body-tertiary p-3 rounded border"><code>location /admin123/ 
+    proxy_pass http://REDACTED_CONFIG_VALUE:8181/admin123/;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+}</code></pre>
+            Стало (подставьте свой путь, пример ниже):
+            <pre class="bg-body-tertiary p-3 rounded border"><code>location /GfdyUiPosd/ 
+    proxy_pass http://REDACTED_CONFIG_VALUE:8181/GfdyUiPosd/;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+}</code></pre>
+          </li>
+          <li class="mb-3">
+            Перезагрузите сервер полностью.
+          </li>
+          <li>
+            После перезагрузки веб-админка будет доступна по адресу:
+            <div class="mt-2">
+              <code>https://вашдомен.ru/GfdyUiPosd/</code>
+            </div>
+          </li>
+        </ol>
+        <div class="alert alert-info mt-3" role="alert">
+          Текущий секретный путь сейчас: <code>/{{ current_secret_path }}/</code>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Закрыть</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Payments Guide -->
+<div class="modal fade" id="paymentsGuideModal" tabindex="-1" aria-labelledby="paymentsGuideModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="paymentsGuideModalLabel">
+          <i class="bi bi-credit-card me-2"></i>Инструкция: методы оплаты
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
+      </div>
+      <div class="modal-body">
+        <div class="alert alert-info" role="alert">
+          Включение/выключение методов оплаты и ввод ключей выполняется в разделе <em>Настройки → Основные → Методы оплаты</em>.
+        </div>
+
+        <h6 class="mt-2">1) YooKassa</h6>
+        <ol class="ps-3">
+          <li>Зарегистрируйте магазин в YooKassa. В личном кабинете получите <strong>Shop ID</strong> и <strong>Secret Key</strong>.</li>
+          <li>В личном кабинете YooKassa перейдите в раздел <strong>Настройки → HTTP Уведомления</strong> и добавьте URL:
+            <div class="mt-2">
+              <code>https://доменбота.ru/yookassa/webhook</code>
+            </div>
+            <div class="text-muted small mt-1">Рекомендуется отметить все галочки для типов уведомлений.</div>
+          </li>
+          <li>В админке откройте <em>Настройки → Основные → Методы оплаты</em> и заполните поля:
+            <ul>
+              <li><code>yookassa_shop_id</code> — ID магазина</li>
+              <li><code>yookassa_secret_key</code> — секретный ключ</li>
+            </ul>
+          </li>
+          <li>Включите переключатель «Показывать метод оплаты YooKassa».</li>
+          <li>Сохраните настройки. Теперь при оплате пользователю будет предложен YooKassa.</li>
+        </ol>
+
+        <h6 class="mt-3">2) Platega</h6>
+        <ol class="ps-3">
+          <li>Перейдите на сайт Platega и зарегистрируйтесь.</li>
+          <li>Свяжитесь с менеджером для получения ключей доступа:
+            <ul>
+              <li><code>Platega: MerchantId</code> — ID мерчанта</li>
+              <li><code>Platega: API Secret</code> — секретный ключ API</li>
+            </ul>
+          </li>
+          <li>После успешного получения ключей добавьте вебхук (Callback URL) в личном кабинете Platega:
+            <div class="mt-2">
+              <code>https://доменбота.ru/platega/callback</code>
+            </div>
+            <div class="text-muted small mt-1">Замените домен на ваш собственный, если используете другой.</div>
+          </li>
+          <li>В админке откройте <em>Настройки → Основные → Методы оплаты</em> и заполните полученные ключи.</li>
+          <li>Настройте методы оплаты в поле <code>platega_enabled_methods</code>:
+            <div class="mt-2">
+              <div class="small text-muted mb-1">Доступные методы (JSON массив):</div>
+              <ul class="small mb-2">
+                <li><code>2</code> — СБП</li>
+                <li><code>10</code> — Карты RUB</li>
+                <li><code>11</code> — Карточный эквайринг</li>
+                <li><code>12</code> — Международный эквайринг</li>
+                <li><code>13</code> — Криптовалюта</li>
+              </ul>
+              <div class="small text-muted mb-1">Примеры:</div>
+              <ul class="small mb-0">
+                <li>Только СБП: <code>[2]</code></li>
+                <li>СБП и Карты RUB: <code>[2, 10]</code></li>
+              </ul>
+            </div>
+            <div class="alert alert-warning mt-2 mb-0 py-2 px-3" style="font-size: 0.875rem;">
+              <strong>⚠️ Внимание:</strong> Изменение набора методов Platega выполняется через персонального менеджера. Если нужен новый метод, просто напишите ему.
+            </div>
+          </li>
+          <li>Включите переключатель «Показывать метод оплаты Platega».</li>
+          <li>Сохраните настройки. Теперь при оплате пользователю будет предложен Platega.</li>
+        </ol>
+
+        <h6 class="mt-3">3) TG Star (звёзды Telegram)</h6>
+        <div class="mb-2">
+          Ничего дополнительно настраивать не требуется — платеж идёт звёздами с баланса в Telegram, поступления — на баланс бота. Просто включите метод «TG Star» в настройках.
+        </div>
+
+        <h6 class="mt-3">4) CryptoBot</h6>
+        <ol class="ps-3">
+          <li>Откройте бота <a href="https://t.me/CryptoBot" target="_blank" rel="noopener">@CryptoBot</a> → <strong>Crypto Pay</strong> → <strong>Создать приложение</strong> → получите <strong>API Token</strong>.</li>
+          <li>В админке укажите <code>cryptobot_token</code> и включите «Показывать метод оплаты CryptoBot».</li>
+          <li>Сохраните. Счета создаются ботом автоматически, статус проверяется в фоне и по кнопке «Проверить платеж».</li>
+        </ol>
+
+        <h6 class="mt-3">5) YooMoney</h6>
+        <div class="mb-2">Поддерживаются P2P платежи и карта. Настройка включает OAuth‑токен и HTTP‑уведомления (webhook).</div>
+        <div class="alert alert-warning" role="alert">
+          Важно: настройка YooMoney может быть сложной для неопытных пользователей и требует дополнительного изучения (документация YooMoney, руководства и видео на YouTube).
+        </div>
+        <ol class="ps-3">
+          <li>
+            Создайте OAuth‑приложение в YooMoney:
+            <div class="mt-1"><a href="https://yoomoney.ru/settings/oauth-services" target="_blank" rel="noopener">Настройки OAuth‑сервисов</a></div>
+          </li>
+          <li class="mt-2">Сформируйте ссылку авторизации (в браузере):
+            <pre class="bg-body-tertiary p-3 rounded border"><code>https://yoomoney.ru/oauth/authorize?client_id=CLIENT_ID&response_type=code&redirect_uri=REDIRECT_URI&scope=account-info operation-history operation-details payment-shop</code></pre>
+            После логина и подтверждения прав скопируйте параметр <code>code</code> из адресной строки.
+          </li>
+          <li>Обменяйте code на токен (в <b>cmd.exe</b>, не PowerShell):
+            <pre class="bg-body-tertiary p-3 rounded border"><code>curl -X POST https://yoomoney.ru/oauth/token ^
+-H "Content-Type: application/x-www-form-urlencoded" ^
+-d "code=ВАШ_CODE&client_id=ВАШ_CLIENT_ID&grant_type=authorization_code&redirect_uri=ВАШ_REDIRECT_URI"</code></pre>
+            В ответе будет <code>access_token</code> — это и есть <strong>yoomoney_token</strong>.
+          </li>
+          <li>В админке заполните поля:
+            <ul>
+              <li><code>yoomoney_token</code> — OAuth токен</li>
+              <li><code>yoomoney_account</code> — номер вашего кошелька YooMoney</li>
+              <li><code>yoomoney_notification_secret</code> — секрет для верификации уведомлений</li>
+            </ul>
+          </li>
+          <li>Настройте HTTP‑уведомления (webhook) в YooMoney:
+            <div><a href="https://yoomoney.ru/transfer/myservices/http-notification?lang=ru" target="_blank" rel="noopener">Страница настроек HTTP‑уведомлений</a></div>
+            <ul>
+              <li>Активируйте переключатель <strong>"Отправлять HTTP-уведомления"</strong></li>
+              <li>Укажите URL: <code>https://доменбота.ru/yoomoney/</code></li>
+            </ul>
+          </li>
+          <li>Убедитесь, что ваш веб‑сервер проксирует <code>/yoomoney/</code> на локальный сервис (по умолчанию aiohttp слушает на 8081). Например: <code>REDACTED_CONFIG_VALUE:8081/yoomoney</code>.</li>
+          <li>Включите переключатель «Показывать метод оплаты YooMoney» и сохраните.</li>
+        </ol>
+
+        <div class="alert alert-secondary" role="alert">
+          Подсказка: для тестирования платежей можно включать/выключать методы оплаты в настройках и проверять кнопки в боте в разделе оплаты.
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Закрыть</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Migration Guide убрано - миграция больше не используется -->
+
+<!-- Modal: Welcome Video Guide -->
+<div class="modal fade" id="welcomeVideoModal" tabindex="-1" aria-labelledby="welcomeVideoModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="welcomeVideoModalLabel">
+          <i class="bi bi-play-circle me-2"></i>Инструкция: приветственное видео для триала
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
+      </div>
+      <div class="modal-body">
+        <div class="alert alert-info mb-3" role="alert">
+          <strong>ℹ️ Как это работает:</strong> Видео автоматически отображается в приветственном сообщении при выдаче триала пользователю. 
+          Для обновления видео достаточно заменить файл на сервере.
+        </div>
+
+        <h6 class="mb-2">1) Подготовка видео файла</h6>
+        <ul>
+          <li>Подготовьте видео файл в формате <code>MP4</code></li>
+          <li><strong>Рекомендуемый размер:</strong> не более 7-10 МБ для быстрой загрузки у клиента</li>
+          <li>Используйте сжатие видео для уменьшения размера файла (например, через онлайн-конвертеры или видеоредакторы)</li>
+        </ul>
+
+        <h6 class="mb-2 mt-4">2) Загрузка на сервер</h6>
+        <ol>
+          <li class="mb-2">Подключитесь к серверу по SSH</li>
+          <li class="mb-2">Загрузите видео файл на сервер в директорию <code>/root/bot/</code></li>
+          <li class="mb-2">Переименуйте файл в <code>ins.mp4</code> (если он имеет другое имя)</li>
+        </ol>
+
+        <div class="bg-body-tertiary p-3 rounded border mb-3">
+          <div class="fw-semibold mb-2">Пример команд для загрузки:</div>
+          <pre class="mb-2"><code># Через SCP (с локального компьютера)
+scp /путь/к/видео.mp4 root@ваш_сервер:/root/bot/ins.mp4
+
+# Или через SFTP клиент (FileZilla, WinSCP и т.д.)
+# Загрузите файл в /root/bot/ и переименуйте в ins.mp4</code></pre>
+          
+          <div class="fw-semibold mb-2 mt-3">Проверка наличия файла:</div>
+          <pre class="mb-0"><code># На сервере выполните:
+ls -lh /root/bot/ins.mp4
+
+# Должен отобразиться файл с размером (например: 8.5M)</code></pre>
+        </div>
+
+        <h6 class="mb-2 mt-4">3) Обновление видео</h6>
+        <p>Для обновления видео просто замените существующий файл <code>ins.mp4</code> новым. 
+        Старый файл будет автоматически перезаписан, и новое видео начнёт отображаться для новых пользователей, получающих триал.</p>
+
+        <div class="alert alert-warning mb-0" role="alert">
+          <strong>⚠️ Важно:</strong>
+          <ul class="mb-0 mt-2">
+            <li>Файл должен находиться строго по пути <code>/root/bot/ins.mp4</code></li>
+            <li>Формат файла должен быть <code>MP4</code></li>
+            <li>Рекомендуется размер не более 7-10 МБ для оптимальной скорости загрузки</li>
+            <li>Видео отображается только при выдаче триала, не при продлении подписки</li>
+          </ul>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Закрыть</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Key Template Guide -->
+<div class="modal fade" id="keyTemplateModal" tabindex="-1" aria-labelledby="keyTemplateModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="keyTemplateModalLabel">
+          <i class="bi bi-key me-2"></i>Инструкция: конфигуратор ключа
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
+      </div>
+      <div class="modal-body">
+        <div class="alert alert-info mb-3" role="alert">
+          <strong>ℹ️ Как это работает:</strong> При включении опции "Использовать конфигуратор ключа" запрос к 3XUI API по адресу 
+          <code>{public_host}:{public_port}/{sub_path_prefix}/{UUID}</code> больше не выполняется. 
+          Вместо этого используются ключи, сгенерированные из шаблона с автоматической заменой переменных.
+        </div>
+
+        <h6 class="mb-2">Доступные переменные</h6>
+        <ul>
+          <li><code>[UUID]</code> — UUID клиента (заменяется автоматически при генерации ключа)</li>
+          <li><code>[Email]</code> — Email клиента (заменяется автоматически при генерации ключа)</li>
+          <li><code>[Severname]</code> — Имя сервера в URL-encoded формате (заменяется автоматически)</li>
+          <li><code>[EndDate]</code> — Остаток до окончания: 15д 3ч 12м (только при наличии данных подписки)</li>
+          <li><code>[Balancer]</code> — Специальный маркер для балансируемых серверов. Если строка начинается с <code>[Balancer]</code>, 
+            этот сервер полностью игнорируется системой (не запрашивается у 3XUI API и не отображается в списке серверов подписки). 
+            Используется для серверов, которые участвуют только в балансировке через основной сервер.</li>
+        </ul>
+
+        <h6 class="mb-2 mt-4">Множественные ключи</h6>
+        <p>Каждая строка в текстовом поле = отдельный ключ. Можно указать несколько ключей для разных IP/доменов. 
+        При генерации подписки все ключи будут добавлены в список серверов.</p>
+
+        <h6 class="mb-2 mt-4">Случайный выбор ключа</h6>
+        <p>При включенном режиме "Случайный выбор ключа" (is_balancer) из всех ключей шаблона будет случайно выбран только один 
+        при каждом запросе подписки.</p>
+
+        <div class="bg-body-tertiary p-3 rounded border mb-3">
+          <div class="fw-semibold mb-2">Примеры использования:</div>
+          
+          <div class="mb-3">
+            <div class="fw-semibold mb-1">1. Обычный ключ:</div>
+            <pre class="mb-1"><code>REDACTED_SUBSCRIPTION_URI Нидерланды</code></pre>
+            <small class="text-muted">Обычный ключ с автоматической заменой UUID и имени сервера</small>
+          </div>
+
+          <div class="mb-3">
+            <div class="fw-semibold mb-1">2. Второй ключ для того же сервера (альтернативный домен/IP):</div>
+            <pre class="mb-1"><code>REDACTED_SUBSCRIPTION_URI Нидерланды</code></pre>
+            <small class="text-muted">Второй ключ для того же сервера (альтернативный домен/IP)</small>
+          </div>
+
+          <div class="mb-3">
+            <div class="fw-semibold mb-1">3. Балансируемый сервер:</div>
+            <pre class="mb-1"><code>[Balancer]REDACTED_SUBSCRIPTION_URI Нидерланды</code></pre>
+            <small class="text-muted">Балансируемый сервер (будет игнорироваться, используется только через основной сервер с включенным "Случайный выбор ключа")</small>
+          </div>
+        </div>
+
+        <div class="alert alert-info mb-0" role="alert">
+          <strong>💡 Важно:</strong>
+          <ul class="mb-0 mt-2">
+            <li>Строки с маркером <code>[Balancer]</code> полностью игнорируются и не попадают в подписку.</li>
+            <li>Для обновления ключей достаточно изменить шаблон в настройках сервера — изменения применятся сразу для новых запросов подписки.</li>
+          </ul>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Закрыть</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Texts and News HTML Guide -->
+<div class="modal fade" id="textsAndNewsModal" tabindex="-1" aria-labelledby="textsAndNewsModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="textsAndNewsModalLabel">
+          <i class="bi bi-type me-2"></i>Редактирование текстов и отправка новостей — HTML‑теги
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
+      </div>
+      <div class="modal-body">
+        <p class="mb-3">Чтобы красиво оформить сообщения в боте и в рассылках, используйте HTML‑теги. Поддерживаются: <code>b</code>, <code>strong</code>, <code>i</code>, <code>em</code>, <code>u</code>, <code>ins</code>, <code>s</code>, <code>strike</code>, <code>del</code>, <code>code</code>, <code>pre</code>, <code>a</code>, <code>tg-spoiler</code>, <code>blockquote</code>.</p>
+        <div class="alert alert-info">Поддержка HTML распространяется на: тексты в разделе «Тексты» и контент рассылок (новости). Перед отправкой новости HTML автоматически очищается от неподдерживаемых конструкций.</div>
+
+        <div class="row g-3">
+          <div class="col-12 col-md-6">
+            <div class="p-3 border rounded-3 h-100">
+              <div class="fw-semibold mb-2">🎯 Примеры тегов</div>
+              <div class="small text-muted mb-2">Нажмите, чтобы скопировать</div>
+              <pre class="bg-body-tertiary p-3 rounded border mb-2"><code>&lt;b&gt;Жирный&lt;/b&gt;
+&lt;i&gt;Курсив&lt;/i&gt;
+&lt;s&gt;Зачёркнуто&lt;/s&gt;
+&lt;u&gt;Подчёркнуто&lt;/u&gt;
+&lt;code&gt;код&lt;/code&gt;
+&lt;blockquote&gt;Цитата&lt;/blockquote&gt;
+&lt;tg-spoiler&gt;Скрытый текст&lt;/tg-spoiler&gt;
+&lt;a href="https://example.com"&gt;Ссылка&lt;/a&gt;</code></pre>
+              <div class="text-muted small">Можно комбинировать: например, <code>&lt;i&gt;&lt;b&gt;Жирный курсив&lt;/b&gt;&lt;/i&gt;</code></div>
+            </div>
+          </div>
+          <div class="col-12 col-md-6">
+            <div class="p-3 border rounded-3 h-100">
+              <div class="fw-semibold mb-2">🧩 Как это выглядит</div>
+              <div>Внимание! Акция <b>до 25 числа</b></div>
+              <div><i>Курсив</i> и <b>жирный</b> вместе</div>
+              <div><s>Зачёркнуто</s>, <u>подчёркнуто</u></div>
+              <div><code>код</code></div>
+              <blockquote>Цитата</blockquote>
+              <div><tg-spoiler>Скрытый текст</tg-spoiler></div>
+              <div><a href="https://site.ru">Сайт</a></div>
+            </div>
+          </div>
+        </div>
+
+        <hr class="my-4">
+
+        <div class="row g-3">
+          <div class="col-12 col-lg-6">
+            <div class="p-3 border rounded-3 h-100">
+              <div class="fw-semibold mb-2">🛠 Редактирование текстов (Настройки → Тексты)</div>
+              <ul class="mb-2">
+                <li><code>text_welcome_message</code>: Приветствие пользователя. Пример:
+                  <pre class="bg-body-tertiary p-3 rounded border"><code>Добро пожаловать, &lt;b&gt;{user_name}&lt;/b&gt; в {project_name}! 🎉</code></pre>
+                </li>
+                <li><code>text_REDACTED_CONFIG_VALUE_info</code>: Информация о подписке. Пример:
+                  <pre class="bg-body-tertiary p-3 rounded border"><code>Статус: &lt;b&gt;{status}&lt;/b&gt;\nДействует до: &lt;code&gt;{expiry_date}&lt;/code&gt;\nЛимит устройств: &lt;b&gt;{limit_ip}&lt;/b&gt;\n&lt;a href="{sub_link}"&gt;Страница подписки&lt;/a&gt;</code></pre>
+                  <small class="text-muted">Плейсхолдеры: <code>{status}</code>, <code>{expiry_date}</code>, <code>{limit_ip}</code>, <code>{traffic}</code>, <code>{sub_link}</code> (ссылка <code>sub_page_url/sub/&lt;uuid&gt;</code>, пусто если нет URL или UUID)</small>
+                </li>
+                <li><code>text_trial_success</code>: Успешная выдача триала. Пример:
+                  <pre class="bg-body-tertiary p-3 rounded border"><code>🎁 Триал на &lt;b&gt;{days}&lt;/b&gt; дней выдан!\n📅 Действует до: &lt;code&gt;{expiry_date}&lt;/code&gt;</code></pre>
+                </li>
+                <li><code>text_referral_program</code>: Реферальная программа. Пример:
+                  <pre class="bg-body-tertiary p-3 rounded border"><code>Приглашайте друзей и получайте бонусы!\nВаш ID: &lt;code&gt;{user_id}&lt;/code&gt;</code></pre>
+                </li>
+              </ul>
+              <div class="alert alert-warning small mb-0">Используйте фигурные скобки {placeholders} строго по назначению. Неверные или отсутствующие плейсхолдеры могут привести к ошибкам форматирования.</div>
+            </div>
+          </div>
+          <div class="col-12 col-lg-6">
+            <div class="p-3 border rounded-3 h-100">
+              <div class="fw-semibold mb-2">📢 Отправка новости (через Пользователи)</div>
+              <ol class="mb-2">
+                <li>Выберите получателей на странице «Пользователи».</li>
+                <li>Нажмите «Отправить новость», вставьте текст с HTML‑оформлением.</li>
+                <li>При необходимости добавьте кнопки «Продлить» и «Реферальная программа».</li>
+                <li>Отправьте — система разошлёт сообщения параллельно.</li>
+              </ol>
+              <div class="mb-2">Пример текста новости:
+                <pre class="bg-body-tertiary p-3 rounded border"><code>🔥 &lt;b&gt;Обновление сервиса&lt;/b&gt;\n
+✅ Теперь доступна &lt;u&gt;авторегистрация&lt;/u&gt; и &lt;b&gt;новые локации&lt;/b&gt;!\n
+Подробнее: &lt;a href="https://example.com"&gt;сайт&lt;/a&gt;</code></pre>
+              </div>
+              <div class="alert alert-info small mb-0">Перед отправкой HTML очищается: поддерживаются только безопасные теги. Списки и заголовки автоматически приводятся к читаемому виду.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="alert alert-secondary mt-3" role="alert">
+          <div class="fw-semibold mb-1">Как потренироваться</div>
+          <ul class="mb-0">
+            <li>Выберите только себя в списке «Пользователи» и отправьте новость — так вы увидите, как сообщение придёт вам в Telegram.</li>
+            <li>Или разверните бота локально по инструкции «Запуск бота на PC (Windows 10+)» на этой странице и тестируйте рассылки в безопасной среде.</li>
+          </ul>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Закрыть</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Local Run on Windows -->
+<div class="modal fade" id="localRunModal" tabindex="-1" aria-labelledby="localRunModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="localRunModalLabel">
+          <i class="bi bi-pc-display me-2"></i>Запуск бота на PC (Windows 10+)
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
+      </div>
+      <div class="modal-body">
+        <ol class="ps-3">
+          <li class="mb-3">
+            Скачайте и установите Python 3.9+.
+            <div class="mt-2">
+              <a href="https://www.python.REDACTED_SECRET_VALUE/" target="_blank" rel="noopener noreferrer">Скачать Python 3.12.3</a>
+            </div>
+            <ul class="mt-2">
+              <li>При установке поставьте галочку: <strong>Add Python.exe to PATH</strong></li>
+              <li>Нажмите <strong>Install Now</strong></li>
+            </ul>
+          </li>
+          <li class="mb-3">
+            Скачайте архив локального запуска и распакуйте.
+            <div class="mt-2">
+              <a href="{{ url_for('admin.download_local_zip') }}">3xuistorelocal.zip</a>
+            </div>
+          </li>
+          <li class="mb-3">
+            В исходный код, в папку <code>bot</code>, добавьте два файла: <code>install_3xuistore.bat</code> и <code>start.bat</code>.
+            <div class="text-muted">(Можно запускать прямо с рабочего стола)</div>
+          </li>
+          <li class="mb-3">
+            Запустите <code>install_3xuistore.bat</code> и дождитесь окончания установки.
+          </li>
+          <li class="mb-3">
+            Запустите <code>start.bat</code>.
+          </li>
+          <li class="mb-3">
+            Готово — бот запущен локально.
+            <div class="mt-2">
+              Веб‑админка: <code>http://REDACTED_CONFIG_VALUE:8181/admin123/</code>
+            </div>
+            <div class="mt-2">
+              Страница автоподключения: <code>REDACTED_CONFIG_VALUE/sub/вашuuid</code>
+              <div class="text-muted">Скопируйте ваш UUID из раздела «Пользователи» и замените <code>вашuuid</code> в ссылке.</div>
+            </div>
+          </li>
+        </ol>
+
+        <div class="alert alert-warning" role="alert">
+          Автоподключение на ПК не работает — клиентским приложениям требуется HTTPS.
+        </div>
+
+        <div class="alert alert-info" role="alert">
+          Создайте тестового бота в Telegram и добавьте его токен в веб‑админку. После этого закройте все окна Command Prompt и запустите всё заново — бот заработает в Telegram.
+        </div>
+
+        <div class="alert alert-secondary" role="alert">
+          Можно добавлять сервера — они будут работать и создавать клиентов. Но кнопка «Подключиться» в боте не будет работать, так как запуск локальный.
+        </div>
+
+        <div class="alert alert-danger" role="alert">
+          Не вставляйте сюда токен вашего основного бота! Используйте только тестового.
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Закрыть</button>
+      </div>
+    </div>
+  </div>
+ 
+{% endblock %}

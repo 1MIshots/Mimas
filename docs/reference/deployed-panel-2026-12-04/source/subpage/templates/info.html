@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="ru" class="theme-dark dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>{{ project_name }} — {{ info.meta.pageTitle or 'О подписке' }}</title>
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+    <link rel="stylesheet" href="/static/vendor/inter.css">
+    <link rel="stylesheet" href="/static/css/tailwind-built.css">
+    <script src="/static/telegram-web-app.js"></script>
+</head>
+<body class="bg-apple-bgLight dark:bg-[#09090B] text-black dark:text-white antialiased min-h-screen pb-12">
+    <div class="sub-bg-glow" aria-hidden="true"></div>
+    <div id="toast-container" class="fixed bottom-0 left-0 right-0 z-[9999] flex flex-col items-center gap-2 px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pointer-events-none"></div>
+
+    {% set sub = info.REDACTED_CONFIG_VALUE or {} %}
+    {% set is_active = sub.isActive %}
+    {% set dev_list = info.devices.get('items', []) if info.devices else [] %}
+    {% set has_devices_tab = info.devices and info.devices.enabled %}
+    {% set has_referral_tab = info.referral and (info.referral.linkBot or info.referral.linkSite) %}
+    {% set has_share_tab = info.share and info.share.enabled and info.share.REDACTED_CONFIG_VALUEUrl %}
+    {% set has_faq_tab = info.faq and info.faq|length > 0 %}
+    {% set has_renew_tab = info.renew and info.renew.url %}
+    {% set has_any_tab = has_devices_tab or has_referral_tab or has_share_tab or has_faq_tab or has_renew_tab %}
+
+    <div class="relative z-[1] w-full max-w-[520px] mx-auto pt-[calc(1rem+env(safe-area-inset-top))] px-4">
+        {# ── Шапка: сводка подписки (всегда видна) ── #}
+        <div class="premium-card animate-premiumIn rounded-[24px] p-3.5 mb-4">
+            <div class="flex justify-between items-start gap-3 pb-3 mb-3 border-b border-black/10 dark:border-white/10">
+                <div class="min-w-0 flex-1">
+                    <div class="text-[22px] font-extrabold tracking-tight truncate">{{ info.meta.pageTitle or 'О подписке' }}</div>
+                    {% if project_name %}
+                    <div class="text-[12px] text-apple-gray mt-0.5 truncate">{{ project_name }}</div>
+                    {% endif %}
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    {% if is_active %}
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-apple-green/15 text-apple-green text-[11px] font-bold uppercase tracking-wide">
+                        <span class="w-1.5 h-1.5 rounded-full bg-current animate-pulse"></span>Активна
+                    </span>
+                    {% else %}
+                    <span class="inline-flex items-center px-2.5 py-1 rounded-full bg-apple-red/15 text-apple-red text-[11px] font-bold uppercase tracking-wide">Неактивна</span>
+                    {% endif %}
+                    <div class="flex items-center bg-apple-control dark:bg-apple-controlDark rounded-full p-0.5">
+                        <button onclick="setTheme('theme-light')" id="btn-light" class="w-7 h-6 flex items-center justify-center rounded-full text-[12px]">☀️</button>
+                        <button onclick="setTheme('theme-dark')" id="btn-dark" class="w-7 h-6 flex items-center justify-center rounded-full text-[12px]">🌙</button>
+                    </div>
+                </div>
+            </div>
+
+            {% set show_device_stat = has_devices_tab and sub.limitIp and sub.limitIp > 0 %}
+            <div class="grid grid-cols-2 gap-2.5">
+                {% if show_device_stat %}
+                <div class="client-stat flex flex-col rounded-[16px] px-3 py-2">
+                    <span class="text-[11px] font-medium text-apple-gray uppercase tracking-wider mb-0.5">Устройства</span>
+                    <span class="font-semibold text-[15px] tabular-nums">{{ sub.deviceCount or 0 }} / {{ sub.limitIpDisplay }}</span>
+                </div>
+                {% endif %}
+                {% if sub.lastSubscriptionUpdate %}
+                <div class="client-stat flex flex-col rounded-[16px] px-3 py-2 {% if not show_device_stat %}col-span-2{% else %}text-right{% endif %}">
+                    <span class="text-[11px] font-medium text-apple-gray uppercase tracking-wider mb-0.5">{{ info.meta.lastUpdateLabel or 'Обновлялась подписка' }}</span>
+                    <span class="font-semibold text-[15px]" data-relative-time="{{ sub.lastSubscriptionUpdate }}">…</span>
+                </div>
+                {% endif %}
+
+                {% if is_active %}
+                <div class="status-panel flex flex-col col-span-2 rounded-[18px] p-3.5 mt-0.5">
+                    <div class="flex justify-between items-center">
+                        <div>
+                            <span class="text-[11px] font-medium text-apple-blue/80 dark:text-apple-teal/90 uppercase tracking-wider block mb-0.5">Осталось</span>
+                            <span class="inline-flex items-center gap-1.5 text-[18px] font-bold tabular-nums {% if sub.daysLeft is defined and sub.daysLeft <= 3 %}text-apple-orange{% endif %}">
+                                <svg class="w-[18px] h-[18px] shrink-0 opacity-80" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 8.25h18M5.25 19.5h13.5a1.5 1.5 0 001.5-1.5V7.5a1.5 1.5 0 00-1.5-1.5H5.25a1.5 1.5 0 00-1.5 1.5v10.5a1.5 1.5 0 001.5 1.5z"/></svg>
+                                {% if sub.daysLeft == 0 %}Менее 24 ч.{% else %}{{ sub.daysLeft }} дн.{% endif %}
+                            </span>
+                        </div>
+                        <div class="text-right">
+                            <span class="text-[11px] font-medium text-apple-blue/80 dark:text-apple-teal/90 uppercase tracking-wider block mb-0.5">Действует до</span>
+                            <span class="text-[14px] font-semibold">{{ sub.endDateMsk or '—' }}</span>
+                        </div>
+                    </div>
+                </div>
+                {% else %}
+                <div class="status-panel expired flex flex-col col-span-2 rounded-[18px] p-3.5 mt-0.5">
+                    <span class="text-[11px] font-medium text-apple-red/80 uppercase tracking-wider block mb-0.5">Статус</span>
+                    <span class="text-[16px] font-bold text-apple-red">Подписка истекла</span>
+                    {% if sub.endDateMsk %}<span class="text-[12px] text-apple-gray mt-1">{{ sub.endDateMsk }}</span>{% endif %}
+                </div>
+                {% endif %}
+            </div>
+
+            {% if sub.trafficLimitBytes and sub.trafficLimitBytes > 0 %}
+            <div class="mt-4" data-used="{{ sub.trafficUsedBytes }}" data-limit="{{ sub.trafficLimitBytes }}" id="traffic-block">
+                <div class="flex justify-between items-center mb-1.5">
+                    <span class="text-[13px] font-semibold">Трафик</span>
+                    <span id="traffic-percent" class="text-[13px] font-bold text-apple-gray">0%</span>
+                </div>
+                <div class="w-full h-2 bg-apple-control dark:bg-apple-controlDark rounded-full overflow-hidden">
+                    <div id="traffic-bar" class="h-full w-0 bg-apple-blue rounded-full transition-all duration-700"></div>
+                </div>
+                <div class="flex justify-between mt-1.5 text-[11px] font-medium text-apple-gray">
+                    <span>{{ sub.trafficUsed }}</span>
+                    <span>{{ sub.trafficLimit }}</span>
+                </div>
+            </div>
+            {% endif %}
+        </div>
+
+        {% if has_any_tab %}
+        {# ── Табы (как в кабинете сайта) ── #}
+        <div class="info-tabs-shell mb-4 sticky z-20" style="top: calc(0.5rem + env(safe-area-inset-top));">
+            <div class="info-tabs-scroll" role="tablist" aria-label="Разделы">
+                {% if has_renew_tab %}
+                <button type="button" class="info-tab" data-info-tab="renew" role="tab" aria-controls="info-section-renew" aria-selected="false" onclick="switchInfoTab('renew')">
+                    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7"><path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l2.5 2.5"/></svg>
+                    <span>Продлить</span>
+                </button>
+                {% endif %}
+                {% if has_devices_tab %}
+                <button type="button" class="info-tab" data-info-tab="devices" role="tab" aria-controls="info-section-devices" aria-selected="false" onclick="switchInfoTab('devices')">
+                    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 1.875H5.625c-1.036 0-1.875.84-1.875 1.875v17.25c0 1.035.84 1.875 1.875 1.875h12.75c1.035 0 1.875-.84 1.875-1.875V12.75m-7.5-3H18a2.25 2.25 0 012.25 2.25V21M10.5 1.875l7.5 7.5"/></svg>
+                    <span>Устройства</span>
+                </button>
+                {% endif %}
+                {% if has_referral_tab %}
+                <button type="button" class="info-tab" data-info-tab="referral" role="tab" aria-controls="info-section-referral" aria-selected="false" onclick="switchInfoTab('referral')">
+                    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7"><path stroke-linecap="round" stroke-linejoin="round" d="M18 18.72a9.094 9.094 0 003.741-.479 3 3 0 00-4.682-2.72m.94 3.198l.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0112 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 016 18.719m12 0a5.971 5.971 0 00-.941-3.197m0 0A5.995 5.995 0 0012 12.75a5.995 5.995 0 00-5.058 2.772m0 0a3 3 0 00-4.681 2.72 8.986 8.986 0 003.74.477m.94-3.197a5.971 5.971 0 00-.94 3.197M15 6.75a3 3 0 11-6 0 3 3 0 016 0zm6 3a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0zm-13.5 0a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0z"/></svg>
+                    <span>Рефералы</span>
+                </button>
+                {% endif %}
+                {% if has_share_tab %}
+                <button type="button" class="info-tab" data-info-tab="share" role="tab" aria-controls="info-section-share" aria-selected="false" onclick="switchInfoTab('share')">
+                    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7"><path stroke-linecap="round" stroke-linejoin="round" d="M7.217 10.907a2.25 2.25 0 100 3.186m0-3.186c.18.324.283.696.283 1.093s-.103.77-.283 1.093m0-3.186l9.566-5.314m-9.566 8.5l9.566 5.314m0 0a2.25 2.25 0 103.935 2.186 2.25 2.25 0 00-3.935-2.186zm0-13.814a2.25 2.25 0 103.933-2.185 2.25 2.25 0 00-3.933 2.185z"/></svg>
+                    <span>Поделиться</span>
+                </button>
+                {% endif %}
+                {% if has_faq_tab %}
+                <button type="button" class="info-tab" data-info-tab="faq" role="tab" aria-controls="info-section-faq" aria-selected="false" onclick="switchInfoTab('faq')">
+                    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7"><path stroke-linecap="round" stroke-linejoin="round" d="M9.879 7.519c1.171-1.025 3.071-1.025 4.242 0 1.172 1.025 1.172 2.687 0 3.712-.203.179-.43.326-.67.442-.745.361-1.45.999-1.45 1.827v.75M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9 5.25h.008v.008H12v-.008z"/></svg>
+                    <span>FAQ</span>
+                </button>
+                {% endif %}
+            </div>
+        </div>
+
+        {# ── Продление ── #}
+        {% if has_renew_tab %}
+        <div id="info-section-renew" data-info-section="renew" class="info-section premium-section rounded-[20px] overflow-hidden mb-4 p-4">
+            <p class="text-[11px] font-semibold uppercase tracking-widest text-apple-gray mb-3">Продление</p>
+            <a href="{{ info.renew.url }}" target="_blank" rel="noopener" class="press-row flex items-center gap-3 p-4 rounded-2xl bg-apple-blue/10 dark:bg-apple-blue/15 border border-apple-blue/20 active:opacity-90">
+                <div class="w-10 h-10 rounded-xl bg-apple-blue/15 flex items-center justify-center shrink-0">
+                    <svg class="w-5 h-5 text-apple-blue" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l2.5 2.5"/></svg>
+                </div>
+                <div class="flex-1 min-w-0">
+                    <p class="text-[14px] font-semibold">{{ info.renew.label or 'Продлить подписку' }}</p>
+                    <p class="text-[11px] text-apple-gray mt-0.5">Перейти к оплате</p>
+                </div>
+                <span class="text-[20px] text-apple-gray shrink-0">›</span>
+            </a>
+        </div>
+        {% endif %}
+
+        {# ── Устройства ── #}
+        {% if has_devices_tab %}
+        {% set dev_hidden_count = dev_list|length - 3 if dev_list|length > 3 else 0 %}
+        <div id="info-section-devices" data-info-section="devices" class="info-section premium-section rounded-[20px] overflow-hidden mb-4">
+            <div class="px-4 py-3 border-b border-black/10 dark:border-white/10 flex items-center justify-between gap-2">
+                <div>
+                    <p class="text-[11px] font-semibold uppercase tracking-widest text-apple-gray">Устройства</p>
+                    <p class="text-[14px] font-semibold mt-0.5">Подключённые устройства</p>
+                </div>
+                {% if dev_list %}
+                <span class="text-[11px] font-semibold text-apple-gray tabular-nums shrink-0">{{ dev_list|length }}{% if sub.limitIp and sub.limitIp > 0 %} / {{ sub.limitIp }}{% endif %}</span>
+                {% endif %}
+            </div>
+            {% if dev_list %}
+            <div class="px-2 py-1">
+                {% for dev in dev_list[:3] %}
+                <div class="device-row px-3 py-3 flex items-center gap-3">
+                    <div class="w-9 h-9 rounded-xl bg-black/5 dark:bg-white/10 flex items-center justify-center shrink-0 text-[11px] font-bold text-apple-gray">{{ (dev.os or '?')[:2] | upper }}</div>
+                    <div class="flex-1 min-w-0">
+                        <p class="text-[13px] font-semibold truncate">{{ dev.model or dev.os or 'Устройство' }}</p>
+                        <p class="text-[11px] text-apple-gray truncate">{% if dev.os %}{{ dev.os }}{% if dev.osVersion %} {{ dev.osVersion }}{% endif %}{% endif %}</p>
+                    </div>
+                    {% if dev.accessTime %}
+                    <div class="text-right shrink-0 max-w-[42%]">
+                        <p class="text-[10px] text-apple-gray/80 uppercase tracking-wide leading-none mb-0.5">Обновлялась</p>
+                        <span class="text-[11px] text-apple-gray font-medium" data-relative-time="{{ dev.accessTime }}">…</span>
+                    </div>
+                    {% endif %}
+                </div>
+                {% endfor %}
+                {% if dev_hidden_count > 0 %}
+                <div id="devices-more" class="devices-more">
+                    {% for dev in dev_list[3:] %}
+                    <div class="device-row px-3 py-3 flex items-center gap-3">
+                        <div class="w-9 h-9 rounded-xl bg-black/5 dark:bg-white/10 flex items-center justify-center shrink-0 text-[11px] font-bold text-apple-gray">{{ (dev.os or '?')[:2] | upper }}</div>
+                        <div class="flex-1 min-w-0">
+                            <p class="text-[13px] font-semibold truncate">{{ dev.model or dev.os or 'Устройство' }}</p>
+                            <p class="text-[11px] text-apple-gray truncate">{% if dev.os %}{{ dev.os }}{% if dev.osVersion %} {{ dev.osVersion }}{% endif %}{% endif %}</p>
+                        </div>
+                        {% if dev.accessTime %}
+                        <div class="text-right shrink-0 max-w-[42%]">
+                            <p class="text-[10px] text-apple-gray/80 uppercase tracking-wide leading-none mb-0.5">Обновлялась</p>
+                            <span class="text-[11px] text-apple-gray font-medium" data-relative-time="{{ dev.accessTime }}">…</span>
+                        </div>
+                        {% endif %}
+                    </div>
+                    {% endfor %}
+                </div>
+                <div class="px-3 pb-3 pt-1">
+                    <button type="button" id="devices-more-btn" onclick="toggleDevicesMore()"
+                            data-label="Показать ещё {{ dev_hidden_count }}"
+                            class="w-full text-center text-[12px] font-semibold text-apple-blue dark:text-apple-teal py-2.5 rounded-xl bg-black/[0.03] dark:bg-white/[0.05] press-row">
+                        Показать ещё {{ dev_hidden_count }}
+                    </button>
+                </div>
+                {% endif %}
+            </div>
+            {% else %}
+            <p class="px-4 py-5 text-[13px] text-apple-gray leading-snug">{{ info.devices.get('emptyText') or 'Устройства появятся после первого подключения.' }}</p>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        {# ── Рефералы ── #}
+        {% if has_referral_tab %}
+        <div id="info-section-referral" data-info-section="referral" class="info-section premium-section rounded-[20px] overflow-hidden mb-4 p-4">
+            <p class="text-[11px] font-semibold uppercase tracking-widest text-apple-gray mb-2">Реферальная программа</p>
+            <p class="text-[14px] font-semibold leading-snug mb-1">Приглашайте друзей — продлевайте бесплатно</p>
+            <p class="text-[12px] text-apple-gray mb-3 leading-snug">{{ info.referral.hint or 'Отправьте ссылку другу — за подключение и первый платёж вы получите дополнительные дни подписки.' }}</p>
+            <p class="text-[12px] font-semibold mb-3">{% set ref_n = info.referral.invitedCount or 0 %}{{ ref_n }} {% if ref_n % 10 == 1 and ref_n % 100 != 11 %}приглашённый{% else %}приглашённых{% endif %}</p>
+            {% if info.referral.bonusJoinDays or info.referral.bonusPaymentDays %}
+            <ul class="text-[12px] text-black/80 dark:text-white/85 mb-3 space-y-2">
+                {% if info.referral.bonusJoinDays %}
+                <li class="flex items-center gap-2.5 rounded-xl bg-black/[0.03] dark:bg-white/[0.05] px-3 py-2.5">
+                    <span class="w-8 h-8 rounded-lg bg-apple-blue/10 dark:bg-apple-blue/15 flex items-center justify-center shrink-0">
+                        <svg class="w-4 h-4 text-apple-blue" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 8.25h18M5.25 19.5h13.5a1.5 1.5 0 001.5-1.5V7.5a1.5 1.5 0 00-1.5-1.5H5.25a1.5 1.5 0 00-1.5 1.5v10.5a1.5 1.5 0 001.5 1.5z"/></svg>
+                    </span>
+                    <span><span class="font-bold tabular-nums">+{{ info.referral.bonusJoinDays }} дн.</span> за первое подключение друга</span>
+                </li>
+                {% endif %}
+                {% if info.referral.bonusPaymentDays %}
+                <li class="flex items-center gap-2.5 rounded-xl bg-black/[0.03] dark:bg-white/[0.05] px-3 py-2.5">
+                    <span class="w-8 h-8 rounded-lg bg-apple-blue/10 dark:bg-apple-blue/15 flex items-center justify-center shrink-0">
+                        <svg class="w-4 h-4 text-apple-blue" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 8.25h18M5.25 19.5h13.5a1.5 1.5 0 001.5-1.5V7.5a1.5 1.5 0 00-1.5-1.5H5.25a1.5 1.5 0 00-1.5 1.5v10.5a1.5 1.5 0 001.5 1.5z"/></svg>
+                    </span>
+                    <span><span class="font-bold tabular-nums">+{{ info.referral.bonusPaymentDays }} дн.</span> за первый платёж друга</span>
+                </li>
+                {% endif %}
+            </ul>
+            {% endif %}
+            {% if info.referral.linkBot %}
+            <button type="button" onclick="copyText(this)" data-copy="{{ info.referral.linkBot }}" class="copy-btn w-full mb-2 text-left bg-amber-50/80 dark:bg-amber-400/10 border border-amber-200/70 dark:border-amber-400/20 rounded-2xl px-4 py-3 press-row">
+                <span class="text-[11px] font-bold text-amber-900 dark:text-amber-100 block mb-0.5">Telegram</span>
+                <span class="font-mono text-[12px] text-amber-800/80 dark:text-amber-200/70 block truncate">{{ info.referral.linkBot }}</span>
+            </button>
+            {% endif %}
+            {% if info.referral.linkSite %}
+            <button type="button" onclick="copyText(this)" data-copy="{{ info.referral.linkSite }}" class="copy-btn w-full text-left bg-blue-50/80 dark:bg-blue-400/10 border border-blue-200/70 dark:border-blue-400/20 rounded-2xl px-4 py-3 press-row">
+                <span class="text-[11px] font-bold text-blue-900 dark:text-blue-100 block mb-0.5">Сайт</span>
+                <span class="font-mono text-[12px] text-blue-800/80 dark:text-blue-200/70 block truncate">{{ info.referral.linkSite }}</span>
+            </button>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        {# ── Поделиться ── #}
+        {% if has_share_tab %}
+        <div id="info-section-share" data-info-section="share" class="info-section premium-section rounded-[20px] overflow-hidden mb-4 p-4">
+            <p class="text-[11px] font-semibold uppercase tracking-widest text-apple-gray mb-2">Поделиться</p>
+            <p class="text-[13px] font-semibold mb-0.5">Ссылка на подписку</p>
+            <p class="text-[11px] text-apple-gray mb-3 leading-snug">{{ info.share.hint }}</p>
+            <button type="button" onclick="copyText(this)" data-copy="{{ info.share.REDACTED_CONFIG_VALUEUrl }}"
+                    class="copy-btn w-full text-left bg-gray-50 dark:bg-white/[0.05] border border-gray-200 dark:border-white/[0.12] rounded-2xl px-4 py-3 press-row transition-all">
+                <span class="font-mono text-[11px] text-gray-500 dark:text-white/60 block truncate">{{ info.share.REDACTED_CONFIG_VALUEUrl[:48] }}…</span>
+            </button>
+            <p class="text-[11px] text-apple-gray mt-1.5 text-center">нажмите, чтобы скопировать</p>
+        </div>
+        {% endif %}
+
+        {# ── FAQ ── #}
+        {% if has_faq_tab %}
+        <div id="info-section-faq" data-info-section="faq" class="info-section premium-section rounded-[20px] overflow-hidden mb-4">
+            <div class="px-4 py-3 border-b border-black/10 dark:border-white/10">
+                <p class="text-[11px] font-semibold uppercase tracking-widest text-apple-gray">FAQ</p>
+            </div>
+            {% for item in info.faq %}
+            <div class="faq-item">
+                <button type="button" onclick="toggleFaq(this)" class="w-full flex items-center gap-3 px-4 py-3.5 text-left press-row">
+                    <span class="faq-chevron text-apple-gray text-[18px] shrink-0">›</span>
+                    <span class="text-[13px] font-semibold flex-1">{{ item.title }}</span>
+                </button>
+                <div class="faq-body px-4 pb-4 pl-10">
+                    {% if item.heading and item.heading != item.title %}
+                    <p class="text-[12px] font-bold mb-2">{{ item.heading }}</p>
+                    {% endif %}
+                    {% if item.image %}
+                    <img src="{{ item.image }}" alt="" class="w-full max-w-[240px] rounded-xl border border-black/5 dark:border-white/10 mb-3">
+                    {% endif %}
+                    <div class="text-[12px] text-black/75 dark:text-white/70 leading-relaxed faq-html">{{ item.html | safe }}</div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+        {% endif %}
+
+        {# ── Нижние действия (всегда) ── #}
+        <div class="premium-section animate-rowIn rounded-[20px] overflow-hidden mb-4">
+            <a href="{{ connect_url }}" class="press-row flex items-center p-4 active:bg-black/5 dark:active:bg-white/5">
+                <div class="flex-1">
+                    <p class="text-[14px] font-semibold text-apple-blue">Подключить VPN</p>
+                    <p class="text-[11px] text-apple-gray mt-0.5">Инструкция и автодобавление</p>
+                </div>
+                <span class="text-[20px] text-apple-gray">›</span>
+            </a>
+        </div>
+
+        {% if support_url and support_url != '#' %}
+        <div class="premium-section animate-rowIn rounded-[20px] overflow-hidden mb-5">
+            <a href="{{ support_url }}" target="_blank" rel="noopener" class="press-row flex items-center p-4 active:bg-black/5 dark:active:bg-white/5">
+                <div class="flex-1">
+                    <p class="text-[14px] font-semibold">Поддержка</p>
+                    <p class="text-[11px] text-apple-gray mt-0.5">Если нужна помощь</p>
+                </div>
+                <span class="text-[20px] text-apple-gray">›</span>
+            </a>
+        </div>
+        {% endif %}
+    </div>
+
+    <script>
+        function showToast(msg) {
+            const c = document.getElementById('toast-container');
+            const el = document.createElement('div');
+            el.className = 'toast-bubble';
+            el.textContent = msg;
+            c.appendChild(el);
+            setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .3s'; setTimeout(() => el.remove(), 300); }, 2200);
+        }
+        function copyText(btn) {
+            const val = btn.dataset.copy || '';
+            if (!val) return;
+            navigator.clipboard.writeText(val).then(() => {
+                btn.classList.add('is-copied');
+                showToast('Скопировано');
+                setTimeout(() => btn.classList.remove('is-copied'), 1500);
+            }).catch(() => showToast('Не удалось скопировать'));
+        }
+        function toggleFaq(btn) {
+            const item = btn.closest('.faq-item');
+            if (item) item.classList.toggle('open');
+        }
+        function toggleDevicesMore() {
+            const more = document.getElementById('devices-more');
+            const btn = document.getElementById('devices-more-btn');
+            if (!more || !btn) return;
+            const open = !more.classList.contains('is-open');
+            more.classList.toggle('is-open', open);
+            btn.textContent = open ? 'Свернуть' : (btn.dataset.label || 'Показать ещё');
+            if (open) applyRelativeTimes();
+        }
+        function updateInfoTabScrollHints() {
+            const shell = document.querySelector('.info-tabs-shell');
+            const scroller = document.querySelector('.info-tabs-scroll');
+            if (!shell || !scroller) return;
+            const max = scroller.scrollWidth - scroller.clientWidth;
+            if (max <= 2) {
+                shell.classList.remove('can-scroll-left', 'can-scroll-right');
+                return;
+            }
+            shell.classList.toggle('can-scroll-left', scroller.scrollLeft > 2);
+            shell.classList.toggle('can-scroll-right', scroller.scrollLeft < max - 2);
+        }
+        function scrollInfoTabIntoView(tabEl) {
+            if (!tabEl) return;
+            const scroller = tabEl.closest('.info-tabs-scroll');
+            if (!scroller || scroller.scrollWidth <= scroller.clientWidth + 2) return;
+            try {
+                tabEl.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+            } catch (e) {
+                const pad = 12;
+                const target = tabEl.offsetLeft - (scroller.clientWidth - tabEl.offsetWidth) / 2;
+                scroller.scrollLeft = Math.max(0, target - pad);
+            }
+        }
+        function switchInfoTab(section) {
+            const tabs = document.querySelectorAll('.info-tab');
+            const sections = document.querySelectorAll('[data-info-section]');
+            if (!sections.length) return;
+            let target = section;
+            if (!document.querySelector('[data-info-section="' + target + '"]')) {
+                target = sections[0].getAttribute('data-info-section');
+            }
+            sections.forEach(el => el.classList.toggle('active', el.dataset.infoSection === target));
+            let activeBtn = null;
+            tabs.forEach(btn => {
+                const on = btn.dataset.infoTab === target;
+                btn.classList.toggle('active', on);
+                btn.setAttribute('aria-selected', on ? 'true' : 'false');
+                if (on) activeBtn = btn;
+            });
+            scrollInfoTabIntoView(activeBtn);
+            try { localStorage.setItem('infoSection', target); } catch (e) {}
+            requestAnimationFrame(updateInfoTabScrollHints);
+        }
+        function initInfoTabs() {
+            const sections = document.querySelectorAll('[data-info-section]');
+            if (!sections.length) return;
+            let saved = '';
+            try { saved = localStorage.getItem('infoSection') || ''; } catch (e) {}
+            const ids = Array.from(sections).map(el => el.dataset.infoSection);
+            switchInfoTab(ids.includes(saved) ? saved : ids[0]);
+            const scroller = document.querySelector('.info-tabs-scroll');
+            if (scroller) {
+                scroller.addEventListener('scroll', updateInfoTabScrollHints, { passive: true });
+            }
+            window.addEventListener('resize', updateInfoTabScrollHints, { passive: true });
+            updateInfoTabScrollHints();
+        }
+        function pluralRu(n, one, few, many) {
+            const mod10 = n % 10, mod100 = n % 100;
+            if (mod10 === 1 && mod100 !== 11) return one;
+            if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return few;
+            return many;
+        }
+        /** В БД: UTC без суффикса, напр. 2026-07-11T02:05:04.989362 */
+        function parseUtcIso(iso) {
+            if (!iso) return null;
+            let s = String(iso).trim();
+            if (!s) return null;
+            if (!/[zZ]|[+-]\d{2}:?\d{2}$/.test(s)) {
+                s += 'Z';
+            }
+            const d = new Date(s);
+            return isNaN(d.getTime()) ? null : d;
+        }
+        function relativeAgeSeconds(iso) {
+            const d = parseUtcIso(iso);
+            if (!d) return null;
+            return Math.floor((Date.now() - d.getTime()) / 1000);
+        }
+        function formatRelativeTime(iso) {
+            const sec = relativeAgeSeconds(iso);
+            if (sec === null) return '—';
+            if (sec < 45) return 'только что';
+            const min = Math.floor(sec / 60);
+            if (min < 60) return min + ' ' + pluralRu(min, 'минуту', 'минуты', 'минут') + ' назад';
+            const hr = Math.floor(min / 60);
+            if (hr < 24) return hr + ' ' + pluralRu(hr, 'час', 'часа', 'часов') + ' назад';
+            const day = Math.floor(hr / 24);
+            if (day < 30) return day + ' ' + pluralRu(day, 'день', 'дня', 'дней') + ' назад';
+            const mo = Math.floor(day / 30);
+            if (mo < 12) return mo + ' ' + pluralRu(mo, 'месяц', 'месяца', 'месяцев') + ' назад';
+            const yr = Math.floor(day / 365);
+            return yr + ' ' + pluralRu(yr, 'год', 'года', 'лет') + ' назад';
+        }
+        function applyRelativeTimes() {
+            document.querySelectorAll('[data-relative-time]').forEach(el => {
+                const iso = el.getAttribute('data-relative-time');
+                if (!el.dataset.hadGray) {
+                    el.dataset.hadGray = el.classList.contains('text-apple-gray') ? '1' : '0';
+                }
+                const sec = relativeAgeSeconds(iso);
+                el.textContent = formatRelativeTime(iso);
+                const fresh = sec !== null && sec < 3600;
+                el.classList.toggle('text-apple-green', fresh);
+                if (el.dataset.hadGray === '1') {
+                    el.classList.toggle('text-apple-gray', !fresh);
+                }
+            });
+        }
+        function setTheme(cls) {
+            document.documentElement.classList.toggle('dark', cls === 'theme-dark');
+            document.documentElement.classList.toggle('theme-dark', cls === 'theme-dark');
+            localStorage.setItem('subpage-theme', cls);
+            document.getElementById('btn-light').classList.toggle('bg-white', cls === 'theme-light');
+            document.getElementById('btn-dark').classList.toggle('bg-white', cls === 'theme-dark');
+        }
+        document.addEventListener('DOMContentLoaded', () => {
+            const saved = localStorage.getItem('subpage-theme') || 'theme-dark';
+            setTheme(saved);
+            initInfoTabs();
+            applyRelativeTimes();
+            setInterval(applyRelativeTimes, 60000);
+            const tb = document.getElementById('traffic-block');
+            if (tb) {
+                const used = parseInt(tb.dataset.used || '0', 10);
+                const limit = parseInt(tb.dataset.limit || '0', 10);
+                if (limit > 0) {
+                    const pct = Math.min(100, Math.round((used / limit) * 100));
+                    document.getElementById('traffic-bar').style.width = pct + '%';
+                    document.getElementById('traffic-percent').textContent = pct + '%';
+                }
+            }
+            try { const tg = window.Telegram?.WebApp; if (tg) { tg.ready(); tg.expand(); } } catch (e) {}
+        });
+    </script>
+</body>
+</html>

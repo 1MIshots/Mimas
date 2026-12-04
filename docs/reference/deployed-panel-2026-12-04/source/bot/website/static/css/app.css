@@ -1,0 +1,286 @@
+/* app.css — базовые стили каркаса (вне Tailwind-сборки).
+   Использует CSS-токены из style.css (:root / .dark). Подключается после style.css. */
+
+*, *::before, *::after { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html {
+  scroll-behavior: smooth;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection { background: #000; color: #fff; }
+.dark ::selection { background: #fff; color: #000; }
+
+/* Мгновенная смена темы: на время переключения глушим все переходы/анимации,
+   чтобы тяжёлые blur/градиентные слои не кроссфейдили и не подтормаживали. */
+html.theme-anim-off,
+html.theme-anim-off *,
+html.theme-anim-off *::before,
+html.theme-anim-off *::after {
+  transition: none !important;
+  animation-duration: 0s !important;
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* fadeInUp для карточек */
+@keyframes fadeInUp {
+  from { opacity: 0; transform: translateY(18px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.card-appear { opacity: 0; animation: fadeInUp 0.45s ease forwards; }
+
+/* Прогресс-бар трафика */
+.traffic-bar-green  { background: linear-gradient(to right, #10b981, #059669); }
+.traffic-bar-yellow { background: linear-gradient(to right, #f59e0b, #d97706); }
+.traffic-bar-red    { background: linear-gradient(to right, #ef4444, #dc2626); }
+
+/* Skeleton shimmer для Telegram-виджета (auth) */
+@keyframes shimmer {
+  0%   { background-position: -400px 0; }
+  100% { background-position:  400px 0; }
+}
+.tg-skeleton {
+  width: 220px; height: 44px; border-radius: 12px;
+  background: linear-gradient(90deg, rgba(0,0,0,.06) 25%, rgba(0,0,0,.11) 50%, rgba(0,0,0,.06) 75%);
+  background-size: 800px 100%;
+  animation: shimmer 1.4s infinite linear;
+}
+.dark .tg-skeleton {
+  background: linear-gradient(90deg, rgba(255,255,255,.06) 25%, rgba(255,255,255,.11) 50%, rgba(255,255,255,.06) 75%);
+  background-size: 800px 100%;
+}
+
+/* Yandex SmartCaptcha (auth) */
+.yandex-captcha-wrap { color-scheme: light; min-height: 100px; }
+.dark .yandex-captcha-wrap { color-scheme: dark; }
+.dark .yandex-captcha-wrap iframe {
+  filter: invert(0.93) hue-rotate(180deg) brightness(0.96);
+  border-radius: 8px;
+}
+
+/* Кнопка переключения темы */
+.theme-btn {
+  position: relative;
+  width: 2.25rem; height: 2.25rem;
+  border-radius: 999px;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  color: var(--text-2);
+  transition: background .2s ease, border-color .2s ease, color .2s ease, transform .15s ease;
+  cursor: pointer;
+}
+.theme-btn:hover { background: var(--surface-3); color: var(--text); }
+.theme-btn:active { transform: scale(0.9); }
+.theme-btn svg { transition: transform 0.35s ease, opacity 0.25s ease; }
+.theme-btn:active svg { transform: rotate(25deg); }
+
+/* Toast notifications */
+#toast-container {
+  position: fixed;
+  z-index: 9999;
+  left: max(0.75rem, env(safe-area-inset-left));
+  right: max(0.75rem, env(safe-area-inset-right));
+  bottom: calc(1rem + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.5rem;
+  pointer-events: none;
+  max-width: none;
+}
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  background: #111;
+  color: #fff;
+  border: 1px solid rgba(255,255,255,.12);
+  border-radius: 1rem;
+  padding: 0.65rem 0.9rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.45;
+  box-shadow: 0 8px 28px rgba(0,0,0,.22);
+  opacity: 0;
+  transform: translateY(12px);
+  transition: opacity 240ms ease, transform 240ms ease;
+  pointer-events: auto;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+.toast-icon {
+  flex: 0 0 auto;
+  line-height: 1.45;
+  margin-top: 0.05em;
+}
+.toast-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+}
+.toast.show { opacity: 1; transform: translateY(0); }
+html:not(.dark) .toast {
+  background: #111;
+  color: #fff;
+  border-color: rgba(0,0,0,.08);
+  box-shadow: 0 10px 32px rgba(0,0,0,.16);
+}
+.dark .toast {
+  background: #1c1c1e;
+  border-color: rgba(255,255,255,.1);
+  box-shadow: 0 8px 28px rgba(0,0,0,.45);
+}
+@media (min-width: 640px) {
+  #toast-container {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    width: min(26rem, calc(100vw - 2rem));
+    align-items: center;
+  }
+  .toast {
+    width: auto;
+    max-width: 100%;
+    border-radius: 999px;
+    padding: 0.55rem 1rem;
+  }
+}
+
+/* htmx page transition */
+#main-content { opacity: 1; transition: opacity 180ms ease; }
+#main-content.htmx-swapping { opacity: 0; }
+#main-content.htmx-settling { opacity: 1; }
+
+/* Прогресс-бар htmx вверху */
+#htmx-bar {
+  position: fixed; top: 0; left: 0; width: 0; height: 2px;
+  background: var(--text); z-index: 9999;
+  transition: width .3s ease, opacity .3s ease; opacity: 0;
+}
+#htmx-bar.htmx-request { opacity: 1; }
+
+/* Scrollbars */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(0,0,0,.18); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(0,0,0,.32); }
+.dark ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.15); }
+.dark ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,.28); }
+
+/* Плавающая шапка: прячется при скролле вниз, возвращается при скролле вверх.
+   --app-header-offset используют залипающие элементы (моб. таб-бар кабинета). */
+:root { --app-header-offset: calc(3.5rem + env(safe-area-inset-top)); }
+#app-nav { transition: transform .35s ease, opacity .3s ease; will-change: transform; }
+#app-nav.app-nav-hidden { transform: translateY(-200%); opacity: 0; pointer-events: none; }
+
+
+/* v9.9 — верхняя плавающая панель: тоньше контур, больше глубины */
+.app-header-pill {
+  border-width: .75px;
+  border-color: var(--glass-border);
+  box-shadow:
+    0 14px 40px rgba(25,30,36,.14),
+    0 3px 10px rgba(25,30,36,.08),
+    inset 0 1px 0 rgba(255,255,255,.58);
+}
+.dark .app-header-pill {
+  box-shadow:
+    0 16px 44px rgba(0,0,0,.34),
+    0 3px 12px rgba(0,0,0,.24),
+    inset 0 1px 0 rgba(255,255,255,.06);
+}
+
+
+/* v10.0 — unified modal surfaces + theme-aware notifications */
+:root {
+  --modal-surface: #fbfcfd;
+  --modal-surface-2: #f1f3f6;
+  --modal-border: rgba(23,25,28,.11);
+  --modal-scrim: rgba(21,25,30,.34);
+  --modal-shadow: 0 28px 80px rgba(25,30,36,.18), 0 8px 24px rgba(25,30,36,.10);
+  --toast-bg: rgba(251,252,253,.94);
+  --toast-border: rgba(23,25,28,.12);
+  --toast-shadow: 0 16px 42px rgba(25,30,36,.14), 0 3px 12px rgba(25,30,36,.07);
+}
+.dark {
+  /* Модалки специально светлее основных карточек, чтобы не проваливаться в чёрный. */
+  --modal-surface: #2b3037;
+  --modal-surface-2: #343a42;
+  --modal-border: rgba(255,255,255,.12);
+  --modal-scrim: rgba(8,10,12,.48);
+  --modal-shadow: 0 30px 84px rgba(0,0,0,.42), 0 8px 26px rgba(0,0,0,.28);
+  --toast-bg: rgba(45,50,57,.96);
+  --toast-border: rgba(255,255,255,.13);
+  --toast-shadow: 0 18px 48px rgba(0,0,0,.34), 0 4px 14px rgba(0,0,0,.22);
+}
+
+.modal-scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--modal-scrim) !important;
+  -webkit-backdrop-filter: blur(9px) saturate(105%);
+  backdrop-filter: blur(9px) saturate(105%);
+}
+.modal-panel {
+  background: var(--modal-surface) !important;
+  border: .75px solid var(--modal-border) !important;
+  border-radius: 28px;
+  box-shadow: var(--modal-shadow) !important;
+  color: var(--text);
+}
+/* Старые вложенные bg-gray-50 в модалках должны быть частью новой поверхности. */
+.modal-panel .bg-gray-50,
+.modal-panel .bg-gray-50\/80,
+.modal-panel .bg-gray-50\/70 {
+  background-color: var(--modal-surface-2) !important;
+}
+.dark .modal-panel .dark\:bg-white\/\[0\.035\],
+.dark .modal-panel .dark\:bg-white\/\[0\.04\],
+.dark .modal-panel .dark\:bg-white\/\[0\.05\],
+.dark .modal-panel .dark\:bg-white\/\[0\.06\],
+.dark .modal-panel .dark\:bg-white\/\[0\.07\],
+.dark .modal-panel .dark\:bg-white\/\[0\.08\] {
+  background-color: var(--modal-surface-2) !important;
+}
+
+/* Уведомления теперь часть темы, а не отдельная чёрная плашка. */
+.toast,
+html:not(.dark) .toast,
+.dark .toast {
+  background: var(--toast-bg);
+  color: var(--text);
+  border-color: var(--toast-border);
+  box-shadow: var(--toast-shadow);
+  -webkit-backdrop-filter: blur(18px) saturate(120%);
+  backdrop-filter: blur(18px) saturate(120%);
+}
+.toast-icon {
+  width: 1.55rem;
+  height: 1.55rem;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: -.04rem;
+  font-size: .72rem;
+  font-weight: 800;
+  background: rgba(16,185,129,.12);
+  color: #059669;
+}
+.dark .toast-icon { color: #6ee7b7; background: rgba(16,185,129,.16); }
+.toast.toast-warning .toast-icon { color: #b45309; background: rgba(245,158,11,.14); }
+.dark .toast.toast-warning .toast-icon { color: #fbbf24; background: rgba(245,158,11,.16); }
+.toast.toast-error .toast-icon { color: #dc2626; background: rgba(239,68,68,.12); }
+.dark .toast.toast-error .toast-icon { color: #fca5a5; background: rgba(239,68,68,.16); }
+.toast.toast-bump { animation: toastBump .24s ease; }
+@keyframes toastBump {
+  0% { transform: translateY(0) scale(1); }
+  45% { transform: translateY(0) scale(1.025); }
+  100% { transform: translateY(0) scale(1); }
+}

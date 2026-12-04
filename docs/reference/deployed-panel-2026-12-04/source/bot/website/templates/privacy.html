@@ -1,0 +1,285 @@
+{% extends "base.html" %}
+{# deploy-marker: 2026-06-16-privacy-v1 #}
+{% block title %}Политика конфиденциальности — {{ project_name }}{% endblock %}
+
+{% block head %}
+<meta name="description" content="Политика конфиденциальности {{ project_name }}: какие данные собираются на сайте и в Telegram, как они защищаются и какие права есть у пользователя." />
+{% endblock %}
+
+{% block content %}
+<section class="relative overflow-hidden -mt-14 border-b border-hairline">
+  <div aria-hidden="true" class="pointer-events-none absolute inset-0 dark:opacity-0">
+    <div class="absolute inset-0" style="background:radial-gradient(ellipse at 50% 0%,rgba(139,92,246,.12),transparent 64%),radial-gradient(ellipse at 100% 25%,rgba(59,130,246,.10),transparent 56%),radial-gradient(ellipse at 0% 30%,rgba(16,185,129,.08),transparent 55%),#fafbff"></div>
+    <div class="absolute bottom-0 left-0 right-0 h-32" style="background:linear-gradient(to top,var(--bg),transparent)"></div>
+  </div>
+  <div aria-hidden="true" class="pointer-events-none absolute inset-0 opacity-0 dark:opacity-100">
+    <div class="absolute -top-32 -right-10 w-[650px] h-[650px] rounded-full bg-indigo-500 blur-[120px] opacity-20"></div>
+    <div class="absolute top-10 -left-10 w-[450px] h-[500px] rounded-full bg-emerald-500 blur-[110px] opacity-10"></div>
+  </div>
+  <div class="relative max-w-[980px] mx-auto px-5 sm:px-8 pt-24 sm:pt-32 pb-12">
+    <a href="/" class="inline-flex items-center gap-2 text-[13px] font-semibold text-secondary hover:opacity-75 mb-6" hx-boost="false">
+      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M19 12H5m0 0l7 7m-7-7l7-7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      На главную
+    </a>
+    <header>
+      <div class="glass-pill inline-flex items-center gap-2 px-3 py-1.5 mb-5 text-[11px] font-semibold tracking-widest uppercase text-secondary">
+        <span class="h-2 w-2 rounded-full bg-emerald-500 flex-shrink-0" aria-hidden="true"></span>
+        Политика конфиденциальности
+      </div>
+      <h1 class="text-[38px] sm:text-[56px] font-bold tracking-tight leading-[1.05] text-primary mb-5">Приватность <span class="text-transparent bg-clip-text" style="background-image:linear-gradient(135deg,#6366f1,#8b5cf6)">без лишнего сбора</span></h1>
+      <p class="text-[16px] sm:text-[18px] text-secondary leading-relaxed">
+        Мы обрабатываем только те данные, которые нужны для подписки, входа на сайт,
+        ограничения числа устройств, оплаты и поддержки пользователей.
+      </p>
+      <p class="mt-4 text-[13px] text-secondary">Дата обновления: 16 июня 2026 года</p>
+    </header>
+  </div>
+</section>
+
+<div class="max-w-[980px] mx-auto px-5 sm:px-8 pt-5 pb-16 space-y-4">
+  <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4" aria-label="Ключевые принципы">
+    <article class="card p-6">
+      <h2 class="text-[15px] font-semibold text-primary mb-1.5">Минимум данных</h2>
+      <p class="text-[13px] text-secondary leading-relaxed">Только то, что нужно для работы сервиса.</p>
+    </article>
+    <article class="card p-6">
+      <h2 class="text-[15px] font-semibold text-primary mb-1.5">Без журналов активности</h2>
+      <p class="text-[13px] text-secondary leading-relaxed">Не храним историю посещённых сайтов и содержимое трафика.</p>
+    </article>
+    <article class="card p-6">
+      <h2 class="text-[15px] font-semibold text-primary mb-1.5">Прозрачность</h2>
+      <p class="text-[13px] text-secondary leading-relaxed">Описываем цели обработки и сторонних провайдеров.</p>
+    </article>
+    <article class="card p-6">
+      <h2 class="text-[15px] font-semibold text-primary mb-1.5">Права пользователя</h2>
+      <p class="text-[13px] text-secondary leading-relaxed">Можно запросить уточнение или удаление данных через поддержку.</p>
+    </article>
+  </div>
+
+  <div class="rounded-2xl border border-hairline bg-surface-2 px-5 py-4 text-[14px] leading-relaxed text-secondary">
+    Важно: политика описывает подход {{ project_name }} к обработке данных. Мы не заявляем
+    абсолютную анонимность во всех ситуациях, но проектируем сервис так, чтобы не хранить
+    лишнюю информацию о действиях пользователя в сети.
+  </div>
+
+  <section class="card p-6 text-[15px] text-secondary leading-relaxed space-y-3" style="overflow-wrap:anywhere">
+    <h2 class="text-[22px] font-bold tracking-tight text-primary">1. Оператор и контакты</h2>
+    <p>
+      Оператор персональных данных в рамках сервиса <strong>{{ privacy_operator }}</strong>
+      (далее — «Сервис», «мы»).
+    </p>
+    <p>
+      По вопросам обработки персональных данных, подписки, доступа и удаления данных:
+    </p>
+    <ul class="space-y-2" style="list-style:disc outside;padding-inline-start:1.25em">
+      <li>Email: <a class="font-medium text-primary underline" href="mailto:redacted@example.invalid">redacted@example.invalid</a></li>
+      <li>Telegram: <a class="font-medium text-primary underline" href="REDACTED_CONFIG_VALUE" target="_blank" rel="noopener">@ClickHideSupport</a></li>
+    </ul>
+    <p>
+      Запросы субъекта персональных данных рассматриваются в разумный срок, как правило —
+      не более 30 календарных дней с момента получения.
+    </p>
+  </section>
+
+  <section class="card p-6 text-[15px] text-secondary leading-relaxed space-y-3" style="overflow-wrap:anywhere">
+    <h2 class="text-[22px] font-bold tracking-tight text-primary">2. Наш подход</h2>
+    <p>
+      Мы считаем, что личная активность пользователя в интернете не должна становиться
+      объектом лишнего сбора, анализа или продажи третьим лицам. Сервис придерживается
+      принципа минимизации данных.
+    </p>
+    <p>
+      Данные не используются для рекламного профилирования, продажи брокерам данных
+      или анализа посещаемых ресурсов пользователя.
+    </p>
+  </section>
+
+  <section class="card p-6 text-[15px] text-secondary leading-relaxed space-y-3" style="overflow-wrap:anywhere">
+    <h2 id="privacy-data-heading" class="text-[22px] font-bold tracking-tight text-primary">3. Какие данные мы обрабатываем</h2>
+    <p>Для работы подписки, сайта, Telegram-бота и поддержки могут обрабатываться:</p>
+    <div class="rounded-2xl border border-hairline" style="overflow-x:auto" tabindex="0" role="region" aria-labelledby="privacy-data-heading">
+      <table class="w-full border-collapse text-left text-[13px]" style="min-width:35rem">
+        <thead>
+          <tr>
+            <th scope="col" class="bg-surface-2 px-3 py-2 text-primary font-semibold">Данные</th>
+            <th scope="col" class="bg-surface-2 px-3 py-2 text-primary font-semibold">Цель</th>
+            <th scope="col" class="bg-surface-2 px-3 py-2 text-primary font-semibold">Где используется</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="border-t border-hairline px-3 py-2" style="vertical-align:top"><span class="inline-block rounded-full bg-surface-2 px-2 py-1 text-primary font-medium">Email</span></td>
+            <td class="border-t border-hairline px-3 py-2" style="vertical-align:top">Вход на сайт, уведомления, связь с аккаунтом.</td>
+            <td class="border-t border-hairline px-3 py-2" style="vertical-align:top">Сайт, личный кабинет, почтовые рассылки сервисных писем.</td>
+          </tr>
+          <tr>
+            <td class="border-t border-hairline px-3 py-2" style="vertical-align:top"><span class="inline-block rounded-full bg-surface-2 px-2 py-1 text-primary font-medium">Telegram ID</span></td>
+            <td class="border-t border-hairline px-3 py-2" style="vertical-align:top">Идентификация в системе подписок.</td>
+            <td class="border-t border-hairline px-3 py-2" style="vertical-align:top">Telegram-бот, привязка подписки к аккаунту.</td>
+          </tr>
+          <tr>
+            <td class="border-t border-hairline px-3 py-2" style="vertical-align:top"><span class="inline-block rounded-full bg-surface-2 px-2 py-1 text-primary font-medium">Telegram Username</span></td>
+            <td class="border-t border-hairline px-3 py-2" style="vertical-align:top">Связь и поддержка через Telegram.</td>
+            <td class="border-t border-hairline px-3 py-2" style="vertical-align:top">Бот, уведомления, сервисные сообщения.</td>
+          </tr>
+          <tr>
+            <td class="border-t border-hairline px-3 py-2" style="vertical-align:top"><span class="inline-block rounded-full bg-surface-2 px-2 py-1 text-primary font-medium">HWID</span></td>
+            <td class="border-t border-hairline px-3 py-2" style="vertical-align:top">Контроль лимита устройств по подписке.</td>
+            <td class="border-t border-hairline px-3 py-2" style="vertical-align:top">Техническая идентификация устройства, не для анализа активности.</td>
+          </tr>
+          <tr>
+            <td class="border-t border-hairline px-3 py-2" style="vertical-align:top"><span class="inline-block rounded-full bg-surface-2 px-2 py-1 text-primary font-medium">Счётчик трафика</span></td>
+            <td class="border-t border-hairline px-3 py-2" style="vertical-align:top">Учёт объёма трафика по тарифу.</td>
+            <td class="border-t border-hairline px-3 py-2" style="vertical-align:top">Кабинет, тарифы с лимитами.</td>
+          </tr>
+          <tr>
+            <td class="border-t border-hairline px-3 py-2" style="vertical-align:top"><span class="inline-block rounded-full bg-surface-2 px-2 py-1 text-primary font-medium">Сообщения поддержки</span></td>
+            <td class="border-t border-hairline px-3 py-2" style="vertical-align:top">Ответы на обращения пользователя.</td>
+            <td class="border-t border-hairline px-3 py-2" style="vertical-align:top">Встроенный чат в личном кабинете.</td>
+          </tr>
+          <tr>
+            <td class="border-t border-hairline px-3 py-2" style="vertical-align:top"><span class="inline-block rounded-full bg-surface-2 px-2 py-1 text-primary font-medium">Отзывы</span></td>
+            <td class="border-t border-hairline px-3 py-2" style="vertical-align:top">Публикация отзывов на сайте (после модерации).</td>
+            <td class="border-t border-hairline px-3 py-2" style="vertical-align:top">Главная страница, кабинет.</td>
+          </tr>
+          <tr>
+            <td class="border-t border-hairline px-3 py-2" style="vertical-align:top"><span class="inline-block rounded-full bg-surface-2 px-2 py-1 text-primary font-medium">Данные оплаты</span></td>
+            <td class="border-t border-hairline px-3 py-2" style="vertical-align:top">Подтверждение и учёт платежа.</td>
+            <td class="border-t border-hairline px-3 py-2" style="vertical-align:top">Обрабатываются платёжным провайдером; мы получаем статус и идентификатор операции.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card p-6 text-[15px] text-secondary leading-relaxed space-y-3" style="overflow-wrap:anywhere">
+    <h2 class="text-[22px] font-bold tracking-tight text-primary">4. Данные при использовании сайта</h2>
+    <h3 class="text-[16px] font-semibold text-primary">4.1. Вход и авторизация</h3>
+    <ul class="space-y-2" style="list-style:disc outside;padding-inline-start:1.25em">
+      <li><strong>Email и одноразовый код</strong> — для входа без пароля в личный кабинет.</li>
+      <li><strong>Google / Яндекс OAuth</strong> — при выборе входа через сторонний сервис мы получаем email и базовые данные профиля от соответствующего провайдера. Условия обработки определяются политиками Google и Яндекса.</li>
+      <li><strong>Telegram Login</strong> — идентификатор и данные профиля Telegram для привязки подписки.</li>
+    </ul>
+    <h3 class="text-[16px] font-semibold text-primary">4.2. Файлы cookie и локальное хранилище</h3>
+    <ul class="space-y-2" style="list-style:disc outside;padding-inline-start:1.25em">
+      <li><strong>Сессия (<code class="bg-surface-2 rounded px-1">ws</code>)</strong> — cookie для сохранения входа на сайте (до 30 дней).</li>
+      <li><strong>Тема оформления</strong> — предпочтение светлой/тёмной темы в <code class="bg-surface-2 rounded px-1">localStorage</code>.</li>
+      <li><strong>Email для быстрого входа</strong> — последний использованный адрес в <code class="bg-surface-2 rounded px-1">localStorage</code> (только на вашем устройстве).</li>
+      <li><strong>Реферальная метка</strong> — cookie <code class="bg-surface-2 rounded px-1">ref</code>, если вы перешли по реферальной ссылке.</li>
+      <li><strong>OAuth / captcha</strong> — служебные cookie сторонних сервисов при прохождении проверки или входа через Google/Яндекс.</li>
+    </ul>
+    <h3 class="text-[16px] font-semibold text-primary">4.3. Yandex SmartCaptcha</h3>
+    <p>
+      При отправке формы входа может использоваться Yandex SmartCaptcha для защиты от автоматических
+      запросов. Обработка данных в рамках captcha регулируется политикой Яндекса.
+    </p>
+  </section>
+
+  <section class="card p-6 text-[15px] text-secondary leading-relaxed space-y-3" style="overflow-wrap:anywhere">
+    <h2 class="text-[22px] font-bold tracking-tight text-primary">5. Какие данные мы не храним</h2>
+    <p>Инфраструктура сервиса настроена так, чтобы не вести журналы пользовательской активности. Мы не сохраняем:</p>
+    <ul class="space-y-2" style="list-style:disc outside;padding-inline-start:1.25em">
+      <li>список сайтов и ресурсов, которые вы посещаете через VPN;</li>
+      <li>содержимое передаваемого трафика;</li>
+      <li>поисковые запросы, сообщения, файлы внутри соединения;</li>
+      <li>историю действий в интернете;</li>
+      <li>рекламные или поведенческие профили.</li>
+    </ul>
+  </section>
+
+  <section class="card p-6 text-[15px] text-secondary leading-relaxed space-y-3" style="overflow-wrap:anywhere">
+    <h2 class="text-[22px] font-bold tracking-tight text-primary">6. IP-адреса и технические соединения</h2>
+    <p>
+      Для установления сетевого соединения IP-адрес может обрабатываться сервером в момент
+      подключения. {{ project_name }} не использует IP-адреса для построения истории активности,
+      рекламного профилирования или анализа посещаемых сайтов.
+    </p>
+  </section>
+
+  <section class="card p-6 text-[15px] text-secondary leading-relaxed space-y-3" style="overflow-wrap:anywhere">
+    <h2 class="text-[22px] font-bold tracking-tight text-primary">7. Передача данных третьим лицам</h2>
+    <p>Мы не продаём персональные данные рекламным сетям или брокерам данных.</p>
+    <p>Данные могут передаваться только для работы сервиса следующим категориям получателей:</p>
+    <ul class="space-y-2" style="list-style:disc outside;padding-inline-start:1.25em">
+      <li><strong>Платёжные системы</strong> (например, ЮKassa) — для приёма оплаты на сайте.</li>
+      <li><strong>Провайдеры авторизации</strong> — Google, Яндекс, Telegram — при выборе соответствующего способа входа.</li>
+      <li><strong>Почтовые и хостинг-провайдеры</strong> — для доставки писем и размещения инфраструктуры.</li>
+      <li><strong>Yandex SmartCaptcha</strong> — для антибот-проверки на странице входа.</li>
+    </ul>
+    <p>
+      При официальном законном запросе может быть предоставлена только информация,
+      фактически хранящаяся в системе на момент запроса. История посещённых сайтов
+      и содержимое VPN-трафика из нашей системы предоставить невозможно — мы её не ведём.
+    </p>
+  </section>
+
+  <section class="card p-6 text-[15px] text-secondary leading-relaxed space-y-3" style="overflow-wrap:anywhere">
+    <h2 class="text-[22px] font-bold tracking-tight text-primary">8. Трансграничная передача</h2>
+    <p>
+      Отдельные сервисы (Google, Telegram, хостинг, CDN) могут обрабатывать технические
+      данные на серверах за пределами Российской Федерации. Используя соответствующие
+      функции (OAuth, Telegram, оплату), вы соглашаетесь с такой необходимой передачей
+      в объёме, требуемом для работы выбранной функции.
+    </p>
+  </section>
+
+  <section class="card p-6 text-[15px] text-secondary leading-relaxed space-y-3" style="overflow-wrap:anywhere">
+    <h2 class="text-[22px] font-bold tracking-tight text-primary">9. Безопасность</h2>
+    <p>
+      {{ project_name }} использует современные сетевые протоколы и организационные меры
+      для защиты данных, устойчивой работы и снижения рисков несанкционированного доступа.
+      Сессии на сайте защищены подписанными cookie с флагами <code class="bg-surface-2 rounded px-1">HttpOnly</code> и <code class="bg-surface-2 rounded px-1">SameSite</code>.
+    </p>
+  </section>
+
+  <section class="card p-6 text-[15px] text-secondary leading-relaxed space-y-3" style="overflow-wrap:anywhere">
+    <h2 class="text-[22px] font-bold tracking-tight text-primary">10. Срок хранения и ваши права</h2>
+    <p>
+      Технические данные подписки хранятся в течение срока действия аккаунта и разумного
+      периода после его окончания — для поддержки, восстановления доступа и учёта оплат
+      (как правило, не более 3 лет после последней активности, если иное не требуется законом).
+    </p>
+    <p>Вы вправе:</p>
+    <ul class="space-y-2" style="list-style:disc outside;padding-inline-start:1.25em">
+      <li>запросить информацию об обрабатываемых данных;</li>
+      <li>потребовать уточнения или удаления данных, если это не противоречит закону и техническим обязательствам;</li>
+      <li>отозвать согласие на обработку там, где оно является основанием;</li>
+      <li>обратиться с жалобой в уполномоченный орган по защите прав субъектов персональных данных.</li>
+    </ul>
+    <p>
+      Для реализации прав направьте обращение в поддержку с указанием email или Telegram ID аккаунта.
+    </p>
+  </section>
+
+  <section class="card p-6 text-[15px] text-secondary leading-relaxed space-y-3" style="overflow-wrap:anywhere">
+    <h2 class="text-[22px] font-bold tracking-tight text-primary">11. Платежи</h2>
+    <p>
+      Оплата на сайте обрабатывается через платёжного провайдера (ЮKassa). Полные данные
+      банковской карты, CVV/CVC {{ project_name }} не хранит и не получает.
+    </p>
+    <p>
+      Условия обработки платёжных данных определяются правилами
+      <a class="font-medium text-primary underline" href="https://yoomoney.ru/document/pravila-raboti-servisa-yookassa?lang=ru" target="_blank" rel="noopener">ЮKassa</a>.
+    </p>
+  </section>
+
+  <section class="card p-6 text-[15px] text-secondary leading-relaxed space-y-3" style="overflow-wrap:anywhere">
+    <h2 class="text-[22px] font-bold tracking-tight text-primary">12. Изменения политики</h2>
+    <p>
+      Мы можем обновлять настоящую Политику при изменении функциональности, инфраструктуры
+      или требований законодательства. Актуальная версия всегда доступна на этой странице
+      (<a class="font-medium text-primary underline" href="/privacy" hx-boost="false">/privacy</a>).
+    </p>
+  </section>
+
+  <section class="card p-6 text-[15px] text-secondary leading-relaxed space-y-3" style="overflow-wrap:anywhere">
+    <h2 class="text-[22px] font-bold tracking-tight text-primary">13. Контакты</h2>
+    <p>По вопросам конфиденциальности и персональных данных:</p>
+    <ul class="space-y-2" style="list-style:disc outside;padding-inline-start:1.25em">
+      <li>Email: <a class="font-medium text-primary underline" href="mailto:redacted@example.invalid">redacted@example.invalid</a></li>
+      <li>Telegram: <a class="font-medium text-primary underline" href="REDACTED_CONFIG_VALUE" target="_blank" rel="noopener">@ClickHideSupport</a></li>
+      <li>Сайт: <a class="font-medium text-primary underline" href="/" hx-boost="false">{{ project_name }}</a></li>
+    </ul>
+  </section>
+</div>
+{% endblock %}

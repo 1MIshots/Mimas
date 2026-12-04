@@ -1,0 +1,260 @@
+{% extends "base.html" %}
+{% from '_partials/page_title_icon.html' import page_title_icon %}
+{% block title %}Доп возможности · {{ super() }}{% endblock %}
+{% block content %}
+<div class="tw-anim space-y-4 pb-6 min-w-0 max-w-full">
+{# По историческим причинам в роуте /settings/REDACTED_CONFIG_VALUE: доп. ссылки (sub_extra_links_active, sub_vless_bac).
+   HWID-лимит — в /settings/subpage, «Помощь клиенту» — в /tasks/trial-help. #}
+
+{% set group_extras = grouped_settings.get('Доп возможности', []) %}
+
+<form method="post" class="space-y-4" id="ss-form">
+
+  {# ── Заголовок раздела ─────────────────────────────────────── #}
+  <div class="ss-card">
+    <div class="ss-card-head">
+      <div class="min-w-0">
+        <div class="text-base font-semibold text-[var(--admin-text-base)] flex items-center gap-2 mb-1">
+          {{ page_title_icon('wrench') }}
+          Доп возможности
+        </div>
+        <div class="text-xs text-[var(--admin-text-muted)] leading-relaxed">
+          Дополнительные ссылки в тело подписки.
+          Лимит устройств по HWID настраивается в разделе
+          <a href="{{ url_for('admin.settings_subpage') }}"
+             class="text-[rgb(var(--admin-accent))] hover:underline">Subpage</a>,
+          инструкция «Помощь клиенту» — в
+          <a href="{{ url_for('admin.trial_help_task_page') }}"
+             class="text-[rgb(var(--admin-accent))] hover:underline">Задачах</a>.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  {# ── Группа: дополнительные ссылки в подписке ───────────────── #}
+  {% if group_extras %}
+  <div class="ss-card">
+    <div class="ss-card-body">
+      <div class="ss-section-h">
+        <i data-lucide="list-plus" class="w-4 h-4"></i>
+        Дополнительные ссылки в подписке
+      </div>
+
+      {% for setting in group_extras %}
+        {% if setting.key == 'sub_extra_links_active' %}
+          <div class="ss-field">
+            <label>
+              <i data-lucide="link" class="w-4 h-4 text-[var(--admin-text-muted)]"></i>
+              Доп. ссылки активным клиентам
+              <span class="lbl-key">{{ setting.key }}</span>
+            </label>
+            <div class="hint" style="margin-top:-2px;">
+              Список <code class="font-mono">vless://</code>, <code class="font-mono">vmess://</code>,
+              <code class="font-mono">trojan://</code>, <code class="font-mono">ss://</code> и др. подмешивается
+              в подписку всем активным клиентам. Плейсхолдеры
+              <code class="font-mono">[UUID]</code> — UUID клиента,
+              <code class="font-mono">[PASSWORD_NODE]</code> — пароль ноды,
+              <code class="font-mono">[TGID]</code> — Telegram ID.
+              <code class="font-mono">naive+quic://</code> уходит в BRN-Node 1.4.8 и новее,
+              <code class="font-mono">naive+https://</code> — всем.
+              Перетаскивайте за «≡», чтобы менять порядок. Пустые строки игнорируются.
+            </div>
+
+            <div class="ss-field" style="margin-top:8px;">
+              <label for="sub_extra_links_position">Позиция в подписке</label>
+              <select class="ss-input" id="sub_extra_links_position" name="sub_extra_links_position">
+                <option value="bottom" {% if extra_links_position != 'top' %}selected{% endif %}>В самом низу</option>
+                <option value="top" {% if extra_links_position == 'top' %}selected{% endif %}>В самом верху</option>
+              </select>
+              <div class="hint">В самом низу — последние строки подписки. В самом верху — перед серверами.</div>
+            </div>
+
+            <div id="ss-extra-links" class="mt-1">
+              {% for link in extra_links_list %}
+                <div class="ss-link-row" data-link-row>
+                  <span class="grip" title="Перетащите для изменения порядка">
+                    <i data-lucide="grip-vertical" class="w-4 h-4"></i>
+                  </span>
+                  <div class="body">
+                    <input type="text" class="ss-input ss-link-input"
+                           name="sub_extra_links_active[]"
+                           value="{{ link }}"
+                           placeholder="REDACTED_SUBSCRIPTION_URI REDACTED_SUBSCRIPTION_URI REDACTED_SUBSCRIPTION_URI REDACTED_SUBSCRIPTION_URI">
+                    <div class="name-display" data-name-display data-link="{{ link }}"></div>
+                  </div>
+                  <div class="actions">
+                    <button type="button" class="mv mv-up" title="Вверх">
+                      <i data-lucide="arrow-up" class="w-3.5 h-3.5"></i>
+                    </button>
+                    <button type="button" class="mv mv-down" title="Вниз">
+                      <i data-lucide="arrow-down" class="w-3.5 h-3.5"></i>
+                    </button>
+                    <button type="button" class="del" title="Удалить">
+                      <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                    </button>
+                  </div>
+                </div>
+              {% endfor %}
+            </div>
+
+            <div>
+              <button type="button" class="ss-add-btn" id="ss-add-link">
+                <i data-lucide="plus" class="w-4 h-4"></i> Добавить ссылку
+              </button>
+            </div>
+          </div>
+        {% endif %}
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+  {# ── Save bar ──────────────────────────────────────────────── #}
+  <div class="ss-savebar">
+    <div class="info">
+      <span id="ss-status">Готово к сохранению</span>
+    </div>
+    <button type="submit" class="tw-btn tw-btn-primary">
+      <i data-lucide="save" class="w-3.5 h-3.5"></i>
+      Сохранить
+    </button>
+  </div>
+</form>
+
+<!-- SortableJS для drag-and-drop -->
+<script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
+
+<script>
+(() => {
+  const linksRoot = document.getElementById('ss-extra-links');
+  if (!linksRoot) {
+    if (window.lucide) lucide.createIcons();
+    return;
+  }
+
+  // ── helpers ────────────────────────────────────────────────────
+  const decodeBase64 = (s) => {
+    try { return decodeURIComponent(escape(atob(s))); } catch { return s; }
+  };
+  const decodeUrl = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+
+  // Извлекаем «имя профиля» из REDACTED_SUBSCRIPTION_URI (URL- или base64-кодировка).
+  const extractName = (link) => {
+    if (!link || !link.includes('#')) return '';
+    const part = link.split('#').slice(1).join('#');
+    if (!part) return '';
+    if (part.includes('%')) {
+      const dec = decodeUrl(part);
+      if (dec !== part) return dec;
+    }
+    if (/^[A-Za-z0-9+/=]+$/.test(part) && part.length % 4 === 0) {
+      const dec = decodeBase64(part);
+      if (dec && dec !== part && dec.length > 0) return dec;
+    }
+    return part;
+  };
+
+  const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, c => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+
+  // ── Имя под полем ─────────────────────────────────────────────
+  const refreshName = (row) => {
+    const inp = row.querySelector('.ss-link-input');
+    const out = row.querySelector('[data-name-display]');
+    if (!inp || !out) return;
+    const name = extractName(inp.value);
+    out.innerHTML = name ? `<span class="ss-badge-name">#${escHtml(name)}</span>` : '';
+  };
+  linksRoot.querySelectorAll('[data-link-row]').forEach(refreshName);
+
+  // ── Кнопки в строке: ↑ / ↓ / 🗑 + контролы disabled у крайних ─
+  const refreshArrows = () => {
+    const rows = Array.from(linksRoot.querySelectorAll('[data-link-row]'));
+    rows.forEach((row, i) => {
+      const up = row.querySelector('.mv-up');
+      const down = row.querySelector('.mv-down');
+      if (up)   { up.disabled = (i === 0); up.style.opacity = (i === 0) ? '.3' : ''; }
+      if (down) { down.disabled = (i === rows.length - 1); down.style.opacity = (i === rows.length - 1) ? '.3' : ''; }
+    });
+  };
+  refreshArrows();
+
+  linksRoot.addEventListener('click', (e) => {
+    const row = e.target.closest('[data-link-row]');
+    if (!row) return;
+    if (e.target.closest('.del')) {
+      row.remove();
+      refreshArrows();
+      return;
+    }
+    if (e.target.closest('.mv-up')) {
+      const prev = row.previousElementSibling;
+      if (prev) row.parentNode.insertBefore(row, prev);
+      refreshArrows();
+      return;
+    }
+    if (e.target.closest('.mv-down')) {
+      const next = row.nextElementSibling;
+      if (next) row.parentNode.insertBefore(next, row);
+      refreshArrows();
+      return;
+    }
+  });
+
+  linksRoot.addEventListener('input', (e) => {
+    const inp = e.target.closest('.ss-link-input');
+    if (!inp) return;
+    refreshName(inp.closest('[data-link-row]'));
+  });
+
+  // ── Добавление новой строки ───────────────────────────────────
+  document.getElementById('ss-add-link').addEventListener('click', () => {
+    const tpl = document.createElement('div');
+    tpl.className = 'ss-link-row';
+    tpl.setAttribute('data-link-row', '');
+    tpl.innerHTML = `
+      <span class="grip" title="Перетащите для изменения порядка">
+        <i data-lucide="grip-vertical" class="w-4 h-4"></i>
+      </span>
+      <div class="body">
+        <input type="text" class="ss-input ss-link-input"
+               name="sub_extra_links_active[]"
+               placeholder="REDACTED_SUBSCRIPTION_URI REDACTED_SUBSCRIPTION_URI REDACTED_SUBSCRIPTION_URI REDACTED_SUBSCRIPTION_URI">
+        <div class="name-display" data-name-display></div>
+      </div>
+      <div class="actions">
+        <button type="button" class="mv mv-up" title="Вверх">
+          <i data-lucide="arrow-up" class="w-3.5 h-3.5"></i>
+        </button>
+        <button type="button" class="mv mv-down" title="Вниз">
+          <i data-lucide="arrow-down" class="w-3.5 h-3.5"></i>
+        </button>
+        <button type="button" class="del" title="Удалить">
+          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+        </button>
+      </div>
+    `;
+    linksRoot.appendChild(tpl);
+    if (window.lucide) lucide.createIcons();
+    refreshArrows();
+    tpl.querySelector('input').focus();
+  });
+
+  // ── Drag-and-drop ─────────────────────────────────────────────
+  if (typeof Sortable !== 'undefined') {
+    new Sortable(linksRoot, {
+      handle: '.grip',
+      animation: 150,
+      ghostClass: 'sortable-ghost',
+      dragClass: 'sortable-drag',
+      onEnd: refreshArrows,
+    });
+  }
+
+  if (window.lucide) lucide.createIcons();
+})();
+</script>
+
+</div>
+{% endblock %}

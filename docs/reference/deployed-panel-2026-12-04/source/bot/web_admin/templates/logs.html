@@ -1,0 +1,283 @@
+{% extends "base.html" %}
+{% block title %}Логи бота и админки{% endblock %}
+{% block content %}
+
+<style>
+.log-line.hidden    { display: none; }
+.log-line.success   { color: #4caf50; }
+.log-line.info      { color: #90caf9; }
+.log-line.warning   { color: #ffca28; }
+.log-line.error     { color: #ef5350; }
+.log-line.highlight { background: rgba(255,235,59,.3); border-radius: 2px; }
+.log-box {
+  max-height: 560px; overflow-y: auto;
+  background: #1a1a1a; color: #ddd;
+  font-family: monospace; font-size: 12.5px; padding: 10px;
+  border-radius: 0 0 4px 4px;
+}
+.log-box pre { margin: 0; white-space: pre-wrap; word-break: break-all; }
+</style>
+
+<div class="container-fluid py-3">
+
+  <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
+    <h2 class="mb-0">📝 Логи бота и веб-админки</h2>
+    <small class="text-muted">Файлы: <code>/root/bot/logs/</code></small>
+  </div>
+
+  <!-- Панель управления -->
+  <div class="card mb-3">
+    <div class="card-body py-2">
+      <div class="row g-2 align-items-center flex-wrap">
+
+        <!-- Уровни -->
+        <div class="col-12 col-sm-auto">
+          <div class="d-flex flex-wrap gap-1">
+            <button class="btn btn-sm btn-outline-success  log-filter-btn active" data-level="success">✅ SUCCESS</button>
+            <button class="btn btn-sm btn-outline-info     log-filter-btn active" data-level="info">ℹ️ INFO</button>
+            <button class="btn btn-sm btn-outline-warning  log-filter-btn active" data-level="warning">⚠️ WARNING</button>
+            <button class="btn btn-sm btn-outline-danger   log-filter-btn active" data-level="error">❌ ERROR</button>
+            <button class="btn btn-sm btn-outline-secondary" id="toggleAllLevels">Все / Скрыть</button>
+          </div>
+        </div>
+
+        <!-- Поиск -->
+        <div class="col">
+          <div class="input-group input-group-sm">
+            <span class="input-group-text"><i class="bi bi-search"></i></span>
+            <input type="text" id="logSearch" class="form-control" placeholder="Поиск по тексту...">
+            <button class="btn btn-outline-secondary" id="clearSearch" title="Сбросить">✕</button>
+          </div>
+        </div>
+
+        <!-- Кол-во строк -->
+        <div class="col-auto">
+          <select id="linesSelect" class="form-select form-select-sm" style="width:120px" title="Количество строк">
+            <option value="100"  {% if lines==100  %}selected{% endif %}>100 строк</option>
+            <option value="500"  {% if lines==500  %}selected{% endif %}>500 строк</option>
+            <option value="1000" {% if lines==1000 %}selected{% endif %}>1000 строк</option>
+            <option value="2000" {% if lines==2000 %}selected{% endif %}>2000 строк</option>
+            <option value="5000" {% if lines==5000 %}selected{% endif %}>5000 строк</option>
+          </select>
+        </div>
+
+        <!-- Авто-обновление -->
+        <div class="col-auto d-flex align-items-center gap-2">
+          <div class="form-check form-switch mb-0">
+            <input class="form-check-input" type="checkbox" id="autoRefreshToggle">
+            <label class="form-check-label small" for="autoRefreshToggle">Авто</label>
+          </div>
+          <select id="autoRefreshInterval" class="form-select form-select-sm" style="width:75px" disabled>
+            <option value="5">5 с</option>
+            <option value="10" selected>10 с</option>
+            <option value="30">30 с</option>
+          </select>
+        </div>
+
+        <!-- Кнопки -->
+        <div class="col-auto d-flex gap-1">
+          <button id="refreshLogsBtn" class="btn btn-sm btn-outline-primary">
+            <i class="bi bi-arrow-clockwise"></i> Обновить
+          </button>
+          <a href="{{ url_for('admin.download_log', log_name='bot') }}"
+             class="btn btn-sm btn-outline-secondary" title="Скачать bot.log">
+            <i class="bi bi-download"></i> bot
+          </a>
+          <a href="{{ url_for('admin.download_log', log_name='web_admin') }}"
+             class="btn btn-sm btn-outline-secondary" title="Скачать web_admin.log">
+            <i class="bi bi-download"></i> web
+          </a>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- Размеры файлов -->
+  <div class="row g-2 mb-3">
+    <div class="col-md-6">
+      <div class="d-flex align-items-center gap-2 text-muted small">
+        <i class="bi bi-file-text"></i>
+        <strong>bot.log:</strong>
+        <span id="bot-size-display">{{ "%.1f"|format(bot_size / 1024) }} KB</span>
+      </div>
+    </div>
+    <div class="col-md-6">
+      <div class="d-flex align-items-center gap-2 text-muted small">
+        <i class="bi bi-file-text"></i>
+        <strong>web_admin.log:</strong>
+        <span id="web-size-display">{{ "%.1f"|format(web_size / 1024) }} KB</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Логи -->
+  <div class="row g-3">
+    <div class="col-12 col-xl-6">
+      <div class="card">
+        <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center py-2">
+          <span class="fw-semibold"><i class="bi bi-robot me-1"></i>bot.log</span>
+          <small id="bot-size-header">{{ "%.1f"|format(bot_size / 1024) }} KB</small>
+        </div>
+        <div class="log-box" id="bot-log-box">
+          <pre id="bot-log-content">{{ bot_log }}</pre>
+        </div>
+      </div>
+    </div>
+    <div class="col-12 col-xl-6">
+      <div class="card">
+        <div class="card-header bg-secondary text-white d-flex justify-content-between align-items-center py-2">
+          <span class="fw-semibold"><i class="bi bi-globe me-1"></i>web_admin.log</span>
+          <small id="web-size-header">{{ "%.1f"|format(web_size / 1024) }} KB</small>
+        </div>
+        <div class="log-box" id="web-log-box">
+          <pre id="web-log-content">{{ web_log }}</pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+(function () {
+    const botEl  = document.getElementById('bot-log-content');
+    const webEl  = document.getElementById('web-log-content');
+    const filterBtns = document.querySelectorAll('.log-filter-btn');
+    const toggleAllBtn = document.getElementById('toggleAllLevels');
+    const searchInput  = document.getElementById('logSearch');
+    const clearBtn     = document.getElementById('clearSearch');
+    const linesSelect  = document.getElementById('linesSelect');
+    const refreshBtn   = document.getElementById('refreshLogsBtn');
+    const autoToggle   = document.getElementById('autoRefreshToggle');
+    const autoInterval = document.getElementById('autoRefreshInterval');
+
+    const filters = { success: true, info: true, warning: true, error: true };
+    let autoTimer = null;
+    let currentLines = parseInt(linesSelect.value);
+
+    // ── Определение уровня лога ────────────────────────────────────────────
+    function getLevel(line) {
+        const u = line.toUpperCase();
+        if (u.match(/\|\s*SUCCESS\s*\|/) || u.includes('SUCCESS:')) return 'success';
+        if (u.match(/\|\s*ERROR\s*[\|+]/) || u.includes('ERROR:'))   return 'error';
+        if (u.match(/\|\s*WARNING\s*[\|+]/) || u.includes('WARNING:')) return 'warning';
+        if (u.match(/\|\s*INFO\s*[\|+]/) || u.includes('INFO:'))     return 'info';
+        return null;
+    }
+
+    // ── Разметка логов ─────────────────────────────────────────────────────
+    function processEl(el) {
+        if (!el) return;
+        const raw = el.textContent;
+        el.innerHTML = raw.split('\n').map(line => {
+            const lvl = getLevel(line);
+            const escaped = line.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+            return lvl
+                ? `<span class="log-line ${lvl}" data-level="${lvl}">${escaped}</span>`
+                : `<span class="log-line">${escaped}</span>`;
+        }).join('\n');
+    }
+
+    // ── Применение фильтров (уровень + поиск) ─────────────────────────────
+    function applyFilters() {
+        const query = searchInput.value.trim().toLowerCase();
+        document.querySelectorAll('.log-line').forEach(span => {
+            const lvl   = span.dataset.level;
+            const text  = span.textContent.toLowerCase();
+            const byLvl = lvl ? filters[lvl] : true;
+            const bySearch = query ? text.includes(query) : true;
+            span.classList.toggle('hidden', !(byLvl && bySearch));
+            span.classList.toggle('highlight', !!(query && bySearch && query));
+        });
+        // Обновляем вид кнопок фильтров
+        filterBtns.forEach(btn => {
+            const lvl = btn.dataset.level;
+            if (lvl) btn.classList.toggle('active', !!filters[lvl]);
+        });
+    }
+
+    // ── Кнопки уровней ─────────────────────────────────────────────────────
+    filterBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+            const lvl = btn.dataset.level;
+            if (lvl) { filters[lvl] = !filters[lvl]; applyFilters(); }
+        });
+    });
+
+    let showAll = true;
+    toggleAllBtn.addEventListener('click', () => {
+        showAll = !showAll;
+        Object.keys(filters).forEach(k => filters[k] = showAll);
+        applyFilters();
+    });
+
+    // ── Поиск ──────────────────────────────────────────────────────────────
+    searchInput.addEventListener('input', applyFilters);
+    clearBtn.addEventListener('click', () => { searchInput.value = ''; applyFilters(); });
+
+    // ── Загрузка логов с сервера ───────────────────────────────────────────
+    async function fetchLogs() {
+        refreshBtn.disabled = true;
+        refreshBtn.innerHTML = '<i class="bi bi-arrow-clockwise spin"></i>';
+        try {
+            const n = linesSelect.value;
+            const r = await fetch(`{{ url_for('admin.api_logs') }}?lines=${n}`);
+            const d = await r.json();
+            botEl.textContent  = d.bot_log;
+            webEl.textContent  = d.web_log;
+            processEl(botEl);
+            processEl(webEl);
+            applyFilters();
+            // scroll to bottom
+            document.getElementById('bot-log-box').scrollTop = 99999;
+            document.getElementById('web-log-box').scrollTop = 99999;
+            // размеры
+            const fmt = b => (b/1024).toFixed(1) + ' KB';
+            document.getElementById('bot-size-display').textContent  = fmt(d.bot_size);
+            document.getElementById('web-size-display').textContent  = fmt(d.web_size);
+            document.getElementById('bot-size-header').textContent   = fmt(d.bot_size);
+            document.getElementById('web-size-header').textContent   = fmt(d.web_size);
+        } catch(e) {
+            console.error('Ошибка обновления логов:', e);
+        } finally {
+            refreshBtn.disabled = false;
+            refreshBtn.innerHTML = '<i class="bi bi-arrow-clockwise"></i> Обновить';
+        }
+    }
+
+    // ── Кнопка обновить ────────────────────────────────────────────────────
+    refreshBtn.addEventListener('click', fetchLogs);
+
+    // ── Выбор кол-ва строк ─────────────────────────────────────────────────
+    linesSelect.addEventListener('change', fetchLogs);
+
+    // ── Авто-обновление ────────────────────────────────────────────────────
+    function restartAutoTimer() {
+        clearInterval(autoTimer);
+        if (autoToggle.checked) {
+            autoTimer = setInterval(fetchLogs, parseInt(autoInterval.value) * 1000);
+        }
+    }
+    autoToggle.addEventListener('change', () => {
+        autoInterval.disabled = !autoToggle.checked;
+        restartAutoTimer();
+    });
+    autoInterval.addEventListener('change', restartAutoTimer);
+
+    // ── Инициализация ──────────────────────────────────────────────────────
+    processEl(botEl);
+    processEl(webEl);
+    applyFilters();
+    // прокрутить вниз при первой загрузке
+    document.getElementById('bot-log-box').scrollTop = 99999;
+    document.getElementById('web-log-box').scrollTop = 99999;
+})();
+</script>
+
+<style>
+@keyframes spin { to { transform: rotate(360deg); } }
+.spin { display: inline-block; animation: spin .8s linear infinite; }
+</style>
+
+{% endblock %}

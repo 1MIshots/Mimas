@@ -1,0 +1,197 @@
+{% extends "base.html" %}
+{# deploy-marker: 2026-06-16-terms-full-v2 #}
+{% block title %}Пользовательское соглашение — {{ project_name }}{% endblock %}
+
+{% block head %}
+<meta name="description" content="Пользовательское соглашение сервиса Click&Hide Ускоритель: права и обязанности, оплата, возвраты, ограничения ответственности." />
+<meta name="robots" content="index, follow" />
+{% endblock %}
+
+{% block content %}
+<section class="relative overflow-hidden -mt-14 border-b border-hairline">
+  <div aria-hidden="true" class="pointer-events-none absolute inset-0 dark:opacity-0">
+    <div class="absolute inset-0" style="background:radial-gradient(ellipse at 50% 0%,rgba(139,92,246,.12),transparent 64%),radial-gradient(ellipse at 100% 25%,rgba(59,130,246,.10),transparent 56%),radial-gradient(ellipse at 0% 30%,rgba(16,185,129,.08),transparent 55%),#fafbff"></div>
+    <div class="absolute bottom-0 left-0 right-0 h-32" style="background:linear-gradient(to top,var(--bg),transparent)"></div>
+  </div>
+  <div aria-hidden="true" class="pointer-events-none absolute inset-0 opacity-0 dark:opacity-100">
+    <div class="absolute -top-32 -right-10 w-[650px] h-[650px] rounded-full bg-indigo-500 blur-[120px] opacity-20"></div>
+    <div class="absolute top-10 -left-10 w-[450px] h-[500px] rounded-full bg-emerald-500 blur-[110px] opacity-10"></div>
+  </div>
+  <div class="relative max-w-[980px] mx-auto px-5 sm:px-8 pt-24 sm:pt-32 pb-12">
+    <a href="/" class="inline-flex items-center gap-2 text-[13px] font-semibold text-secondary hover:opacity-75 mb-6" hx-boost="false">
+      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M19 12H5m0 0l7 7m-7-7l7-7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      На главную
+    </a>
+    <header>
+      <div class="glass-pill inline-flex items-center gap-2 px-3 py-1.5 mb-5 text-[11px] font-semibold tracking-widest uppercase text-secondary">
+        <span class="h-2 w-2 rounded-full bg-emerald-500 flex-shrink-0" aria-hidden="true"></span>
+        Пользовательское соглашение
+      </div>
+      <h1 class="text-[38px] sm:text-[56px] font-bold tracking-tight leading-[1.05] text-primary mb-5">Click&Hide <span class="text-transparent bg-clip-text" style="background-image:linear-gradient(135deg,#6366f1,#8b5cf6)">Ускоритель</span></h1>
+      <p class="text-[16px] sm:text-[18px] text-secondary leading-relaxed">Настоящие Условия регулируют порядок оказания услуг Ускоритель, а также права и обязанности Пользователей и Исполнителя. Текст соответствует официальной версии в Telegram-боте.</p>
+      <p class="mt-4 text-[13px] text-secondary">Дата публикации: 25 марта 2025 года · опубликовано на сайте: 16 июня 2026 года</p>
+    </header>
+  </div>
+</section>
+
+<div class="max-w-[980px] mx-auto px-5 sm:px-8 pt-5 pb-16 space-y-4">
+  <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+    <article class="card p-6">
+      <h2 class="text-[15px] font-semibold text-primary mb-1.5">Личное использование</h2>
+      <p class="text-[13px] text-secondary leading-relaxed">Доступ и ключи не передаются третьим лицам без согласия Исполнителя.</p>
+    </article>
+    <article class="card p-6">
+      <h2 class="text-[15px] font-semibold text-primary mb-1.5">Telegram-бот</h2>
+      <p class="text-[13px] text-secondary leading-relaxed">Управление подпиской через <a class="font-medium text-primary underline" href="https://t.me/ClickHide_bot">@ClickHide_bot</a>.</p>
+    </article>
+    <article class="card p-6">
+      <h2 class="text-[15px] font-semibold text-primary mb-1.5">Сайт и кабинет</h2>
+      <p class="text-[13px] text-secondary leading-relaxed">Оплата через ЮKassa, ключи и инструкции в личном кабинете.</p>
+    </article>
+    <article class="card p-6">
+      <h2 class="text-[15px] font-semibold text-primary mb-1.5">Возвраты</h2>
+      <p class="text-[13px] text-secondary leading-relaxed">Только при простое более 72 ч по вине Исполнителя или двойном списании.</p>
+    </article>
+  </div>
+
+  <div class="rounded-2xl border border-hairline bg-surface-2 px-5 py-4 text-[14px] leading-relaxed text-secondary">
+    Используя Сервис (включая оплату подписки, активацию тестового периода, сайт или Telegram-бота), вы подтверждаете, что ознакомились с Условиями и принимаете их в полном объёме, а также с
+    <a class="font-medium text-primary underline" href="/privacy" hx-boost="false">Политикой конфиденциальности</a>.
+  </div>
+
+  <section class="card p-6 text-[15px] text-secondary leading-relaxed space-y-3" style="overflow-wrap:anywhere">
+    <h2 class="text-[22px] font-bold tracking-tight text-primary">1. Общие положения</h2>
+    <p>1.1. Настоящие Условия использования (далее — «Условия») регулируют порядок оказания услуг Ускорителя, а также права и обязанности Пользователей и Исполнителя.</p>
+    <p>1.2. Используя Сервис (включая оплату подписки или активацию тестового периода), Пользователь подтверждает, что ознакомился с Условиями и принимает их в полном объёме без каких-либо оговорок.</p>
+    <p>1.3. Услуги предоставляются только для личного использования. Передача доступа (конфигураций, ключей) третьим лицам не допускается, если иное не согласовано с Исполнителем.</p>
+  </section>
+
+  <section class="card p-6 text-[15px] text-secondary leading-relaxed space-y-3" style="overflow-wrap:anywhere">
+    <h2 class="text-[22px] font-bold tracking-tight text-primary">2. Описание Сервиса</h2>
+    <p>2.1. Сервис предоставляет техническую возможность безопасного интернет-соединения с использованием Ускорителя-технологии (шифрование трафика, смена IP-адреса).</p>
+    <p>2.2. Исполнитель предоставляет услуги по защите персональных данных пользователя в публичных сетях и не несёт ответственности за содержание передаваемой информации. Исполнитель не является средством для совершения противоправных действий.</p>
+    <p>2.3. Качество работы Сервиса зависит от внешних технических факторов: инфраструктуры дата-центров, каналов связи провайдеров, оборудования пользователя.</p>
+  </section>
+
+  <section class="card p-6 text-[15px] text-secondary leading-relaxed space-y-3" style="overflow-wrap:anywhere">
+    <h2 class="text-[22px] font-bold tracking-tight text-primary">3. Регистрация и доступ к Сервису</h2>
+    <p>3.1. Управление Сервисом осуществляется через Telegram-бота по адресу: <a class="font-medium text-primary underline" href="https://t.me/ClickHide_bot" target="_blank" rel="noopener">https://t.me/ClickHide_bot</a>.</p>
+    <p>3.2. Используя бота, Пользователь добровольно передаёт свой Telegram-идентификатор (ID) и иную информацию, необходимую для оказания услуг.</p>
+    <p>3.3. Пользователь несёт ответственность за сохранность своих данных и учётных сведений (конфигураций, ключей подключения), полученных от бота или в личном кабинете на сайте.</p>
+    <p>3.4. На сайте <a class="font-medium text-primary underline" href="/">deployment.example.invalid</a> доступен личный кабинет с регистрацией через email, Google, Яндекс или Telegram. Условия настоящего документа распространяются на использование сайта и кабинета наравне с ботом.</p>
+  </section>
+
+  <section class="card p-6 text-[15px] text-secondary leading-relaxed space-y-3" style="overflow-wrap:anywhere">
+    <h2 class="text-[22px] font-bold tracking-tight text-primary">4. Права и обязанности сторон</h2>
+    <h3 class="text-[16px] font-semibold text-primary">4.1. Обязанности Пользователя</h3>
+    <p>4.1.1. Соблюдать законодательство Российской Федерации.</p>
+    <p>4.1.2. Не использовать Сервис для:</p>
+    <ul class="space-y-2" style="list-style:disc outside;padding-inline-start:1.25em">
+      <li>распространения информации, запрещённой законодательством РФ (экстремизм, пропаганда наркотиков, детская порнография);</li>
+      <li>осуществления DDoS-атак, взлома, мошенничества, рассылки спама;</li>
+      <li>иных противоправных действий.</li>
+    </ul>
+    <p>4.1.3. Не предпринимать действий, создающих чрезмерную нагрузку или нарушающих работу Сервиса, в том числе:</p>
+    <ul class="space-y-2" style="list-style:disc outside;padding-inline-start:1.25em">
+      <li>не превышать лимит одновременных подключений устройств, указанный в боте или тарифе на сайте;</li>
+      <li>не использовать P2P-протоколы (торрент-сети) на серверах, не предназначенных для этого. Разрешается использование P2P-трафика только на специально обозначенных локациях. Пользователь несёт исключительную ответственность за соблюдение законодательства об интеллектуальной собственности при использовании P2P-протоколов;</li>
+      <li>не пытаться взломать, декомпилировать или модифицировать работу инфраструктуры Сервиса.</li>
+    </ul>
+    <h3 class="text-[16px] font-semibold text-primary">4.2. Права Пользователя</h3>
+    <p>4.2.1. Получать услуги в объёме оплаченного тарифного плана.</p>
+    <p>4.2.2. Обращаться в службу поддержки по вопросам работы сервиса (<a class="font-medium text-primary underline" href="REDACTED_CONFIG_VALUE" target="_blank" rel="noopener">@ClickHideSupport</a>, чат в личном кабинете).</p>
+    <h3 class="text-[16px] font-semibold text-primary">4.3. Права Исполнителя</h3>
+    <p>4.3.1. Изменять функционал, стоимость и доступность Сервиса с предварительным уведомлением в Telegram-боте и/или на сайте.</p>
+    <p>4.3.2. Приостанавливать или ограничивать доступ Пользователя (без возврата стоимости неиспользованного периода) при нарушении Условий, указанных в п. 4.1.</p>
+    <p>4.3.3. Проводить технические работы, в том числе с временным перерывом в работе Сервиса, без предварительного уведомления.</p>
+    <h3 class="text-[16px] font-semibold text-primary">4.4. Обязанности Исполнителя</h3>
+    <p>4.4.1. Обеспечивать предоставление услуг в соответствии с действующими тарифами.</p>
+    <p>4.4.2. Обрабатывать персональные данные в соответствии с законодательством РФ и <a class="font-medium text-primary underline" href="/privacy" hx-boost="false">Политикой обработки персональных данных</a>.</p>
+  </section>
+
+  <section class="card p-6 text-[15px] text-secondary leading-relaxed space-y-3" style="overflow-wrap:anywhere">
+    <h2 class="text-[22px] font-bold tracking-tight text-primary">5. Стоимость услуг и порядок оплаты</h2>
+    <p>5.1. Стоимость услуг публикуется в Telegram-боте и на сайте. Все цены указаны в рублях РФ.</p>
+    <p>5.2. Оплата осуществляется через доступные способы, указанные в боте (банковские карты, электронные кошельки и пр.), а также через платёжного провайдера <strong>ЮKassa</strong> в личном кабинете на сайте.</p>
+    <p>5.3. Оплаченный тариф активируется автоматически после подтверждения поступления денежных средств на счёт Исполнителя. Моментом исполнения обязательства по оказанию услуги считается момент предоставления Пользователю доступа (конфигурации) через Telegram-бота или личный кабинет.</p>
+    <p>5.4. В случае возникновения технических ошибок при проведении платежа Пользователь обязан незамедлительно сообщить об этом в службу поддержки.</p>
+  </section>
+
+  <section class="card p-6 text-[15px] text-secondary leading-relaxed space-y-3" style="overflow-wrap:anywhere">
+    <h2 class="text-[22px] font-bold tracking-tight text-primary">6. Ограничение ответственности</h2>
+    <p>6.1. Исполнитель не несёт ответственность за:</p>
+    <ul class="space-y-2" style="list-style:disc outside;padding-inline-start:1.25em">
+      <li>действия Пользователя, совершённые с использованием Сервиса;</li>
+      <li>работу оборудования, интернет-соединения и приложений третьих лиц;</li>
+      <li>убытки (включая упущенную выгоду), возникшие в результате использования или невозможности использования Сервиса.</li>
+    </ul>
+    <p>6.2. Сервис предоставляется «как есть», без гарантий постоянной доступности и без гарантий совместимости с любым конкретным устройством.</p>
+    <p>6.3. В случае возникновения форс-мажорных обстоятельств (блокировки хостинга государственными органами, сбои на уровне дата-центров, действия регуляторов) срок оказания услуг продлевается пропорционально времени действия таких обстоятельств.</p>
+  </section>
+
+  <section class="card p-6 text-[15px] text-secondary leading-relaxed space-y-3" style="overflow-wrap:anywhere">
+    <h2 class="text-[22px] font-bold tracking-tight text-primary">7. Интеллектуальная собственность</h2>
+    <p>7.1. Все материалы, программные решения, тексты, графика, дизайн, логотипы, элементы интерфейса Сервиса, а также Telegram-бота являются собственностью Исполнителя.</p>
+    <p>7.2. Запрещено копирование, распространение, декомпиляция, модификация элементов Сервиса, а также создание производных продуктов без письменного согласия Исполнителя.</p>
+    <p>7.3. Передача прав на использование Сервиса третьим лицам возможна только с письменного согласия Исполнителя, за исключением случаев, прямо предусмотренных настоящими Условиями.</p>
+  </section>
+
+  <section class="card p-6 text-[15px] text-secondary leading-relaxed space-y-3" style="overflow-wrap:anywhere">
+    <h2 class="text-[22px] font-bold tracking-tight text-primary">8. Персональные данные</h2>
+    <p>8.1. Обработка персональных данных Пользователя осуществляется на основании:</p>
+    <ul class="space-y-2" style="list-style:disc outside;padding-inline-start:1.25em">
+      <li>«Согласия на обработку персональных данных» (акцептуемого путём проставления галочки в Telegram-боте или при регистрации на сайте);</li>
+      <li>«Политики обработки персональных данных», утверждённой Исполнителем (<a class="font-medium text-primary underline" href="/privacy" hx-boost="false">полный текст на сайте</a>).</li>
+    </ul>
+    <p>8.2. Пользователь подтверждает, что ознакомлен с указанными документами, которые являются неотъемлемой частью настоящих Условий.</p>
+  </section>
+
+  <section class="card p-6 text-[15px] text-secondary leading-relaxed space-y-3" style="overflow-wrap:anywhere">
+    <h2 class="text-[22px] font-bold tracking-tight text-primary">9. Порядок возврата денежных средств</h2>
+    <p>9.1. Возврат денежных средств производится только в следующих случаях:</p>
+    <ul class="space-y-2" style="list-style:disc outside;padding-inline-start:1.25em">
+      <li>невозможность предоставления услуги более 72 (семидесяти двух) часов подряд по вине Исполнителя;</li>
+      <li>двойное списание денежных средств за одну подписку по технической ошибке.</li>
+    </ul>
+    <p>9.2. Возврат <strong>не</strong> производится в случаях:</p>
+    <ul class="space-y-2" style="list-style:disc outside;padding-inline-start:1.25em">
+      <li>если скорость соединения не устраивает Пользователя (скорость зависит от местоположения клиента, его провайдера и загрузки серверов);</li>
+      <li>если Пользователь передумал пользоваться услугой или не использовал её в течение оплаченного периода;</li>
+      <li>если доступ был заблокирован за нарушение правил использования (п. 4.1);</li>
+      <li>если программное обеспечение (VPN-клиент) несовместимо с устройством Пользователя.</li>
+    </ul>
+    <p>9.3. Для инициирования возврата (при наличии оснований п. 9.1) Пользователь должен обратиться в службу поддержки с указанием своего Telegram ID, даты и суммы платежа. Рассмотрение заявки — до 7 (семи) рабочих дней.</p>
+  </section>
+
+  <section class="card p-6 text-[15px] text-secondary leading-relaxed space-y-3" style="overflow-wrap:anywhere">
+    <h2 class="text-[22px] font-bold tracking-tight text-primary">10. Изменение Условий</h2>
+    <p>10.1. Исполнитель имеет право изменять настоящие Условия в одностороннем порядке.</p>
+    <p>10.2. Актуальная версия всегда доступна в Telegram-боте и на данной странице сайта.</p>
+    <p>10.3. Продолжение использования Сервиса после опубликования изменений означает согласие Пользователя с новой редакцией Условий.</p>
+  </section>
+
+  <section class="card p-6 text-[15px] text-secondary leading-relaxed space-y-3" style="overflow-wrap:anywhere">
+    <h2 class="text-[22px] font-bold tracking-tight text-primary">11. Прекращение предоставления услуг</h2>
+    <p>11.1. Исполнитель вправе прекратить предоставление услуг в одностороннем порядке в случае нарушения Пользователем законодательства РФ или условий настоящего документа.</p>
+    <p>11.2. Пользователь может прекратить использование Сервиса в любое время, удалив бота и прекратив оплату. Денежные средства за неиспользованный период не возвращаются, если иное не предусмотрено п. 9.1.</p>
+  </section>
+
+  <section class="card p-6 text-[15px] text-secondary leading-relaxed space-y-3" style="overflow-wrap:anywhere">
+    <h2 class="text-[22px] font-bold tracking-tight text-primary">12. Контактная информация Исполнителя</h2>
+    <ul class="space-y-2" style="list-style:disc outside;padding-inline-start:1.25em">
+      <li><strong>Исполнитель:</strong> Индивидуальный предприниматель ClickHideSupport</li>
+      <li><strong>E-mail:</strong> <a class="font-medium text-primary underline" href="mailto:redacted@example.invalid">redacted@example.invalid</a></li>
+      <li><strong>Канал для уведомлений:</strong> <a class="font-medium text-primary underline" href="https://t.me/click_hide_public" target="_blank" rel="noopener">@click_hide_public</a></li>
+      <li><strong>Поддержка пользователей:</strong> <a class="font-medium text-primary underline" href="REDACTED_CONFIG_VALUE" target="_blank" rel="noopener">@ClickHideSupport</a></li>
+    </ul>
+  </section>
+
+  <section class="card p-6 text-[15px] text-secondary leading-relaxed space-y-3" style="overflow-wrap:anywhere">
+    <h2 class="text-[22px] font-bold tracking-tight text-primary">13. Заключительные положения</h2>
+    <p>13.1. Настоящие Условия являются публичной офертой в соответствии со ст. 437 Гражданского кодекса Российской Федерации.</p>
+    <p>13.2. Пользователь подтверждает своё полное и безоговорочное согласие с Условиями с момента начала использования Сервиса (оплаты или активации тестового периода).</p>
+    <p>13.3. В случае невозможности доступа к Telegram-боту по независящим от Исполнителя причинам уведомления о смене канала связи и статусе оказания услуг публикуются в официальном Telegram-канале Исполнителя (указан в п. 12). Пользователь обязуется подписаться на канал для получения актуальной информации.</p>
+    <p>13.4. Во всём, что не урегулировано настоящими Условиями, стороны руководствуются действующим законодательством Российской Федерации.</p>
+  </section>
+</div>
+{% endblock %}

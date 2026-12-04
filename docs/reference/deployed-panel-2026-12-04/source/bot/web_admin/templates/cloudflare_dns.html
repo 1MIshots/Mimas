@@ -1,0 +1,421 @@
+{% extends "base.html" %}
+{% from '_partials/cf_icon.html' import cf_icon %}
+{% block title %}Cloudflare DNS - {{ super() }}{% endblock %}
+{% block content %}
+<div class="tw-anim cf-dns-page pt-2">
+
+  <div class="flex items-end justify-between gap-3 flex-wrap">
+    <div class="min-w-0">
+      <h1 class="text-[22px] font-semibold tracking-tight tw-text-base2 flex items-center gap-2">
+        <span class="inline-flex items-center justify-center w-9 h-9 rounded-lg shrink-0"
+              style="background: rgb(246 130 31 / .15); color:#f6821f;">
+          {{ cf_icon('w-4 h-4') }}
+        </span>
+        <span>Cloudflare DNS</span>
+      </h1>
+      <p class="text-[13px] tw-text-muted2 mt-1">Домены аккаунта и DNS-записи. Токен берётся из <code class="cf-code">API_CF_DNS</code> в .env.</p>
+    </div>
+    <div class="flex items-center gap-2 flex-wrap">
+      <button type="button" id="cfRefreshBtn" class="tw-btn tw-btn-secondary tw-btn-sm">
+        <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Обновить
+      </button>
+      <button type="button" id="cfAddBtn" class="tw-btn tw-btn-primary tw-btn-sm" disabled>
+        <i data-lucide="plus" class="w-3.5 h-3.5"></i> Добавить запись
+      </button>
+    </div>
+  </div>
+
+  {% if not has_cf_token %}
+  <div class="tw-surface rounded-[var(--radius-card)] p-5 mt-4">
+    <div class="flex items-start gap-3">
+      <div class="w-10 h-10 rounded-lg flex items-center justify-center shrink-0" style="background: rgb(246 130 31 / .12);">
+        <i data-lucide="key-round" class="w-5 h-5" style="color:#f6821f;"></i>
+      </div>
+      <div>
+        <div class="font-semibold tw-text-base2">Нет токена Cloudflare</div>
+        <p class="text-[13px] tw-text-muted2 mt-1 mb-0 leading-relaxed">
+          В корневом <code class="cf-code">.env</code> добавьте строку
+          <code class="cf-code">API_CF_DNS=</code> и API Token
+          (права <b>Zone:Read</b> и <b>DNS:Edit</b>). Затем перезапустите веб-админку.
+        </p>
+      </div>
+    </div>
+  </div>
+  {% else %}
+
+  <div id="cfZoneTabs" class="cf-zone-tabs mt-4" role="tablist" aria-label="Домены"></div>
+
+  <div class="tw-surface rounded-[var(--radius-card)] overflow-hidden mt-3">
+    <div class="flex items-center gap-2 flex-wrap px-4 py-3 border-b" style="border-color: rgb(var(--admin-border));">
+      <div class="relative flex-1 min-w-[180px]">
+        <i data-lucide="search" class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 tw-text-subtle2"></i>
+        <input id="cfSearch" type="search" class="tw-input tw-input-with-icon w-full text-[13px]" placeholder="Поиск по имени или содержимому">
+      </div>
+      <select id="cfTypeFilter" class="tw-input w-[140px] text-[13px]">
+        <option value="">Все типы</option>
+        <option>A</option>
+        <option>AAAA</option>
+        <option>CNAME</option>
+        <option>TXT</option>
+        <option>MX</option>
+        <option>NS</option>
+        <option>CAA</option>
+        <option>SRV</option>
+      </select>
+      <span id="cfCount" class="text-[12px] tw-text-muted2 whitespace-nowrap"></span>
+    </div>
+    <div id="cfBody" class="cf-dns-body">
+      <div class="cf-empty">Загрузка зон…</div>
+    </div>
+  </div>
+  {% endif %}
+</div>
+
+<div class="tw-modal" id="cfRecordModal" data-close-on-backdrop>
+  <div class="tw-modal-box" style="max-width: 520px;">
+    <div class="px-5 py-4 border-b flex items-center justify-between gap-3" style="border-color: rgb(var(--admin-border));">
+      <h3 id="cfModalTitle" class="text-[15px] font-semibold tw-text-base2">Запись DNS</h3>
+      <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" data-close>
+        <i data-lucide="x" class="w-3.5 h-3.5"></i>
+      </button>
+    </div>
+    <form id="cfRecordForm" class="p-5 space-y-3">
+      <input type="hidden" id="cfRecId" value="">
+      <div>
+        <label class="block text-[12px] font-semibold tw-text-base2 mb-1.5">Тип</label>
+        <select id="cfRecType" class="tw-input w-full text-[13px]">
+          <option>A</option>
+          <option>AAAA</option>
+          <option>CNAME</option>
+          <option>TXT</option>
+          <option>MX</option>
+          <option>NS</option>
+          <option>CAA</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-[12px] font-semibold tw-text-base2 mb-1.5">Имя</label>
+        <input id="cfRecName" class="tw-input w-full" placeholder="@ или subdomain" required>
+      </div>
+      <div>
+        <label class="block text-[12px] font-semibold tw-text-base2 mb-1.5">Содержимое</label>
+        <textarea id="cfRecContent" class="tw-input w-full cf-textarea" rows="2" placeholder="IP, домен или текст" required></textarea>
+      </div>
+      <div id="cfPriorityWrap" class="hidden">
+        <label class="block text-[12px] font-semibold tw-text-base2 mb-1.5">Приоритет (MX)</label>
+        <input id="cfRecPriority" type="number" min="0" max="65535" value="10" class="tw-input w-full">
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-[12px] font-semibold tw-text-base2 mb-1.5">TTL</label>
+          <select id="cfRecTtl" class="tw-input w-full text-[13px]">
+            <option value="1">Auto</option>
+            <option value="60">1 мин</option>
+            <option value="120">2 мин</option>
+            <option value="300">5 мин</option>
+            <option value="600">10 мин</option>
+            <option value="900">15 мин</option>
+            <option value="1800">30 мин</option>
+            <option value="3600">1 час</option>
+            <option value="7200">2 часа</option>
+            <option value="18000">5 часов</option>
+            <option value="43200">12 часов</option>
+            <option value="86400">1 день</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[12px] font-semibold tw-text-base2 mb-1.5">Прокси Cloudflare</label>
+          <button type="button" id="cfRecProxied" class="cf-proxy-toggle is-off w-full" data-on="0">
+            <span class="cf-cloud" aria-hidden="true"></span>
+            <span class="cf-proxy-label">DNS only</span>
+          </button>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" class="tw-btn tw-btn-secondary tw-btn-sm" data-close>Отмена</button>
+        <button type="submit" class="tw-btn tw-btn-primary tw-btn-sm" id="cfSaveBtn">Сохранить</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+(function () {
+  const HAS_TOKEN = {{ has_cf_token | tojson }};
+  const URLS = {
+    zones: {{ url_for('admin.api_cf_dns_zones') | tojson }},
+    records: {{ url_for('admin.api_cf_dns_records', zone_id='__ZONE__') | tojson }},
+    create: {{ url_for('admin.api_cf_dns_create', zone_id='__ZONE__') | tojson }},
+    update: {{ url_for('admin.api_cf_dns_update', zone_id='__ZONE__', record_id='__REC__') | tojson }},
+    remove: {{ url_for('admin.api_cf_dns_delete', zone_id='__ZONE__', record_id='__REC__') | tojson }}
+  };
+  const PROXY_TYPES = { A: 1, AAAA: 1, CNAME: 1 };
+
+  let zones = [];
+  let activeZone = '';
+  let records = [];
+
+  function toast(msg, type) {
+    if (window.adminToast) window.adminToast(msg, type || 'info');
+  }
+  function icons() {
+    try { if (window.lucide) lucide.createIcons(); } catch (_) {}
+  }
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+  function recUrl(tpl, zoneId, recId) {
+    return tpl.replace('__ZONE__', encodeURIComponent(zoneId)).replace('__REC__', encodeURIComponent(recId || ''));
+  }
+  async function api(url, opts) {
+    const res = await fetch(url, Object.assign({
+      headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' }
+    }, opts || {}));
+    let data = null;
+    try { data = await res.json(); } catch (_) {}
+    if (!res.ok || (data && data.ok === false)) {
+      throw new Error((data && data.error) || ('HTTP ' + res.status));
+    }
+    return data || {};
+  }
+  function ttlLabel(ttl) {
+    const map = { 1: 'Auto', 60: '1 мин', 120: '2 мин', 300: '5 мин', 600: '10 мин', 900: '15 мин', 1800: '30 мин', 3600: '1 час', 7200: '2 часа', 18000: '5 ч', 43200: '12 ч', 86400: '1 день' };
+    return map[ttl] || (ttl + ' с');
+  }
+  function setProxyBtn(on) {
+    const btn = document.getElementById('cfRecProxied');
+    if (!btn) return;
+    btn.dataset.on = on ? '1' : '0';
+    btn.classList.toggle('is-on', !!on);
+    btn.classList.toggle('is-off', !on);
+    const label = btn.querySelector('.cf-proxy-label');
+    if (label) label.textContent = on ? 'Proxied' : 'DNS only';
+  }
+  function syncProxyAvailability() {
+    const type = (document.getElementById('cfRecType').value || '').toUpperCase();
+    const can = !!PROXY_TYPES[type];
+    const btn = document.getElementById('cfRecProxied');
+    const ttl = document.getElementById('cfRecTtl');
+    btn.disabled = !can;
+    if (!can) setProxyBtn(false);
+    document.getElementById('cfPriorityWrap').classList.toggle('hidden', type !== 'MX');
+    if (btn.dataset.on === '1' && ttl) ttl.value = '1';
+  }
+  function openModal() { document.getElementById('cfRecordModal').classList.add('is-open'); }
+  function closeModal() { document.getElementById('cfRecordModal').classList.remove('is-open'); }
+
+  function renderTabs() {
+    const bar = document.getElementById('cfZoneTabs');
+    if (!bar) return;
+    if (!zones.length) {
+      bar.innerHTML = '';
+      return;
+    }
+    bar.innerHTML = zones.map(z => {
+      const on = z.id === activeZone;
+      return `<button type="button" class="cf-zone-tab${on ? ' active' : ''}" data-zone="${esc(z.id)}" role="tab" aria-selected="${on ? 'true' : 'false'}">
+        <span class="cf-zone-dot${z.status === 'active' ? ' ok' : ''}"></span>
+        <span class="truncate">${esc(z.name)}</span>
+      </button>`;
+    }).join('');
+  }
+
+  function filteredRecords() {
+    const q = (document.getElementById('cfSearch').value || '').trim().toLowerCase();
+    const t = (document.getElementById('cfTypeFilter').value || '').toUpperCase();
+    return records.filter(r => {
+      if (t && r.type !== t) return false;
+      if (!q) return true;
+      return (r.name || '').toLowerCase().includes(q) || (r.content || '').toLowerCase().includes(q) || (r.type || '').toLowerCase().includes(q);
+    });
+  }
+
+  function renderTable() {
+    const body = document.getElementById('cfBody');
+    const count = document.getElementById('cfCount');
+    const addBtn = document.getElementById('cfAddBtn');
+    if (addBtn) addBtn.disabled = !activeZone;
+    if (!body) return;
+    const rows = filteredRecords();
+    if (count) count.textContent = rows.length ? (rows.length + ' записей') : '';
+    if (!activeZone) {
+      body.innerHTML = '<div class="cf-empty">Выберите домен</div>';
+      return;
+    }
+    if (!rows.length) {
+      body.innerHTML = '<div class="cf-empty">Записей нет</div>';
+      icons();
+      return;
+    }
+    body.innerHTML = `<div class="overflow-x-auto"><table class="tw-tbl cf-tbl">
+      <thead><tr>
+        <th>Тип</th><th>Имя</th><th>Содержимое</th><th>Прокси</th><th>TTL</th><th></th>
+      </tr></thead>
+      <tbody>${rows.map(r => {
+        const canProxy = !!r.proxiable;
+        const proxyBtn = canProxy
+          ? `<button type="button" class="cf-proxy-mini${r.proxied ? ' is-on' : ' is-off'}" data-act="proxy" data-id="${esc(r.id)}" title="${r.proxied ? 'Proxied — нажмите, чтобы выключить' : 'DNS only — нажмите, чтобы включить прокси'}">
+               <span class="cf-cloud"></span>
+             </button>`
+          : `<span class="cf-proxy-na">—</span>`;
+        const extra = r.type === 'MX' && r.priority != null ? `<span class="cf-prio">${esc(r.priority)}</span> ` : '';
+        return `<tr>
+          <td><span class="cf-type cf-type-${esc(r.type)}">${esc(r.type)}</span></td>
+          <td class="cf-name">${esc(r.name)}</td>
+          <td class="cf-content">${extra}<code title="${esc(r.content)}">${esc(r.content)}</code></td>
+          <td>${proxyBtn}</td>
+          <td class="tw-text-muted2 whitespace-nowrap">${esc(ttlLabel(r.ttl))}</td>
+          <td class="text-right whitespace-nowrap">
+            <button type="button" class="tw-btn tw-btn-ghost tw-btn-icon-sm" data-act="edit" data-id="${esc(r.id)}" title="Изменить"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+            <button type="button" class="tw-btn tw-btn-ghost tw-btn-icon-sm cf-del" data-act="del" data-id="${esc(r.id)}" title="Удалить"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+          </td>
+        </tr>`;
+      }).join('')}</tbody></table></div>`;
+    icons();
+  }
+
+  async function loadZones() {
+    const body = document.getElementById('cfBody');
+    if (body) body.innerHTML = '<div class="cf-empty">Загрузка зон…</div>';
+    const data = await api(URLS.zones);
+    zones = data.zones || [];
+    if (!zones.length) {
+      activeZone = '';
+      renderTabs();
+      if (body) body.innerHTML = '<div class="cf-empty">В аккаунте нет зон. Добавьте домен в Cloudflare.</div>';
+      return;
+    }
+    if (!zones.some(z => z.id === activeZone)) activeZone = zones[0].id;
+    renderTabs();
+    await loadRecords();
+  }
+
+  async function loadRecords() {
+    if (!activeZone) return;
+    const body = document.getElementById('cfBody');
+    if (body) body.innerHTML = '<div class="cf-empty">Загрузка записей…</div>';
+    const data = await api(recUrl(URLS.records, activeZone));
+    records = data.records || [];
+    renderTable();
+  }
+
+  function fillForm(rec) {
+    document.getElementById('cfRecId').value = rec && rec.id ? rec.id : '';
+    document.getElementById('cfModalTitle').textContent = rec && rec.id ? 'Изменить запись' : 'Новая запись';
+    document.getElementById('cfRecType').value = (rec && rec.type) || 'A';
+    document.getElementById('cfRecType').disabled = !!(rec && rec.id);
+    document.getElementById('cfRecName').value = (rec && rec.name) || '';
+    document.getElementById('cfRecContent').value = (rec && rec.content) || '';
+    document.getElementById('cfRecPriority').value = (rec && rec.priority != null) ? rec.priority : 10;
+    document.getElementById('cfRecTtl').value = String((rec && rec.ttl) || 1);
+    setProxyBtn(!!(rec && rec.proxied));
+    syncProxyAvailability();
+  }
+
+  function formPayload() {
+    const type = document.getElementById('cfRecType').value;
+    const payload = {
+      type,
+      name: document.getElementById('cfRecName').value.trim(),
+      content: document.getElementById('cfRecContent').value.trim(),
+      ttl: parseInt(document.getElementById('cfRecTtl').value, 10) || 1,
+      proxied: document.getElementById('cfRecProxied').dataset.on === '1'
+    };
+    if (type === 'MX') payload.priority = parseInt(document.getElementById('cfRecPriority').value, 10) || 10;
+    return payload;
+  }
+
+  document.getElementById('cfZoneTabs')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-zone]');
+    if (!btn) return;
+    activeZone = btn.getAttribute('data-zone');
+    renderTabs();
+    try { await loadRecords(); } catch (err) { toast(err.message, 'error'); }
+  });
+  document.getElementById('cfSearch')?.addEventListener('input', renderTable);
+  document.getElementById('cfTypeFilter')?.addEventListener('change', renderTable);
+  document.getElementById('cfRefreshBtn')?.addEventListener('click', async () => {
+    try { await loadZones(); toast('Обновлено', 'success'); }
+    catch (err) { toast(err.message, 'error'); }
+  });
+  document.getElementById('cfAddBtn')?.addEventListener('click', () => {
+    fillForm(null);
+    openModal();
+    icons();
+  });
+  document.getElementById('cfRecType')?.addEventListener('change', syncProxyAvailability);
+  document.getElementById('cfRecProxied')?.addEventListener('click', () => {
+    if (document.getElementById('cfRecProxied').disabled) return;
+    const on = document.getElementById('cfRecProxied').dataset.on !== '1';
+    setProxyBtn(on);
+    if (on) document.getElementById('cfRecTtl').value = '1';
+  });
+  document.querySelectorAll('#cfRecordModal [data-close]').forEach(el => el.addEventListener('click', closeModal));
+  document.getElementById('cfRecordModal')?.addEventListener('click', (e) => {
+    if (e.target.id === 'cfRecordModal') closeModal();
+  });
+
+  document.getElementById('cfBody')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-act]');
+    if (!btn) return;
+    const id = btn.getAttribute('data-id');
+    const rec = records.find(r => r.id === id);
+    const act = btn.getAttribute('data-act');
+    try {
+      if (act === 'edit' && rec) {
+        fillForm(rec);
+        openModal();
+        icons();
+      } else if (act === 'del') {
+        if (!confirm('Удалить DNS-запись ' + (rec ? rec.name : id) + '?')) return;
+        await api(recUrl(URLS.remove, activeZone, id), { method: 'DELETE' });
+        toast('Запись удалена', 'success');
+        await loadRecords();
+      } else if (act === 'proxy' && rec) {
+        await api(recUrl(URLS.update, activeZone, id), {
+          method: 'PATCH',
+          body: JSON.stringify({ proxied: !rec.proxied, type: rec.type, name: rec.name, content: rec.content, ttl: rec.proxied ? rec.ttl : 1 })
+        });
+        toast(rec.proxied ? 'Прокси выключен (серое облако)' : 'Прокси включён (оранжевое облако)', 'success');
+        await loadRecords();
+      }
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  });
+
+  document.getElementById('cfRecordForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = document.getElementById('cfRecId').value;
+    const payload = formPayload();
+    const saveBtn = document.getElementById('cfSaveBtn');
+    saveBtn.disabled = true;
+    try {
+      if (id) {
+        await api(recUrl(URLS.update, activeZone, id), { method: 'PATCH', body: JSON.stringify(payload) });
+        toast('Запись обновлена', 'success');
+      } else {
+        await api(recUrl(URLS.create, activeZone), { method: 'POST', body: JSON.stringify(payload) });
+        toast('Запись создана', 'success');
+      }
+      closeModal();
+      await loadRecords();
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      saveBtn.disabled = false;
+    }
+  });
+
+  if (HAS_TOKEN) {
+    loadZones().catch(err => {
+      const body = document.getElementById('cfBody');
+      if (body) body.innerHTML = '<div class="cf-empty">' + esc(err.message) + '</div>';
+      toast(err.message, 'error');
+    });
+  }
+  icons();
+})();
+</script>
+{% endblock %}

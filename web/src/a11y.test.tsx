@@ -3,7 +3,7 @@
 // no layout, so axe cannot measure colour contrast: that rule is off here
 // and stays for the manual check.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import axe from "axe-core";
 import { App } from "./App";
 import { setCsrf } from "./api";
@@ -118,6 +118,41 @@ describe("accessibility", () => {
     await screen.findByText("xray-main");
     fireEvent.click(screen.getByRole("button", { name: "Выпустить токен регистрации" }));
     await screen.findByText("mimas_enroll_x");
+    expect(await violations()).toEqual([]);
+  });
+
+  it("Users with rights and usage, the audit log and the confirmation box have no axe violations", async () => {
+    const quiet = {
+      "GET /api/v1/alerts": [{ status: 200, body: { alerts: [], next_after: null } }],
+      "GET /api/v1/nodes": [{ status: 200, body: { nodes: [], ca_fingerprint: "", next_after: null } }],
+    };
+    fakePanel(nodesPanel("administrator", {
+      ...quiet,
+      "GET /api/v1/users": [{ status: 200, body: { users: [{ id: "1", handle: "u_alice", display_name: null }], next_after: null } }],
+      "GET /api/v1/admin/integrations/billing/entitlements": [{ status: 200, body: { entitlements: [{
+        external_id: "sub-1", user_handle: "u_alice", version: 1, state: "active", effective: "active", valid_until: null,
+        quota_bytes: null, change_seq: 1, updated_at: "2026-12-04T09:00:00Z" }], next_after: null } }],
+      "GET /api/v1/admin/integrations/billing/entitlements/sub-1/usage": [{ status: 200, body: { external_id: "sub-1", usage: {
+        up: 10, down: 20, uncertain: false, state: "stale", last_report_at: "2026-12-04T09:00:00Z", stale_nodes: ["n1"] } } }],
+      "GET /api/v1/audit": [{ status: 200, body: { events: [{ id: 1, occurred_at: "2026-12-04T09:00:00Z", actor: { kind: "admin", id: "a" },
+        action: "admin.login", target_kind: "admin", target_id: "a", outcome: "success", details: {} }], next_after: null } }],
+      "POST /api/v1/audit/export": [{ status: 403, body: errorBody("confirmation_required", "Нужно подтверждение.", "Confirm.") }],
+    }));
+    render(<App />);
+    await signIn();
+    const menu = await screen.findByRole("navigation", { name: "Разделы" });
+    fireEvent.click(within(menu).getByRole("button", { name: "Пользователи" }));
+    await screen.findByText("u_alice");
+    type(/Имя интеграции/, "billing");
+    fireEvent.click(screen.getByRole("button", { name: "Показать права" }));
+    fireEvent.click(await screen.findByRole("button", { name: "sub-1" }));
+    await screen.findByText(/давно не присылала учёт/);
+    expect(await violations()).toEqual([]);
+
+    fireEvent.click(within(menu).getByRole("button", { name: "Настройки" }));
+    await screen.findByText("admin.login");
+    fireEvent.click(screen.getByRole("button", { name: "Скачать журнал (NDJSON)" }));
+    await screen.findByLabelText(/Код из приложения/);
     expect(await violations()).toEqual([]);
   });
 

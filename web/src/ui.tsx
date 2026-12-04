@@ -3,13 +3,67 @@
 // labelled text field.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, NetworkError, type Role } from "./api";
-import { useLang, useT, type Lang } from "./i18n";
+import { translate, useLang, useT, type Lang, type TextKey } from "./i18n";
 
 /** What the UI offers to a role; the server checks it again (plan A2 step 3). */
 export const can = {
   writeNodes: (role: Role) => role === "administrator" || role === "operator",
   acknowledgeAlerts: (role: Role) => role === "administrator",
+  exportAudit: (role: Role) => role === "administrator",
 };
+
+/** formatBytes: binary units (KiB = 1024 B), one decimal at most. */
+export function formatBytes(lang: Lang, n: number): string {
+  let unit = 0;
+  let value = n;
+  while (value >= 1024 && unit < 4) {
+    value /= 1024;
+    unit++;
+  }
+  const number = new Intl.NumberFormat(lang === "ru" ? "ru-RU" : "en-GB", { maximumFractionDigits: 1 }).format(value);
+  return `${number} ${translate(lang, `bytes.${unit}` as TextKey)}`;
+}
+
+/**
+ * usePaged reads the first page and, on more(), the next ones; the cursor
+ * is the panel's next_after. A failure of the first page is the state's;
+ * a failure of a later page keeps the rows already shown.
+ */
+export function usePaged<R, T>(read: (after: string | null) => Promise<R>, rows: (r: R) => T[], next: (r: R) => string | null,
+  deps: unknown[]) {
+  const [items, setItems] = useState<T[]>([]);
+  const [after, setAfter] = useState<string | null>(null);
+  const [moreError, setMoreError] = useState<unknown>(null);
+  const { state, reload } = useLoad(async () => {
+    const page = await read(null);
+    setItems(rows(page));
+    setAfter(next(page));
+    setMoreError(null);
+    return page;
+  }, deps);
+  const more = async () => {
+    setMoreError(null);
+    try {
+      const page = await read(after);
+      setItems((list) => [...list, ...rows(page)]);
+      setAfter(next(page));
+    } catch (err) {
+      setMoreError(err);
+    }
+  };
+  return { state, reload, items, hasMore: after !== null, more, moreError };
+}
+
+/** More: the button for the next page and the error of the last try. */
+export function More({ shown, onMore, error }: { shown: boolean; onMore: () => void; error: unknown }) {
+  const t = useT();
+  return (
+    <>
+      <ErrorNote error={error} />
+      {shown && <button type="button" onClick={onMore}>{t("list.more")}</button>}
+    </>
+  );
+}
 
 export function formatTime(lang: Lang, iso: string): string {
   return new Intl.DateTimeFormat(lang === "ru" ? "ru-RU" : "en-GB", { dateStyle: "medium", timeStyle: "medium" })

@@ -42,8 +42,9 @@ function localized(v: unknown): Localized | null {
   return null;
 }
 
-export async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const headers: Record<string, string> = { Accept: "application/json" };
+/** request sends one request; an answer that is not 2xx becomes an ApiError. */
+async function request(method: string, path: string, body?: unknown, accept = "application/json"): Promise<Response> {
+  const headers: Record<string, string> = { Accept: accept };
   if (body !== undefined) {
     headers["Content-Type"] = "application/json";
   }
@@ -62,18 +63,13 @@ export async function call<T>(method: string, path: string, body?: unknown): Pro
   } catch {
     throw new NetworkError("no answer");
   }
-  if (res.status === 204) {
-    return undefined as T;
-  }
-  let data: Record<string, unknown> = {};
-  try {
-    data = (await res.json()) as Record<string, unknown>;
-  } catch {
-    if (res.ok) {
-      throw new ApiError(res.status, "unexpected", null, null, null);
-    }
-  }
   if (!res.ok) {
+    let data: Record<string, unknown> = {};
+    try {
+      data = (await res.json()) as Record<string, unknown>;
+    } catch {
+      // No catalog body: the code below says "unexpected".
+    }
     const wait = Number(res.headers.get("Retry-After"));
     throw new ApiError(
       res.status,
@@ -83,7 +79,31 @@ export async function call<T>(method: string, path: string, body?: unknown): Pro
       Number.isFinite(wait) && wait > 0 ? wait : null,
     );
   }
-  return data as T;
+  return res;
+}
+
+export async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await request(method, path, body);
+  if (res.status === 204) {
+    return undefined as T;
+  }
+  try {
+    return (await res.json()) as T;
+  } catch {
+    throw new ApiError(res.status, "unexpected", null, null, null);
+  }
+}
+
+/** A page of the audit export: NDJSON text and the cursors in its headers (ADR-0025 §13). */
+export type ExportPage = { text: string; through: string | null; nextAfter: string | null };
+
+async function exportPage(query: URLSearchParams): Promise<ExportPage> {
+  const res = await request("POST", `/api/v1/audit/export?${query.toString()}`, undefined, "application/x-ndjson");
+  return {
+    text: await res.text(),
+    through: res.headers.get("X-Mimas-Audit-Through"),
+    nextAfter: res.headers.get("X-Mimas-Next-After"),
+  };
 }
 
 export type Stage = "enrollment" | "second_factor" | "recovery" | "full";
@@ -144,14 +164,57 @@ export type Alert = {
 };
 export type AlertPage = { alerts: Alert[]; next_after: string | null };
 
+export type User = { id: string; handle: string; display_name: string | null };
+export type UserPage = { users: User[]; next_after: string | null };
+export type Effective = "active" | "expired" | "suspended" | "revoked";
+export type Entitlement = {
+  external_id: string;
+  user_handle: string;
+  version: number;
+  state: string;
+  effective: Effective;
+  valid_until: string | null;
+  quota_bytes: number | null;
+  updated_at: string;
+};
+export type EntitlementPage = { entitlements: Entitlement[]; next_after: string | null };
+export type UsageState = "no_reports" | "confirmed" | "stale" | "uncertain";
+export type Usage = {
+  up: number;
+  down: number;
+  uncertain: boolean;
+  state: UsageState;
+  last_report_at: string | null;
+  stale_nodes: string[];
+};
+export type AuditEvent = {
+  id: number;
+  occurred_at: string;
+  actor: { kind: string; id?: string };
+  action: string;
+  target_kind?: string;
+  target_id?: string;
+  outcome?: string;
+  details: unknown;
+};
+export type AuditPage = { events: AuditEvent[]; next_after: string | null };
+export type AuditFilter = { action: string; target_id: string };
+
 /** pagePath adds the page size and the cursor of the next page (ADR-0017 pages). */
-export function pagePath(path: string, limit: number, after: string | null): string {
+export function pagePath(path: string, limit: number, after: string | null, extra: Record<string, string> = {}): string {
   const q = new URLSearchParams({ limit: String(limit) });
   if (after) {
     q.set("after", after);
   }
+  for (const [name, value] of Object.entries(extra)) {
+    if (value) {
+      q.set(name, value);
+    }
+  }
   return `${path}?${q.toString()}`;
 }
+
+const integrationPath = (integration: string) => `/api/v1/admin/integrations/${encodeURIComponent(integration)}/entitlements`;
 
 /** A new browser session: remember its CSRF token. */
 function remember<T extends { csrf_token?: string }>(reply: T): T {
@@ -181,6 +244,16 @@ export const api = {
   alerts: () => call<AlertPage>("GET", "/api/v1/alerts"),
   acknowledgeAlert: (id: string, occurrences: number) =>
     call<void>("POST", `/api/v1/alerts/${encodeURIComponent(id)}/acknowledge`, { occurrences }),
+  users: (limit: number, after: string | null) => call<UserPage>("GET", pagePath("/api/v1/users", limit, after)),
+  entitlements: (integration: string, limit: number, after: string | null) =>
+    call<EntitlementPage>("GET", pagePath(integrationPath(integration), limit, after)),
+  usage: (integration: string, externalId: string) =>
+    call<{ external_id: string; usage: Usage }>("GET", `${integrationPath(integration)}/${encodeURIComponent(externalId)}/usage`),
+  audit: (filter: AuditFilter, limit: number, after: string | null) =>
+    call<AuditPage>("GET", pagePath("/api/v1/audit", limit, after, filter)),
+  /** confirm: a fresh TOTP confirmation of this session for dangerous operations (ADR-0023 п. 16). */
+  confirm: (code: string) => call<{ confirmed_until: string }>("POST", "/api/v1/sessions/current/confirmation", { code }),
+  exportPage,
   logout: async () => {
     try {
       await call<void>("DELETE", "/api/v1/sessions/current");

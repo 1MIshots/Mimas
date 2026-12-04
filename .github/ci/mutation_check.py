@@ -110,9 +110,12 @@ def main():
         with tempfile.TemporaryDirectory(prefix="mimas-ci-mutation-") as directory:
             target = Path(directory)
             # test_check_docs also reads the repository's own documents.
-            for part in (".github", "agent", "docs", "panel", "CHANGELOG.md", "README.md", "CLAUDE.md"):
+            for part in (".github", "agent", "docs", "panel", "web", "CHANGELOG.md", "README.md", "CLAUDE.md"):
                 src, dst = ROOT / part, target / part
-                (shutil.copytree if src.is_dir() else shutil.copyfile)(src, dst)
+                if src.is_dir():
+                    shutil.copytree(src, dst, ignore=shutil.ignore_patterns("node_modules"))
+                else:
+                    shutil.copyfile(src, dst)
             path = target / filename
             source = path.read_text(encoding="utf-8")
             if source.count(anchor) != 1:

@@ -99,6 +99,7 @@ age v1.3.2 (ADR-0003, шаг 7 A2; в ветке `codex/a2-backup`).
 | Каталог | Что это |
 |---|---|
 | `panel/` | Mimas Panel: `cmd/mimas-panel` (команды `serve`, `migrate`, `init-ca`, `setup-token`, `init-keys`, `rotate-kek`, `rotate-dek`), `internal/*`, миграции `00001`–`00019`. Описание запуска и API — [`panel/README.md`](../panel/README.md) |
+| `web/` | Веб-интерфейс (ADR-0022, ADR-0031): React + TypeScript, сборка Vite, проверки `web/check.sh`; панель встраивает его пакетом `panel/internal/webui` с тегом сборки `webui`. Описание — [`web/README.md`](../web/README.md) |
 | `panel/internal/testagent` | Тестовый агент — только для тестов |
 | `panel/e2e` | Тесты настоящей программы; перезапускают PostgreSQL, идут отдельным шагом |
 | `agent/lease` | Срок AuthorizationLease (ADR-0013): часы загрузки и синхронизация на Linux, перепривязка после перезагрузки; хранилище на SQLite (нода, эпоха, экземпляр движка); без сервиса. Контракт — [agent/lease/README.md](../agent/lease/README.md), проверки — [LEASE-REPORT.md](../agent/LEASE-REPORT.md) |
@@ -289,7 +290,9 @@ A2 закрыты ([`plan/a2-foundation.md`](plan/a2-foundation.md)).
    поддомена, туннель, Firefox 161 без предупреждений, восстановление по
    [`runbooks/admin-access.md`](runbooks/admin-access.md),
    [`panel/ADMIN-ACCESS-CHECK-REPORT.md`](../panel/ADMIN-ACCESS-CHECK-REPORT.md))
-   — Claude. Сценарии 1–2 (вход в браузере, cookie) — 10д-2 после шага 6.
+   слит (#93). Шаг 6 (UI) — этапами 6а–6г; 6а (основа `web/`, вход, TOTP,
+   [`panel/UI-REPORT.md`](../panel/UI-REPORT.md), ADR-0031) — Claude.
+   Сценарии 1–2 (вход в браузере, cookie) — 10д-2 после шага 6.
    Тестовый поддомен владельца указывает на тестовый VPS.
 2. **Диск агента (R12, без решений владельца):** журналы команд, учёта
    и разрешений слиты. Остаются отключение питания (проверка fsync на

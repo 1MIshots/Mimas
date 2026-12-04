@@ -33,6 +33,7 @@ import (
 	"github.com/1mishots/mimas/panel/internal/page"
 	"github.com/1mishots/mimas/panel/internal/server"
 	"github.com/1mishots/mimas/panel/internal/usage"
+	"github.com/1mishots/mimas/panel/internal/webui"
 )
 
 const maxBodyBytes = 16 << 10
@@ -59,6 +60,9 @@ type handler struct {
 	confirm                        confirmer
 	paths                          *http.ServeMux      // route paths without methods: tells 405 from 404
 	methods                        map[string][]string // the methods of each route path
+	// ui serves the web interface on the admin listener only (ADR-0022
+	// п. 2); nil elsewhere.
+	ui http.Handler
 }
 
 // New returns the /api/v1 handler. Every route is registered from the route
@@ -98,6 +102,9 @@ func newAPI(svc *auth.Service, pool *pgxpool.Pool, nodeStore *nodes.Store, logge
 	h := &handler{svc: svc, pool: pool, rights: entitlements.New(pool), nodes: nodeStore, cmds: commands.New(pool),
 		access: accessstate.New(pool), ledger: usage.New(pool), logger: logger, web: w, class: opts.Class,
 		proxies: opts.TrustedProxies, allowed: opts.AllowedIPs, confirm: confirm}
+	if opts.Class == ClassAdmin {
+		h.ui = webui.Handler()
+	}
 	if opts.LoginPerMinute > 0 {
 		if h.attempts, err = server.NewRateLimit(opts.LoginPerMinute); err != nil {
 			return nil, err

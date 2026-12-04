@@ -22,8 +22,11 @@
   миграция 22, `panel/RECOVERY-REPORT.md`) слит (#85), 10г-2 («Требует
   внимания», миграция 23) слит (#91), исправление #87 слито (#92). 10д-1
   (проверка на тестовом VPS с настоящим сертификатом,
-  `panel/ADMIN-ACCESS-CHECK-REPORT.md`) — ветка
-  `docs/a2-admin-access-check`. Дальше Claude — шаг 6 (UI), затем 10д-2.
+  `panel/ADMIN-ACCESS-CHECK-REPORT.md`) слит (#93). Claude — шаг 6 (UI)
+  по этапам 6а–6г: 6а (`web/`, `panel/internal/webui`, вход и TOTP,
+  `panel/UI-REPORT.md`) — ветка `feat/a2-ui-foundation`; трогает ещё
+  `panel/internal/api` (UI на административном listener) и
+  `.github/ci/changes.py`. Затем 10д-2.
   На тестовом VPS установка 10д (служба `mimas-panel`, пользователь
   `mimas`, база `mimas10d`, `/etc/mimas*`, certbot) — не удалять, она нужна
   для 10д-2.

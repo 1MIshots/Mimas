@@ -257,8 +257,15 @@ func (h *handler) guard(rt route) http.Handler {
 }
 
 // notFound answers every other path or method with a catalogued error:
-// 405 with Allow for a known path, 404 otherwise.
+// 405 with Allow for a known path, 404 otherwise. On the admin listener a
+// GET or HEAD outside /api/ is the web interface instead (ADR-0022 п. 2): it
+// needs no credential and routes itself; the API keeps its JSON errors.
 func (h *handler) notFound(w http.ResponseWriter, r *http.Request) {
+	if h.ui != nil && (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
+		r.URL.Path != "/api" && !strings.HasPrefix(r.URL.Path, "/api/") {
+		h.ui.ServeHTTP(w, r)
+		return
+	}
 	if _, path := h.paths.Handler(r); path != "" {
 		w.Header().Set("Allow", strings.Join(h.methods[path], ", "))
 		h.fail(w, "route", errMethod)

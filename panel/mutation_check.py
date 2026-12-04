@@ -29,6 +29,7 @@ AUDIT = "panel/internal/audit"
 CRYPTO = "panel/internal/crypto"
 BACKUP = "panel/internal/backup"
 ALERTS = "panel/internal/alerts"
+WEBUI = "panel/internal/webui"
 MIGRATION16 = "../../migrations/00016_encryption_keys.sql"
 MIGRATION18 = "../../migrations/00018_protect_key_registry.sql"
 MIGRATION19 = "../../migrations/00019_login_throttle_hmac.sql"
@@ -1975,6 +1976,26 @@ CASES = [
      "TestARecoveryNeedsAttentionUntilAnAdministratorSawIt"),
     ("A2 attention API: open by default", API, "alerts.go", "\t\tstate = alerts.StateOpen", "\t\tstate = alerts.StateAcknowledged",
      "TestARecoveryNeedsAttentionUntilAnAdministratorSawIt"),
+    # A2 step 6а: the web interface on the admin listener (ADR-0022 п. 2, 4).
+    ("A2 UI: no inline scripts", WEBUI, "webui.go", "script-src 'self'; style-src", "script-src 'self' 'unsafe-inline'; style-src",
+     "TestIndexIsNeverCachedAndCarriesThePolicy"),
+    ("A2 UI: the index is not cached", WEBUI, "webui.go", '\theader.Set("Cache-Control", "no-store")\n\tif r.Method',
+     '\theader.Set("Cache-Control", immutable)\n\tif r.Method', "TestIndexIsNeverCachedAndCarriesThePolicy"),
+    ("A2 UI: hashed assets are cached", WEBUI, "webui.go", '\tw.Header().Set("Cache-Control", immutable)\n',
+     "", "TestHashedAssetsAreCachedForLong"),
+    ("A2 UI: a missing asset is not the index", WEBUI, "webui.go",
+     'data, err := fs.ReadFile(h.files, "assets/"+name)\n\tif err != nil {\n\t\thttp.NotFound(w, r)',
+     'data, err := fs.ReadFile(h.files, "assets/"+name)\n\tif err != nil {\n\t\t_, _ = w.Write(h.index)',
+     "TestAMissingAssetIsNotFound"),
+    ("A2 UI: only GET and HEAD", WEBUI, "webui.go", "if r.Method != http.MethodGet && r.Method != http.MethodHead {",
+     "if r.Method == http.MethodPatch {", "TestHeadHasNoBodyAndOtherMethodsAreRefused"),
+    ("A2 UI API: only the admin listener", API, "api.go", "\tif opts.Class == ClassAdmin {\n\t\th.ui = webui.Handler()",
+     "\tif opts.Class != ClassAdmin || true {\n\t\th.ui = webui.Handler()", "TestTheAdminListenerServesTheUI"),
+    ("A2 UI API: the API keeps its errors", API, "routes.go", '!strings.HasPrefix(r.URL.Path, "/api/")', "true",
+     "TestTheAdminListenerServesTheUI"),
+    ("A2 UI API: changing methods are not the UI", API, "routes.go",
+     "if h.ui != nil && (r.Method == http.MethodGet || r.Method == http.MethodHead) &&", "if h.ui != nil &&",
+     "TestTheAdminListenerServesTheUI"),
 ]
 
 

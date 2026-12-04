@@ -7,6 +7,8 @@
 [передача Claude](docs/handoffs/unified-product-claude.md) и
 [справочный снимок](docs/reference/deployed-panel-2026-12-04/README.md).
 Это целевая граница; существующая реализация продолжает развиваться поэтапно.
+Внешний вид по референсам владельца: [спецификация и макет](docs/ux/unified-panel-design.md),
+[решение о визуальном направлении](docs/adr/0033-unified-panel-visual-direction.md).
 
 
 Self-hosted система управления сетевыми нодами, движками (Xray-core, sing-box), техническими пользователями, подписками, профилями и политиками.

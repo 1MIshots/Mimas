@@ -1798,12 +1798,10 @@ CASES = [
      "TestRateLimitSpendsAndRefills"),
     ("A2 rate: requests at once up to the limit", SRV, "ratelimit.go",
      "burst: time.Duration(perMinute-1) * interval,", "burst: 0,", "TestRateLimitSpendsAndRefills"),
-    ("A2 rate: keys are bounded", SRV, "ratelimit.go", "\t\tif l.order.Len() >= l.maxKeys {", "\t\tif false {",
-     "TestRateLimitBoundsItsKeys"),
-    ("A2 rate: a used key is the most recent", SRV, "ratelimit.go", "\t\tl.order.MoveToFront(e)\n", "",
+    ("A2 rate: keys are bounded", SRV, "ratelimit.go", "\t\tif l.refills.Len() >= l.maxKeys {", "\t\tif false {",
      "TestRateLimitBoundsItsKeys"),
     ("A2 rate: a forgotten key is forgotten whole", SRV, "ratelimit.go",
-     "\t\t\tdelete(l.keyed, oldest.Value.(*rateKey).key)\n", "", "TestRateLimitBoundsItsKeys"),
+     "\t\t\tdelete(l.keyed, first.key)\n", "", "TestRateLimitBoundsItsKeys"),
     ("A2 rate: at least one request a minute", SRV, "ratelimit.go", "if perMinute < 1 || maxKeys < 1 {", "if maxKeys < 1 {",
      "TestRateLimitIsChecked"),
     ("A2 rate: an IPv6 client is its /64", SRV, "ratelimit.go", "prefix, _ := ip.Prefix(64)", "prefix, _ := ip.Prefix(128)",
@@ -1922,6 +1920,12 @@ CASES = [
      "TestServeRecoversAdministratorAccessFromTheHost"),
     ("A2 recovery serve: an unknown account is named", E2E, MAIN, "\tif errors.Is(err, auth.ErrNotFound) {", "\tif false {",
      "TestServeRecoversAdministratorAccessFromTheHost"),
+    # A2 rate (#81): preserve spent capacity when the key table fills.
+    ("A2 rate: a refill must finish before reclaiming its key", SRV, "ratelimit.go",
+     "if wait := first.tat.Sub(now); wait > 0 {", "if wait := first.tat.Sub(now); false {",
+     "TestRateLimitBoundsItsKeys"),
+    ("A2 rate: a successful request moves the refill time", SRV, "ratelimit.go",
+     "\theap.Fix(&l.refills, k.index)\n", "", "TestRateLimitReordersKeysAfterSpending"),
 ]
 
 

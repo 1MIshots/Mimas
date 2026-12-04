@@ -42,12 +42,15 @@ HTTPS-вход администратора на loopback, классы марш
 (восстановление доступа: `recovery-token`, `POST /api/v1/recovery`,
 миграция 22, `panel/RECOVERY-REPORT.md`) слит (#85). Шаг 10г-2
 (каталог «Требует внимания» `panel/internal/alerts` и событие
-восстановления, миграция 23, `panel/ATTENTION-REPORT.md`) — ветка
-`feat/a2-recovery-attention`; дальше 10д
-(runbook и браузер), затем 6 (UI);
-владелец просит идти по этапам, небольшими PR.
-Параллельно Codex: задачи 13–17 (#81–#83, ревью #85, раздел
-восстановления в `docs/runbooks/admin-access.md`) — `docs/HANDOFF.md`.**
+восстановления, миграция 23, `panel/ATTENTION-REPORT.md`) слит (#91);
+исправление #87 (восстановление только на административном listener)
+слито (#92), задачи Codex #88–#90 слиты. Шаг 10д-1 (установка на тестовом
+VPS, сертификат Let's Encrypt тестового поддомена, туннель, Firefox,
+восстановление по runbook, `panel/ADMIN-ACCESS-CHECK-REPORT.md`) —
+ветка `docs/a2-admin-access-check`. Дальше шаг 6 (UI), затем 10д-2
+(вход паролем и TOTP в браузере, cookie и маркер на `localhost`);
+владелец просит идти по этапам, небольшими PR. На тестовом VPS оставлена
+установка 10д (служба `mimas-panel`, база `mimas10d`, certbot).**
 Подробно и с таблицей веток — `docs/PROJECT_STATE.md`; как продолжить
 работу — `docs/HANDOFF.md`.
 

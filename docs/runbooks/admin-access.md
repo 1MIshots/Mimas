@@ -124,7 +124,17 @@ sudo mv -fT /etc/mimas-admin-tls/privkey.pem.next /etc/mimas-admin-tls/privkey.p
    ```
 
    `401 unauthenticated` здесь значит, что TLS и маршрут сработали.
+   В Firefox тот же адрес показывает этот ответ как JSON, без
+   предупреждения о сертификате.
    После работы выйдите из админки и закройте туннель клавишами `Ctrl+C`.
+
+   Первого администратора до появления UI создают на сервере: токен
+   установки и запрос `POST /api/v1/setup` на административный адрес
+   (`curl --resolve admin.example.com:8443:127.0.0.1 https://admin.example.com:8443/…`).
+   На `listen` при блоке `admin` установки нет. [Команды
+   установки](../../panel/README.md#первый-администратор-и-вход-adr-0017).
+   Проверка этой инструкции на тестовом VPS —
+   [`ADMIN-ACCESS-CHECK-REPORT.md`](../../panel/ADMIN-ACCESS-CHECK-REPORT.md).
 
 ## Прямой HTTPS по желанию
 

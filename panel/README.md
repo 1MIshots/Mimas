@@ -176,9 +176,17 @@ mimas-panel -config /etc/mimas/panel.json           # serve
    ```sh
    read -rs -p 'Пароль администратора: ' MIMAS_PW; echo
    printf '{"setup_token":"%s","username":"admin","password":"%s"}' "$(cat /root/mimas-setup-token)" "$MIMAS_PW" \
-     | curl -sS -X POST http://127.0.0.1:8080/api/v1/setup -H 'Content-Type: application/json' --data-binary @-
+     | curl -sS -X POST --resolve admin.example.com:8443:127.0.0.1 \
+         https://admin.example.com:8443/api/v1/setup -H 'Content-Type: application/json' --data-binary @-
    unset MIMAS_PW; rm /root/mimas-setup-token
    ```
+
+   При блоке `admin` установка принимается только на административном
+   адресе: на `listen` её нет (404). Команда выше выполняется на сервере:
+   `--resolve` направляет имя админки на `127.0.0.1`, а сертификат
+   проверяется по этому имени (замените имя и порт на `admin.hostname` и
+   порт `tunnel_listen`). Без блока `admin` (режим A1) адрес —
+   `http://127.0.0.1:8080/api/v1/setup` (ваш `listen`), без `--resolve`.
 
    Второй раз создать «первого» администратора нельзя: БД хранит не больше
    одной записи о завершённой установке.

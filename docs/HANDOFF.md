@@ -19,13 +19,14 @@
   (#64, #69, #73, #74) слиты (#75, #77), #70 и #76 Codex слиты. 10в-3а и
   10в-3б (частота входа и запросов бота) слиты (#78, #79). 10г-1
   (восстановление доступа: `recovery-token`, `POST /api/v1/recovery`,
-  миграция 22, `panel/RECOVERY-REPORT.md`) слит (#85). Сейчас Claude —
-  10г-2 (ветка `feat/a2-recovery-attention`, отчёт
-  `panel/ATTENTION-REPORT.md`): каталог «Требует внимания»
-  (`panel/internal/alerts`, миграция 23, `GET /api/v1/alerts`, отметка
-  «видел»), событие восстановления в нём. Затем 10д. Трогает `panel/internal/alerts`,
-  `panel/internal/auth/recovery.go`, `panel/internal/api/routes.go` и новый
-  файл обработчиков, `panel/migrations`, `panel/e2e/recovery_test.go`.
+  миграция 22, `panel/RECOVERY-REPORT.md`) слит (#85), 10г-2 («Требует
+  внимания», миграция 23) слит (#91), исправление #87 слито (#92). 10д-1
+  (проверка на тестовом VPS с настоящим сертификатом,
+  `panel/ADMIN-ACCESS-CHECK-REPORT.md`) — ветка
+  `docs/a2-admin-access-check`. Дальше Claude — шаг 6 (UI), затем 10д-2.
+  На тестовом VPS установка 10д (служба `mimas-panel`, пользователь
+  `mimas`, база `mimas10d`, `/etc/mimas*`, certbot) — не удалять, она нужна
+  для 10д-2.
 - **Codex — задачи без пересечения с шагом 10** (1–9 сделаны: #70 и #76
   слиты, issue #63, #64, #69, #73, #74 закрыты; PR #59, #60, #66, #67 ждут
   ревью Claude; 10–12 добавлены 2026-12-03 после слияния 10в-3, 11 и 12

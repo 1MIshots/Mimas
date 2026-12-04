@@ -612,7 +612,11 @@ webhooks.
     [`ATTENTION-REPORT.md`](../../panel/ATTENTION-REPORT.md); сам блок на
     Дашборде — UI шага 6).
     10д — runbook и проверка в браузере через туннель на тестовом
-    поддомене.
+    поддомене, двумя частями. 10д-1: установка на тестовом VPS,
+    сертификат Let's Encrypt, туннель, Firefox, восстановление по runbook
+    (сделано, [`ADMIN-ACCESS-CHECK-REPORT.md`](../../panel/ADMIN-ACCESS-CHECK-REPORT.md)).
+    10д-2 — после шага 6 (UI): сценарии 1 и 2 ADR-0026 (вход паролем и
+    TOTP в браузере, cookie и программа-маркер на `localhost`).
 
 11. **Runbook и restore на чистом VPS** (R5; зависит от 7–10). Runbook:
     создание age-ключей на компьютере администратора и их две копии,

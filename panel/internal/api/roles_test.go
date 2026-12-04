@@ -20,6 +20,7 @@ type want struct {
 	token                         string // "" none, anyToken, or the scope
 	confirm                       bool
 	stages                        []auth.Stage // nil: a full session only
+	adminListener                 bool         // only a separate admin listener serves it, not the single A1 one
 }
 
 // full: a full session may call the route (every caller of the matrix test
@@ -36,7 +37,7 @@ func with(w want, f func(*want)) want { f(&w); return w }
 
 var wantMatrix = map[string]want{
 	"POST /api/v1/setup":                          {public: true},
-	"POST /api/v1/recovery":                       {public: true},
+	"POST /api/v1/recovery":                       {public: true, adminListener: true},
 	"POST /api/v1/sessions":                       {public: true},
 	"DELETE /api/v1/sessions/current":             with(all, func(w *want) { w.stages = auth.Stages() }),
 	"POST /api/v1/sessions/current/second-factor": with(all, func(w *want) { w.stages = []auth.Stage{auth.StageSecondFactor} }),
@@ -96,7 +97,17 @@ func (w want) roleAllowed(r auth.Role) bool {
 func TestTheRouteTableMatchesTheExpectedMatrix(t *testing.T) {
 	h := &handler{}
 	seen := map[string]bool{}
-	for _, rt := range h.table(ClassAll) {
+	routes := h.table(ClassAll)
+	single := map[string]bool{}
+	for _, rt := range routes {
+		single[rt.pattern] = true
+	}
+	for _, rt := range h.table(ClassAdmin) {
+		if !single[rt.pattern] {
+			routes = append(routes, rt)
+		}
+	}
+	for _, rt := range routes {
 		w, ok := wantMatrix[rt.pattern]
 		if !ok {
 			t.Errorf("route %s has no row in the expected matrix", rt.pattern)
@@ -107,6 +118,9 @@ func TestTheRouteTableMatchesTheExpectedMatrix(t *testing.T) {
 			if slices.Contains(rt.roles, role) != w.roleAllowed(role) {
 				t.Errorf("%s: role %s allowed %v, want %v", rt.pattern, role, slices.Contains(rt.roles, role), w.roleAllowed(role))
 			}
+		}
+		if single[rt.pattern] == w.adminListener {
+			t.Errorf("%s: served by the single listener %v, want %v", rt.pattern, single[rt.pattern], !w.adminListener)
 		}
 		if rt.tokens != w.token || rt.public != w.public || rt.confirm != w.confirm {
 			t.Errorf("%s: tokens %q public %v confirm %v, want %q %v %v", rt.pattern, rt.tokens, rt.public, rt.confirm, w.token, w.public, w.confirm)
@@ -161,6 +175,9 @@ func TestEveryRouteRefusesExactlyTheCallersTheMatrixRefuses(t *testing.T) {
 	e := newEnv(t)
 	who := callers(t, e)
 	for pattern, w := range wantMatrix {
+		if w.adminListener {
+			continue // not on this single listener: TestRecoveryIsServedOnlyByASeparateAdminListener
+		}
 		method, path := concrete(pattern)
 		for _, c := range who {
 			bearer := c.bearer

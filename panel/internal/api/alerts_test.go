@@ -11,7 +11,7 @@ import (
 // attention" for every role until an Administrator marks the occurrence it
 // saw; an older view is refused with 409 alert_changed.
 func TestARecoveryNeedsAttentionUntilAnAdministratorSawIt(t *testing.T) {
-	e := newEnv(t)
+	e, _ := newSplitEnv(t)
 	e.setUp()
 	admin := e.login()
 	if _, err := e.svc.CreateAdmin(testCtx(t), "read-only", password, auth.RoleReadOnly); err != nil {

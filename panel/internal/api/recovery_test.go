@@ -10,7 +10,7 @@ import (
 // sets a new password on the admin listener; the old session ends, the next
 // login enrolls TOTP again, and the token works once.
 func TestRecoveryThroughTheAPI(t *testing.T) {
-	e := newEnv(t)
+	e, _ := newSplitEnv(t)
 	e.setUp()
 	session := e.login()
 	token, err := e.svc.CreateRecoveryToken(testCtx(t), "admin", time.Hour)
@@ -43,5 +43,21 @@ func TestRecoveryThroughTheAPI(t *testing.T) {
 	}
 	if !strings.Contains(e.logs.String(), "administrator access recovered from the host") {
 		t.Fatalf("no record of the recovery:\n%s", e.logs)
+	}
+}
+
+// Codex review #87: ADR-0026 п. 9 serves the recovery only on an admin
+// listener. The single A1 listener faces the internet and does not have it,
+// though it keeps setup and login for compatibility.
+func TestRecoveryIsServedOnlyByASeparateAdminListener(t *testing.T) {
+	body := map[string]string{"recovery_token": "mimas_recovery_x", "password": "a long enough new password"}
+	single := newEnv(t)
+	single.expect(single.do("POST", "/api/v1/recovery", "", body), 404, "recovery on the single listener")
+	single.expect(single.do("POST", "/api/v1/sessions", "", map[string]string{"username": "admin", "password": password}), 401, "login on the single listener")
+	admin, integration := newSplitEnv(t)
+	integration.expect(integration.do("POST", "/api/v1/recovery", "", body), 404, "recovery on the integration listener")
+	r := admin.expect(admin.do("POST", "/api/v1/recovery", "", body), 401, "recovery on the admin listener")
+	if r.body["error"] != "invalid_credentials" {
+		t.Fatalf("recovery on the admin listener: %s", r.raw)
 	}
 }

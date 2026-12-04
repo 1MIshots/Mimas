@@ -24,6 +24,10 @@ type access struct {
 	// stages a session may be in; nil is a full session only (ADR-0023
 	// п.10–11). A restricted session reaches only a route that lists its stage.
 	stages []auth.Stage
+	// adminListener: only a separate admin listener serves it, never the
+	// single A1 listener that faces the internet (ADR-0026 п. 9, Codex
+	// review #87).
+	adminListener bool
 }
 
 const anyToken = "*"
@@ -72,7 +76,7 @@ var (
 func (h *handler) routes() []route {
 	return []route{
 		{"POST /api/v1/setup", ClassAdmin, access{public: true, attempt: true}, h.setup},
-		{"POST /api/v1/recovery", ClassAdmin, access{public: true, attempt: true}, h.recover},
+		{"POST /api/v1/recovery", ClassAdmin, access{public: true, attempt: true, adminListener: true}, h.recover},
 		{"POST /api/v1/sessions", ClassAdmin, access{public: true, attempt: true}, h.login},
 		{"DELETE /api/v1/sessions/current", ClassAdmin, access{roles: everyRole, stages: everyStage}, h.logout},
 		{"POST /api/v1/sessions/current/second-factor", ClassAdmin, access{roles: everyRole, stages: secondFactor, attempt: true}, h.secondFactor},
@@ -117,11 +121,14 @@ func (h *handler) routes() []route {
 
 // table returns the routes a listener of the class serves. The single A1
 // listener serves a pattern both classes have as one route that admits
-// either's callers.
+// either's callers, and not the routes only an admin listener serves.
 func (h *handler) table(class Class) []route {
 	var routes []route
 	index := map[string]int{}
 	for _, rt := range h.routes() {
+		if class == ClassAll && rt.adminListener {
+			continue
+		}
 		if class != ClassAll {
 			if rt.class == class {
 				routes = append(routes, rt)

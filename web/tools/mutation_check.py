@@ -54,6 +54,25 @@ CASES = [
      'lines.push(error.text.ru);', VITEST),
     ("the wait of a 429 is shown", "src/ui.tsx", "if (error.retryAfter) {", "if (false) {", VITEST),
     ("a recovery code is sent as one", "src/screens.tsx", "{ recovery_code: code.trim() }", "{ code: code.trim() }", VITEST),
+    # Dashboard and Nodes (step 6б): roles, honest states, real data only.
+    ("only Administrators and Operators get node actions", "src/ui.tsx",
+     'writeNodes: (role: Role) => role === "administrator" || role === "operator",', "writeNodes: (_role: Role) => true,", VITEST),
+    ("only Administrators mark alerts as seen", "src/ui.tsx",
+     'acknowledgeAlerts: (role: Role) => role === "administrator",', "acknowledgeAlerts: (_role: Role) => true,", VITEST),
+    ("the card offers the token only to node writers", "src/nodes.tsx",
+     "{can.writeNodes(role) && <Enrollment nodeId={node.id} />}", "<Enrollment nodeId={node.id} />", VITEST),
+    ("a failure is not shown as empty data", "src/ui.tsx",
+     'if (state.kind === "failed") {\n    return <ErrorNote error={state.error} />;', 'if (state.kind === "failed") {\n    return null;', VITEST),
+    ("an alert is marked with the occurrences seen", "src/dashboard.tsx",
+     "api.acknowledgeAlert(alert.id, alert.occurrences)", "api.acknowledgeAlert(alert.id, 1)", VITEST),
+    ("the Dashboard counts every page of nodes", "src/dashboard.tsx", "if (!page.next_after) {", "if (true) {", VITEST),
+    ("no decorative zeros", "src/dashboard.tsx", "nodeStates.filter((s) => counts.has(s)).map(", "nodeStates.map(", VITEST),
+    ("a node without a certificate is never online", "src/nodeState.ts", "if (!n.certificate) {", "if (false) {", VITEST),
+    ("offline is not online", "src/nodeState.ts", 'return n.online ? "online" : "offline";', 'return "online";', VITEST),
+    ("a node that never reported is not offline", "src/nodeState.ts", "if (!n.last_seen_at) {", "if (false) {", VITEST),
+    ("the node list reads the next page", "src/nodes.tsx", "await api.nodes(LIST_PAGE, next)", "await api.nodes(LIST_PAGE, null)",
+     VITEST),
+    ("'Add a node' leads to the name field", "src/nodes.tsx", "if (focus) {\n      input", "if (false) {\n      input", VITEST),
 ]
 
 

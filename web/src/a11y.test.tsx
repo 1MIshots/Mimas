@@ -7,7 +7,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import axe from "axe-core";
 import { App } from "./App";
 import { setCsrf } from "./api";
-import { admin, errorBody, fakePanel, unauthenticated } from "./fakePanel";
+import { admin, errorBody, fakePanel, nodesPanel, signIn, unauthenticated } from "./fakePanel";
 
 async function violations() {
   const result = await axe.run(document.body, { rules: { "color-contrast": { enabled: false } } });
@@ -75,6 +75,49 @@ describe("accessibility", () => {
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: /Первый запуск/ }));
     await screen.findByRole("heading", { name: "Первый запуск" });
+    expect(await violations()).toEqual([]);
+  });
+
+  it("the Dashboard, its empty state, the node list and a node card with its token have no axe violations", async () => {
+    const node = {
+      id: "11111111-1111-4111-8111-111111111111", name: "eu-1", created_at: "2026-12-01T00:00:00Z", online: false,
+      last_seen_at: "2026-12-04T10:00:00Z", agent_version: "0.1.0", protocol_version: 1,
+      certificate: { serial: "0a1b", issued_at: "2026-12-01T00:00:00Z", not_after: "2027-03-01T00:00:00Z" },
+    };
+    const alert = {
+      id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", code: "admin.recovered", severity: "critical", state: "open",
+      first_seen_at: "2026-12-04T09:00:00Z", last_seen_at: "2026-12-04T09:30:00Z", occurrences: 1,
+      text: { ru: "Доступ восстановлен с сервера.", en: "Access was recovered." }, next: { ru: "Проверьте.", en: "Check." },
+    };
+    fakePanel(nodesPanel("administrator", {
+      "GET /api/v1/alerts": [{ status: 200, body: { alerts: [alert], next_after: null } }],
+      "GET /api/v1/nodes": [
+        { status: 200, body: { nodes: [], ca_fingerprint: "sha256:ab", next_after: null } },
+        { status: 200, body: { nodes: [node], ca_fingerprint: "sha256:ab", next_after: null } },
+      ],
+      [`GET /api/v1/nodes/${node.id}/commands`]: [{ status: 200, body: { commands: [{
+        id: "c1", seq: 1, kind: "ping", state: "needs_check", created_at: "2026-12-04T09:00:00Z", deadline: "2026-12-04T09:10:00Z",
+        delivered_at: null, delivery_count: 1, finished_at: null, reason: "", blocked_reason: "", resolution: null }], next_after: null } }],
+      [`GET /api/v1/nodes/${node.id}/access`]: [{ status: 200, body: { instances: [{ engine_instance: "xray-main", seq: 2,
+        hash: "h", applied_seq: 2, applied_at: "2026-12-04T09:00:00Z", in_sync: true, rights: [] }], next_after: null } }],
+      [`POST /api/v1/nodes/${node.id}/enrollment-tokens`]: [{ status: 201, body: {
+        node_id: node.id, token: "mimas_enroll_x", expires_at: "2026-12-04T11:00:00Z", ca_fingerprint: "sha256:ab" } }],
+    }));
+    render(<App />);
+    await signIn();
+    await screen.findByText("Доступ восстановлен с сервера.");
+    await screen.findByText("Нод пока нет.");
+    expect(await violations()).toEqual([]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Добавить ноду" }));
+    await screen.findByRole("button", { name: "eu-1" });
+    expect(await violations()).toEqual([]);
+
+    fireEvent.click(screen.getByRole("button", { name: "eu-1" }));
+    await screen.findByText("Нужна проверка");
+    await screen.findByText("xray-main");
+    fireEvent.click(screen.getByRole("button", { name: "Выпустить токен регистрации" }));
+    await screen.findByText("mimas_enroll_x");
     expect(await violations()).toEqual([]);
   });
 

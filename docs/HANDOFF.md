@@ -24,9 +24,9 @@
   (проверка на тестовом VPS с настоящим сертификатом,
   `panel/ADMIN-ACCESS-CHECK-REPORT.md`) слит (#93). Claude — шаг 6 (UI)
   по этапам 6а–6г: 6а (`web/`, `panel/internal/webui`, вход и TOTP,
-  `panel/UI-REPORT.md`) — ветка `feat/a2-ui-foundation`; трогает ещё
-  `panel/internal/api` (UI на административном listener) и
-  `.github/ci/changes.py`. Затем 10д-2.
+  `panel/UI-REPORT.md`) слит (#94); 6б (Дашборд и Ноды,
+  `panel/UI-DASHBOARD-REPORT.md`) — ветка `feat/a2-ui-dashboard-nodes`,
+  трогает только `web/`. Затем 6в, 6г и 10д-2.
   На тестовом VPS установка 10д (служба `mimas-panel`, пользователь
   `mimas`, база `mimas10d`, `/etc/mimas*`, certbot) — не удалять, она нужна
   для 10д-2.

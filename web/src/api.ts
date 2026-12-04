@@ -94,6 +94,65 @@ export type WhoAmI = { username: string; role: Role; stage: Stage };
 export type Enrollment = { secret: string; otpauth_uri: string; expires_at: string };
 export type Confirmed = { recovery_codes: string[]; stage: Stage; csrf_token?: string };
 
+export type Certificate = { serial: string; issued_at: string; not_after: string };
+export type Node = {
+  id: string;
+  name: string;
+  created_at: string;
+  online: boolean;
+  last_seen_at: string | null;
+  agent_version: string;
+  protocol_version: number;
+  certificate: Certificate | null;
+};
+export type NodePage = { nodes: Node[]; ca_fingerprint: string; next_after: string | null };
+export type EnrollmentToken = { node_id: string; token: string; expires_at: string; ca_fingerprint: string };
+export type CommandState = "queued" | "delivered" | "applied" | "failed" | "needs_check" | "expired";
+export type Command = {
+  id: string;
+  seq: number;
+  kind: string;
+  state: CommandState;
+  created_at: string;
+  deadline: string;
+  delivered_at: string | null;
+  delivery_count: number;
+  finished_at: string | null;
+  reason: string;
+  blocked_reason: string;
+};
+export type CommandPage = { commands: Command[]; next_after: string | null };
+export type AccessInstance = {
+  engine_instance: string;
+  seq: number;
+  applied_seq: number;
+  applied_at: string | null;
+  in_sync: boolean;
+};
+export type AccessPage = { instances: AccessInstance[]; next_after: string | null };
+export type Severity = "info" | "warning" | "critical";
+export type Alert = {
+  id: string;
+  code: string;
+  severity: Severity;
+  state: string;
+  first_seen_at: string;
+  last_seen_at: string;
+  occurrences: number;
+  text: Localized;
+  next: Localized;
+};
+export type AlertPage = { alerts: Alert[]; next_after: string | null };
+
+/** pagePath adds the page size and the cursor of the next page (ADR-0017 pages). */
+export function pagePath(path: string, limit: number, after: string | null): string {
+  const q = new URLSearchParams({ limit: String(limit) });
+  if (after) {
+    q.set("after", after);
+  }
+  return `${path}?${q.toString()}`;
+}
+
 /** A new browser session: remember its CSRF token. */
 function remember<T extends { csrf_token?: string }>(reply: T): T {
   if (reply.csrf_token) {
@@ -113,6 +172,15 @@ export const api = {
   startEnrollment: () => call<Enrollment>("POST", "/api/v1/me/totp/enrollment"),
   confirmEnrollment: async (code: string) =>
     remember(await call<Confirmed>("POST", "/api/v1/me/totp/enrollment/confirm", { code })),
+  nodes: (limit: number, after: string | null) => call<NodePage>("GET", pagePath("/api/v1/nodes", limit, after)),
+  createNode: (name: string) => call<Node>("POST", "/api/v1/nodes", { name }),
+  enrollmentToken: (id: string, expiresIn: string) =>
+    call<EnrollmentToken>("POST", `/api/v1/nodes/${encodeURIComponent(id)}/enrollment-tokens`, { expires_in: expiresIn }),
+  commands: (id: string) => call<CommandPage>("GET", `/api/v1/nodes/${encodeURIComponent(id)}/commands`),
+  access: (id: string) => call<AccessPage>("GET", `/api/v1/nodes/${encodeURIComponent(id)}/access`),
+  alerts: () => call<AlertPage>("GET", "/api/v1/alerts"),
+  acknowledgeAlert: (id: string, occurrences: number) =>
+    call<void>("POST", `/api/v1/alerts/${encodeURIComponent(id)}/acknowledge`, { occurrences }),
   logout: async () => {
     try {
       await call<void>("DELETE", "/api/v1/sessions/current");

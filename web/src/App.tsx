@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError, hasCsrf, type SessionReply, type WhoAmI } from "./api";
 import { initialLang, LangContext, translate, type Lang } from "./i18n";
-import { CodesScreen, EnrollScreen, LoginScreen, SecondFactorScreen, SetupScreen, ShellScreen } from "./screens";
+import { CodesScreen, EnrollScreen, LoginScreen, SecondFactorScreen, SetupScreen } from "./screens";
+import { Shell } from "./shell";
 import { applyTheme, initialTheme, type Theme } from "./theme";
 import { ErrorNote } from "./ui";
 
@@ -114,7 +115,7 @@ export function App() {
           </select>
         </div>
       </header>
-      <main>
+      <main className={screen.kind === "shell" ? "wide" : undefined}>
         {screen.kind === "loading" && <p role="status">{t("app.loading")}</p>}
         {screen.kind === "failed" && <ErrorNote error={screen.error} />}
         {screen.kind === "login" && (
@@ -128,7 +129,7 @@ export function App() {
         {screen.kind === "second" && <SecondFactorScreen onSession={afterSession} onCancel={logout} />}
         {screen.kind === "enroll" && <EnrollScreen onCodes={(codes) => setScreen({ kind: "codes", codes })} onCancel={logout} />}
         {screen.kind === "codes" && <CodesScreen codes={screen.codes} onDone={toShell} />}
-        {screen.kind === "shell" && <ShellScreen me={screen.me} onLogout={logout} />}
+        {screen.kind === "shell" && <Shell me={screen.me} onLogout={logout} />}
       </main>
     </LangContext.Provider>
   );

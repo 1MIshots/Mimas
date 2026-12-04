@@ -1,0 +1,1861 @@
+{
+  "date": "2026-12-04",
+  "status": "full preservation baseline; source-backed starting catalog, not proof of semantic completeness or completed migration",
+  "only_authorized_exclusion": "external marketplace partner API, not affiliate/referral program",
+  "features": [
+    {
+      "id": "SUB-PAR-001",
+      "group": "overview",
+      "group_title": "Главная и аналитика",
+      "name": "Главная",
+      "behavior": "Итоги клиентов, регистраций, подписок, подключений и быстрые действия; честные пустые/устаревшие состояния",
+      "sources": [
+        "bot/web_admin/run.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-002",
+      "group": "overview",
+      "group_title": "Главная и аналитика",
+      "name": "Ресурсы сервера",
+      "behavior": "CPU/load, память, диск, поток SSE и ручное обновление",
+      "sources": [
+        "bot/web_admin/core/server_health.py",
+        "bot/web_admin/run.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-003",
+      "group": "overview",
+      "group_title": "Главная и аналитика",
+      "name": "Регистрации и когорты",
+      "behavior": "Периоды, источник Telegram/сайт, активные/истёкшие, среднее, пик и временные ряды",
+      "sources": [
+        "bot/web_admin/routes/analytics.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-004",
+      "group": "overview",
+      "group_title": "Главная и аналитика",
+      "name": "Трафик и онлайн",
+      "behavior": "Суточные/исторические ряды, топ клиентов, ноды, свежесть, текущий и последний онлайн",
+      "sources": [
+        "bot/analytics/database.py",
+        "bot/analytics/data_collector.py",
+        "bot/web_admin/core/online_status.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-005",
+      "group": "overview",
+      "group_title": "Главная и аналитика",
+      "name": "Финансовая аналитика",
+      "behavior": "Суммы/валюты/провайдеры, типы продаж, скидки на возвращение и их эффект",
+      "sources": [
+        "bot/web_admin/routes/analytics.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-006",
+      "group": "clients",
+      "group_title": "Клиенты и полная карточка",
+      "name": "Список и поиск",
+      "behavior": "Telegram ID, числовой технический ID, UUID, username, email, имя, фильтры, пагинация и сортировка",
+      "sources": [
+        "bot/web_admin/routes/users.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-007",
+      "group": "clients",
+      "group_title": "Клиенты и полная карточка",
+      "name": "Отбор и массовое выделение",
+      "behavior": "Наборы клиентов, выбор на странице, выбранные ID, счётчики и пакетные операции",
+      "sources": [
+        "bot/web_admin/routes/users.py",
+        "bot/web_admin/routes/bulk_ops.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-008",
+      "group": "clients",
+      "group_title": "Клиенты и полная карточка",
+      "name": "Создание и удаление",
+      "behavior": "Создание клиента/доступа, удаление с учётом зависимостей и сохранением результата операции",
+      "sources": [
+        "bot/web_admin/routes/users.py",
+        "bot/web_admin/core/user_delete.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-009",
+      "group": "clients",
+      "group_title": "Клиенты и полная карточка",
+      "name": "Объединение клиентов",
+      "behavior": "Два источника, предварительный расчёт, выбор сохраняемых данных, сроки/трафик/рефералы/платежи/технические идентификаторы",
+      "sources": [
+        "bot/web_admin/core/user_merge.py",
+        "bot/web_admin/routes/api.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-010",
+      "group": "clients",
+      "group_title": "Клиенты и полная карточка",
+      "name": "Полная карточка",
+      "behavior": "Обзор, действия, платежи, сотрудничество, устройства, ключи, IP, Telegram Free; закрепление и обновление",
+      "sources": [
+        "bot/web_admin/templates/user_details.html",
+        "bot/web_admin/templates/users.html",
+        "bot/web_admin/routes/api.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-011",
+      "group": "clients",
+      "group_title": "Клиенты и полная карточка",
+      "name": "Профиль клиента",
+      "behavior": "Telegram/email, регистрация, источник приглашения, метки и индивидуальные переопределения",
+      "sources": [
+        "bot/web_admin/routes/users.py",
+        "bot/web_admin/routes/api.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-012",
+      "group": "clients",
+      "group_title": "Клиенты и полная карточка",
+      "name": "Продлить и уменьшить срок",
+      "behavior": "Изменение оплаченного/ручного срока, актуальный срок, повторяемая операция и техническое применение",
+      "sources": [
+        "bot/subscription_manager.py",
+        "bot/web_admin/routes/users.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-013",
+      "group": "clients",
+      "group_title": "Клиенты и полная карточка",
+      "name": "Trial и дополнительный trial",
+      "behavior": "Первичная/дополнительная проба, флаг использования и разрешения; выдача без потери истории",
+      "sources": [
+        "bot/main.py",
+        "bot/src/subscription_handlers.py",
+        "bot/web_admin/routes/api.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-014",
+      "group": "clients",
+      "group_title": "Клиенты и полная карточка",
+      "name": "Лимит устройств вручную",
+      "behavior": "Изменение лимита, семантика 0/безлимита, фактическое число и синхронизация технического ограничения",
+      "sources": [
+        "bot/web_admin/routes/api.py",
+        "bot/remnawave_manager.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-015",
+      "group": "clients",
+      "group_title": "Клиенты и полная карточка",
+      "name": "Трафик вручную",
+      "behavior": "Добавление, уменьшение и сброс использованного трафика; независимость лимита от сброса, история учёта",
+      "sources": [
+        "bot/web_admin/routes/api.py",
+        "bot/db_helpers.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-016",
+      "group": "clients",
+      "group_title": "Клиенты и полная карточка",
+      "name": "Статус и блокировка",
+      "behavior": "Включение/отключение доступа, блок/разблок, заблокированные списки и их импорт",
+      "sources": [
+        "bot/web_admin/routes/users.py",
+        "bot/web_admin/core/block_reasons.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-017",
+      "group": "clients",
+      "group_title": "Клиенты и полная карточка",
+      "name": "Отзыв подписки и ключей",
+      "behavior": "Preflight, сохранение оплаченного состояния, обновление ссылок/учётных данных и точный результат отзыва",
+      "sources": [
+        "bot/web_admin/core/revoke.py",
+        "bot/web_admin/routes/users.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-018",
+      "group": "clients",
+      "group_title": "Клиенты и полная карточка",
+      "name": "Группы доступа",
+      "behavior": "Пресеты при продлении/trial/No Limit+, ручные назначения и состав инбаундов",
+      "sources": [
+        "bot/subscription_manager.py",
+        "bot/web_admin/routes/api.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-019",
+      "group": "clients",
+      "group_title": "Клиенты и полная карточка",
+      "name": "Ссылки и ключи клиента",
+      "behavior": "Страница/QR/импорт Happ и INCY, кабинет, реферальные/партнёрские ссылки, индивидуальные текстовые ключи",
+      "sources": [
+        "bot/web_admin/core/user_text_keys.py",
+        "bot/web_admin/routes/api.py",
+        "bot/src/subscription_handlers.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-020",
+      "group": "clients",
+      "group_title": "Клиенты и полная карточка",
+      "name": "Помощь клиенту",
+      "behavior": "Отправка помощи, изображения, шаблоны, контекст клиента и уведомления",
+      "sources": [
+        "bot/web_admin/core/client_help_sender.py",
+        "bot/web_admin/routes/api.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-021",
+      "group": "clients",
+      "group_title": "Клиенты и полная карточка",
+      "name": "Журнал обращений подписки",
+      "behavior": "История запросов, фильтры, удаление записей и связь с устройствами/ошибками",
+      "sources": [
+        "bot/web_admin/routes/users.py",
+        "bot/devices/database.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-022",
+      "group": "devices",
+      "group_title": "Устройства и IP/HWID",
+      "name": "Устройства клиента",
+      "behavior": "Модель, ОС/версия, User-Agent/версия приложения, HWID, адрес, первое/последнее обращение и число обращений",
+      "sources": [
+        "bot/devices/database.py",
+        "bot/xuiweb/device_names/__init__.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-023",
+      "group": "devices",
+      "group_title": "Устройства и IP/HWID",
+      "name": "Управление устройствами",
+      "behavior": "Переименование/удаление, корзина, восстановление и очистка; фактическое освобождение лимита",
+      "sources": [
+        "bot/website/run.py",
+        "bot/web_admin/routes/api.py",
+        "bot/devices/database.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-024",
+      "group": "devices",
+      "group_title": "Устройства и IP/HWID",
+      "name": "Ключи по устройствам",
+      "behavior": "Персональные ключи и их связь с устройством/техническим пользователем без утечки чужих данных",
+      "sources": [
+        "bot/web_admin/routes/api.py",
+        "bot/xuiweb/api/device_fetch.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-025",
+      "group": "devices",
+      "group_title": "Устройства и IP/HWID",
+      "name": "IP клиента",
+      "behavior": "Связи пользователь/нода/IP, история/онлайн, геоданные и собственные IP проекта",
+      "sources": [
+        "bot/web_admin/core/ip_control_scanner.py",
+        "bot/web_admin/core/project_ips.py",
+        "bot/web_admin/core/ip_geo_lookup.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-026",
+      "group": "devices",
+      "group_title": "Устройства и IP/HWID",
+      "name": "IP Control",
+      "behavior": "Ручное/плановое сканирование, окно активности, допуски, нарушения, исключения, журнал запусков и уведомления",
+      "sources": [
+        "bot/web_admin/routes/ip_control.py",
+        "bot/web_admin/core/ip_control_journal.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-027",
+      "group": "devices",
+      "group_title": "Устройства и IP/HWID",
+      "name": "HWID Control",
+      "behavior": "Поиск между аккаунтами, preview, blocklist/разблок, причины, журналы и расписание",
+      "sources": [
+        "bot/web_admin/routes/reports.py",
+        "bot/web_admin/core/hwid_control_scanner.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-028",
+      "group": "devices",
+      "group_title": "Устройства и IP/HWID",
+      "name": "Trial HWID abuse",
+      "behavior": "Повторные пробы/мультиаккаунты, настройки допуска и история решений",
+      "sources": [
+        "bot/xuiweb/abuse/trial_hwid.py",
+        "bot/web_admin/core/trial_hwid_abuse.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-029",
+      "group": "devices",
+      "group_title": "Устройства и IP/HWID",
+      "name": "Отчёты устройств",
+      "behavior": "Статистика устройств, новые/устаревшие, превышения лимита, логи доступа и ошибок клиентов",
+      "sources": [
+        "bot/web_admin/routes/reports.py",
+        "bot/devices/database.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-030",
+      "group": "pricing",
+      "group_title": "Тарифы и коммерческие правила",
+      "name": "Тарифные линейки",
+      "behavior": "Линейки по срокам, уровни устройств/трафика, цены и активность; массовое создание/редактирование",
+      "sources": [
+        "bot/web_admin/routes/tariffs.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-031",
+      "group": "pricing",
+      "group_title": "Тарифы и коммерческие правила",
+      "name": "Семь методов в тарифах",
+      "behavior": "YooKassa, Stars, CryptoBot, YooMoney, Platega, Paydex, Wata; покрытие/расхождения и синхронизация строк методов",
+      "sources": [
+        "bot/web_admin/routes/tariffs.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-032",
+      "group": "pricing",
+      "group_title": "Тарифы и коммерческие правила",
+      "name": "Терминалы и каналы оплаты",
+      "behavior": "Wata/Wata 2 используют общие тарифы; порядок/доступность способов отличаются для бота и сайта",
+      "sources": [
+        "bot/payment_methods.py",
+        "bot/src/pay/wata.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-033",
+      "group": "pricing",
+      "group_title": "Тарифы и коммерческие правила",
+      "name": "Покупка и продление",
+      "behavior": "Срок, трафик, устройства, согласованный оплаченный снимок; без повторного начисления при callback/retry",
+      "sources": [
+        "bot/subscription_manager.py",
+        "bot/main.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-034",
+      "group": "pricing",
+      "group_title": "Тарифы и коммерческие правила",
+      "name": "Докупка трафика",
+      "behavior": "Каталог пакетов ГБ и добавление оплаченного трафика как отдельный тип операции",
+      "sources": [
+        "bot/web_admin/routes/tariffs.py",
+        "bot/main.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-035",
+      "group": "pricing",
+      "group_title": "Тарифы и коммерческие правила",
+      "name": "Платный апгрейд устройств",
+      "behavior": "Разница слотов × целые оставшиеся дни × цена за слот-день; ceil и минимальный чек; срок не сбрасывается",
+      "sources": [
+        "bot/src/device_upgrade_service.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-036",
+      "group": "pricing",
+      "group_title": "Тарифы и коммерческие правила",
+      "name": "Условия апгрейда",
+      "behavior": "Включение продажи, максимальный лимит, минимум дней, безлимит, соответствие линеек каждому лимиту",
+      "sources": [
+        "bot/src/device_upgrade_service.py",
+        "bot/web_admin/routes/tariffs.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-037",
+      "group": "pricing",
+      "group_title": "Тарифы и коммерческие правила",
+      "name": "Уменьшение устройств",
+      "behavior": "Разрешение/запрет, нижняя граница по фактическим устройствам и условия доступности; без скрытого сброса срока",
+      "sources": [
+        "bot/src/device_upgrade_service.py",
+        "bot/website/run.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-038",
+      "group": "pricing",
+      "group_title": "Тарифы и коммерческие правила",
+      "name": "Промокоды",
+      "behavior": "Создание/активация/экспорт, срок/ГБ, лимиты использования, включение и пакетное удаление",
+      "sources": [
+        "bot/web_admin/routes/promo.py",
+        "bot/main.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-039",
+      "group": "pricing",
+      "group_title": "Тарифы и коммерческие правила",
+      "name": "Скидки возвращения",
+      "behavior": "Настройки/предложение/оплаченная цена/закрытие после успешного возврата и аналитика",
+      "sources": [
+        "bot/src/return_discount.py",
+        "bot/web_admin/routes/analytics.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-040",
+      "group": "payments",
+      "group_title": "Платежи",
+      "name": "Платёжные адаптеры",
+      "behavior": "Все существующие реализации: YooKassa, YooMoney, Platega, Paydex, Wata/Wata2, Stars, CryptoBot, ручной перевод",
+      "sources": [
+        "bot/src/pay/__init__.py",
+        "bot/payment_methods.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-041",
+      "group": "payments",
+      "group_title": "Платежи",
+      "name": "Список и фильтры",
+      "behavior": "Дата/период, клиент, касса/терминал, платёжный инструмент, статус, тип, источник/метаданные",
+      "sources": [
+        "bot/web_admin/routes/payments.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-042",
+      "group": "payments",
+      "group_title": "Платежи",
+      "name": "История клиента",
+      "behavior": "Успешные/ошибочные операции, условия покупки, суммы по валютам и ссылка на конкретную операцию",
+      "sources": [
+        "bot/web_admin/routes/api.py",
+        "bot/db_helpers.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-043",
+      "group": "payments",
+      "group_title": "Платежи",
+      "name": "Повторная обработка",
+      "behavior": "processing/succeeded, stale payments, recheck YooKassa, retry выдачи и восстановление после сбоя",
+      "sources": [
+        "bot/src/tasks/stale_payments.py",
+        "bot/src/tasks/yookassa_recheck.py",
+        "bot/web_admin/core/payment_retry.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-044",
+      "group": "payments",
+      "group_title": "Платежи",
+      "name": "Выгрузки и ручные операции",
+      "behavior": "Экспорт, изменение статуса с полномочиями/аудитом и безопасная обработка pending/failed",
+      "sources": [
+        "bot/web_admin/routes/payments.py",
+        "bot/web_admin/routes/api.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-045",
+      "group": "payments",
+      "group_title": "Платежи",
+      "name": "Покупки только в приложении",
+      "behavior": "Настройка доступности оплаты, информационный текст/медиа и согласованное поведение бота/кабинета/ClickHide",
+      "sources": [
+        "bot/main.py",
+        "bot/web_admin/routes/settings.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-046",
+      "group": "cooperation",
+      "group_title": "Сотрудничество — сохраняется",
+      "name": "Рефералы",
+      "behavior": "Приглашения из бота/сайта, пригласивший, источники, бонусные дни за приглашение и оплату",
+      "sources": [
+        "bot/src/referral_join_bonus.py",
+        "bot/web_admin/routes/misc.py",
+        "bot/db_helpers.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-047",
+      "group": "cooperation",
+      "group_title": "Сотрудничество — сохраняется",
+      "name": "Денежная партнёрская программа",
+      "behavior": "Процент и наследование настройки, персональное включение кнопки, суммы/начисления и индивидуальные ссылки",
+      "sources": [
+        "bot/web_admin/routes/partners.py",
+        "bot/web_admin/routes/api.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-048",
+      "group": "cooperation",
+      "group_title": "Сотрудничество — сохраняется",
+      "name": "Статистика и экспорт сотрудничества",
+      "behavior": "Приглашённые, успешные платежи, принесённые деньги, бонусы, начисления и CSV",
+      "sources": [
+        "bot/web_admin/routes/partners.py",
+        "bot/web_admin/routes/misc.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-049",
+      "group": "cooperation",
+      "group_title": "Сотрудничество — сохраняется",
+      "name": "Продвижение/акции",
+      "behavior": "Рекламные источники/кампании, переименование, параметры, детали и экспорт эффективности",
+      "sources": [
+        "bot/web_admin/routes/promotion.py",
+        "bot/web_admin/core/promotion_campaigns.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-050",
+      "group": "tgfree",
+      "group_title": "Telegram Free",
+      "name": "Льготный доступ после истечения",
+      "behavior": "Состояние, дата истечения, льготное окно, нода, общий/персональный трафик и оставшийся объём",
+      "sources": [
+        "bot/web_admin/routes/tgfree.py",
+        "bot/web_admin/core/tgfree/service.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-051",
+      "group": "tgfree",
+      "group_title": "Telegram Free",
+      "name": "Управление клиентом TG Free",
+      "behavior": "Выдача/новый ключ, сброс трафика, персональный лимит с наследованием; различение отсутствия ключа и ошибки",
+      "sources": [
+        "bot/web_admin/routes/tgfree.py",
+        "bot/web_admin/core/tgfree/store.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-052",
+      "group": "tgfree",
+      "group_title": "Telegram Free",
+      "name": "Нода TG Free",
+      "behavior": "Установка, запуск/остановка, профиль, firewall, обновление ядра/geo, онлайн и синхронизация",
+      "sources": [
+        "bot/web_admin/routes/tgfree.py",
+        "bot/web_admin/core/tgfree/sync.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-053",
+      "group": "subpage",
+      "group_title": "Подписки и subpage",
+      "name": "Страница подписки",
+      "behavior": "Темы, HTML/JSON/URI-ответы, QR, импорт в приложения, инструкция и отправка на TV",
+      "sources": [
+        "subpage/run.py",
+        "subpage/templates/subscription.html"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-054",
+      "group": "subpage",
+      "group_title": "Подписки и subpage",
+      "name": "Персональные поля",
+      "behavior": "Email/TelegramID/UUID/REGTYPE/MagicToken/RMID, кабинет и индивидуальная информация без раскрытия приватных полей",
+      "sources": [
+        "bot/web_admin/core/subpage_config.py",
+        "bot/xuiweb/run.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-055",
+      "group": "subpage",
+      "group_title": "Подписки и subpage",
+      "name": "Профили приложений",
+      "behavior": "Раздельные заголовки/тексты/параметры для Happ, INCY и v2RayTun, ссылки установки по ОС",
+      "sources": [
+        "bot/web_admin/core/subpage_config.py",
+        "subpage/run.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-056",
+      "group": "subpage",
+      "group_title": "Подписки и subpage",
+      "name": "Настройки без env-правок",
+      "behavior": "Основная информация, примечания, ссылки приложений, HTTP-заголовки, Info клиента, Custom; обновление без рестарта",
+      "sources": [
+        "bot/web_admin/routes/settings.py",
+        "bot/web_admin/core/subpage_config.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-057",
+      "group": "subpage",
+      "group_title": "Подписки и subpage",
+      "name": "Доступность клиентам",
+      "behavior": "Обязательный X-HWID, allowlist User-Agent, копирование ключей, платформенные теги PC/MOBILE/ROUTER/TV",
+      "sources": [
+        "subpage/run.py",
+        "bot/web_admin/core/subpage_config.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-058",
+      "group": "subpage",
+      "group_title": "Подписки и subpage",
+      "name": "HWID и состояния выдачи",
+      "behavior": "Активна/истекла/заблокирована/лимит устройств/нарушение; нельзя выдавать конфиг вопреки этим ограничениям",
+      "sources": [
+        "bot/xuiweb/run.py",
+        "subpage/run.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-059",
+      "group": "subpage",
+      "group_title": "Подписки и subpage",
+      "name": "Дополнительные и текстовые ключи",
+      "behavior": "Индивидуальные/глобальные ссылки, расположение и подстановки, фильтрация для клиента",
+      "sources": [
+        "bot/web_admin/core/user_text_keys.py",
+        "bot/xuiweb/run.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-060",
+      "group": "subpage",
+      "group_title": "Подписки и subpage",
+      "name": "Xray JSON и балансировка",
+      "behavior": "Форматы по UA, routing/DNS, группы/цепочки, Wi-Fi/LTE, нагрузка, дедупликация и проверяемые шаблоны",
+      "sources": [
+        "bot/xuiweb/balancer/generator.py",
+        "bot/xuiweb/balancer/transform.py",
+        "bot/xuiweb/dedup/link_dedup.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-061",
+      "group": "subpage",
+      "group_title": "Подписки и subpage",
+      "name": "Кэш и защита подписок",
+      "behavior": "TTL/инвалидация, Redis, ограничения частоты, debounce, фильтры IP/UUID и журналирование",
+      "sources": [
+        "subpage/cache/cache_manager.py",
+        "subpage/security/rate_limiter.py",
+        "subpage/security/uuid_validator.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-062",
+      "group": "website",
+      "group_title": "Сайт и клиентские каналы",
+      "name": "Личный кабинет",
+      "behavior": "Подписка, срок, тарифы, оплата, промокоды, трафик, апгрейд/уменьшение устройств, список/корзина устройств",
+      "sources": [
+        "bot/website/run.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-063",
+      "group": "website",
+      "group_title": "Сайт и клиентские каналы",
+      "name": "Вход и регистрация",
+      "behavior": "Email-коды/magic links, Telegram/OIDC, Google/Yandex, captcha и ограничения отправки/регистрации",
+      "sources": [
+        "bot/website/run.py",
+        "bot/website/telegram_oidc.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-064",
+      "group": "website",
+      "group_title": "Сайт и клиентские каналы",
+      "name": "Белый список email",
+      "behavior": "Домены и быстрые пресеты, включение политики и исключение для уже зарегистрированных пользователей",
+      "sources": [
+        "bot/website/email_domain_policy.py",
+        "bot/web_admin/core/website_cabinet_config.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-065",
+      "group": "website",
+      "group_title": "Сайт и клиентские каналы",
+      "name": "Приложения кабинета",
+      "behavior": "Каталог приложений по ОС, видимость и ссылки импорта/установки, правила для зарегистрированных каналов",
+      "sources": [
+        "bot/website/cabinet_apps.py",
+        "bot/web_admin/core/website_cabinet_config.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-066",
+      "group": "website",
+      "group_title": "Сайт и клиентские каналы",
+      "name": "ClickHide API",
+      "behavior": "Информация аккаунта, auth/portal token, checkout/ticket, список/удаление устройств, лимиты и предпросмотр цены",
+      "sources": [
+        "clickhide-portal/clickhide_portal.py",
+        "bot/website/run.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-067",
+      "group": "website",
+      "group_title": "Сайт и клиентские каналы",
+      "name": "Telegram-бот",
+      "behavior": "Меню, регистрация, проба, покупка, продление, помощь, история, промокоды, устройства, трафик и приглашения",
+      "sources": [
+        "bot/main.py",
+        "bot/src/subscription_handlers.py",
+        "bot/src/device_upgrade_handlers.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-068",
+      "group": "website",
+      "group_title": "Сайт и клиентские каналы",
+      "name": "Проверка канала и обслуживание",
+      "behavior": "Подписка на канал, captcha/защита регистрации, maintenance бота/сайта и честные сообщения",
+      "sources": [
+        "bot/src/channel_subscription.py",
+        "bot/src/maintenance/middleware.py",
+        "bot/website/maintenance.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-069",
+      "group": "communications",
+      "group_title": "Тексты и уведомления",
+      "name": "Тексты/подстановки",
+      "behavior": "Настраиваемые тексты бота, клиентские значения, HTML-совместимость, просмотр и безопасная подстановка",
+      "sources": [
+        "bot/web_admin/routes/settings.py",
+        "bot/src/text_setting_vars.py",
+        "bot/src/telegram_html.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-070",
+      "group": "communications",
+      "group_title": "Тексты и уведомления",
+      "name": "Кнопки и стили",
+      "behavior": "Меню/порядок/стили/видимость, импорт/экспорт/сброс конфигурации кнопок",
+      "sources": [
+        "bot/button_registry.py",
+        "bot/web_admin/routes/settings.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-071",
+      "group": "communications",
+      "group_title": "Тексты и уведомления",
+      "name": "Рассылки",
+      "behavior": "Шаблоны, изображения/медиа, сегменты получателей, старт/пауза/продолжение, очередь и результаты по получателям",
+      "sources": [
+        "bot/web_admin/routes/news.py",
+        "bot/web_admin/core/news_broadcast.py",
+        "bot/web_admin/routes/tasks.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-072",
+      "group": "communications",
+      "group_title": "Тексты и уведомления",
+      "name": "Напоминания и trial help",
+      "behavior": "Истечение/срок/трафик, помощь пробным клиентам, расписания и предотвращение повторного уведомления",
+      "sources": [
+        "bot/src/notifications.py",
+        "bot/web_admin/core/trial_help_scanner.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-073",
+      "group": "communications",
+      "group_title": "Тексты и уведомления",
+      "name": "Админские уведомления",
+      "behavior": "Отдельный бот/темы, события нод и платежей, восстановление тем, ограничения спама",
+      "sources": [
+        "bot/web_admin/core/notify_bot.py",
+        "bot/src/control_alerts_bot.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-074",
+      "group": "communications",
+      "group_title": "Тексты и уведомления",
+      "name": "PWA и push",
+      "behavior": "Установка, offline, push-подписки, VAPID, устройства, события платежей/нод и тест отправки",
+      "sources": [
+        "bot/web_admin/routes/push.py",
+        "bot/web_admin/routes/pwa.py",
+        "bot/web_admin/core/push_sender.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-075",
+      "group": "communications",
+      "group_title": "Тексты и уведомления",
+      "name": "Email/Resend",
+      "behavior": "Письма входа/активации, шаблоны, инструменты Resend, статистика и просмотр результата",
+      "sources": [
+        "bot/website/email_sender.py",
+        "bot/web_admin/routes/resend.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-076",
+      "group": "operations",
+      "group_title": "Инструменты и эксплуатация",
+      "name": "Массовые операции",
+      "behavior": "Компенсация, удаление истёкших/пустых, сброс extra trial, очистка устройств/ошибок платежей и результаты по каждому клиенту",
+      "sources": [
+        "bot/web_admin/routes/bulk_ops.py",
+        "bot/web_admin/core/bulk_ops.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-077",
+      "group": "operations",
+      "group_title": "Инструменты и эксплуатация",
+      "name": "Задачи",
+      "behavior": "Список, прогресс, детали, управление, возобновление после рестарта и очистка истории",
+      "sources": [
+        "bot/web_admin/routes/tasks.py",
+        "bot/web_admin/async_db.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-078",
+      "group": "operations",
+      "group_title": "Инструменты и эксплуатация",
+      "name": "Бэкапы",
+      "behavior": "Ручное/автоматическое копирование, настройки/расписание/хранилище; полноценный backup всего объединённого продукта",
+      "sources": [
+        "bot/web_admin/core/backup_job.py",
+        "bot/web_admin/routes/settings.py",
+        "bot/web_admin/core/s3_uploader.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-079",
+      "group": "operations",
+      "group_title": "Инструменты и эксплуатация",
+      "name": "Сервисы и журналы",
+      "behavior": "Состояния, логи, разрешённые действия и перезапуски процессов; после объединения — соответствующие службы продукта",
+      "sources": [
+        "bot/web_admin/routes/misc.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-080",
+      "group": "operations",
+      "group_title": "Инструменты и эксплуатация",
+      "name": "Обновления и инструкции",
+      "behavior": "Версии, локальная поставка обновлений, инструкции; адаптация к подписанным обновлениям Mimas без потери самой функции",
+      "sources": [
+        "bot/web_admin/routes/misc.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-081",
+      "group": "operations",
+      "group_title": "Инструменты и эксплуатация",
+      "name": "DNS и сертификаты",
+      "behavior": "Cloudflare/Timeweb: зоны/домены/записи, создание/изменение/удаление, индекс привязок и сертификаты",
+      "sources": [
+        "bot/web_admin/routes/cloudflare_dns.py",
+        "bot/web_admin/routes/timeweb_dns.py",
+        "bot/web_admin/core/ssl_certs.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-082",
+      "group": "operations",
+      "group_title": "Инструменты и эксплуатация",
+      "name": "Диагностика outbound",
+      "behavior": "Проверка доступности выходов, checker-службы и отчёты",
+      "sources": [
+        "bot/web_admin/core/outbound_check.py",
+        "bot/web_admin/routes/outbound_checkers.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-083",
+      "group": "operations",
+      "group_title": "Инструменты и эксплуатация",
+      "name": "Заметки/журнал действий",
+      "behavior": "Заметки с порядком и изменениями, журнал административных действий и фильтры",
+      "sources": [
+        "bot/web_admin/routes/notes.py",
+        "bot/web_admin/routes/action_log.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-084",
+      "group": "operations",
+      "group_title": "Инструменты и эксплуатация",
+      "name": "Редактор БД и dev tools",
+      "behavior": "Сохранить требуемые административные возможности с новым RBAC/валидацией/аудитом; не переносить произвольный SQL/root как публичную возможность",
+      "sources": [
+        "bot/web_admin/routes/devtools.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-085",
+      "group": "operations",
+      "group_title": "Инструменты и эксплуатация",
+      "name": "Модераторы и доступ",
+      "behavior": "Нынешние разрешённые разделы модератора, API-токены, сессии, разделение администратора и клиента; сопоставить с RBAC/TOTP Mimas без повышения прав",
+      "sources": [
+        "bot/web_admin/run.py",
+        "bot/web_admin/core/api_access_tokens.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-086",
+      "group": "infrastructure",
+      "group_title": "Технический backend и ноды",
+      "name": "Пользователи технического ядра",
+      "behavior": "Все публичные операции manager: создать/найти/изменить/удалить, сервисные пользователи, идентичность и учётные данные",
+      "sources": [
+        "bot/remnawave_manager.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-087",
+      "group": "infrastructure",
+      "group_title": "Технический backend и ноды",
+      "name": "Ноды и телеметрия",
+      "behavior": "CRUD, состояние, разрешённые restart/enable/disable, провайдеры/метки/обновление параметров, онлайн/трафик/скорость",
+      "sources": [
+        "bot/remnawave_manager.py",
+        "bot/web_admin/routes/remnawave.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-088",
+      "group": "infrastructure",
+      "group_title": "Технический backend и ноды",
+      "name": "Профили и инбаунды",
+      "behavior": "CRUD, ревизии, ноды, runtime JSON, ключи и валидация; Xray/sing-box через Mimas adapter",
+      "sources": [
+        "bot/remnawave_manager.py",
+        "bot/web_admin/routes/remnawave.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-089",
+      "group": "infrastructure",
+      "group_title": "Технический backend и ноды",
+      "name": "Группы/хосты/шаблоны",
+      "behavior": "Internal squads, назначение инбаундов, CRUD/bulk/reorder хостов, шаблоны Xray-подписок и балансировочные пулы",
+      "sources": [
+        "bot/remnawave_manager.py",
+        "bot/web_admin/routes/remnawave.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-090",
+      "group": "infrastructure",
+      "group_title": "Технический backend и ноды",
+      "name": "Установка/SSH/firewall",
+      "behavior": "Мастер установки, статусы задач, архив нод, синхронизация и сетевые действия с прежними возможностями и защитами Mimas",
+      "sources": [
+        "bot/web_admin/core/rw_node_ssh_installer.py",
+        "bot/web_admin/core/ssh_installer.py",
+        "bot/web_admin/routes/settings.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-091",
+      "group": "infrastructure",
+      "group_title": "Технический backend и ноды",
+      "name": "Naive/TUIC/SSH и дополнительные выходы",
+      "behavior": "Существующие установки/профили/ключи и дополнительные подключения, WARP/PIA/routadmin; не исключать по отсутствию в новом макете",
+      "sources": [
+        "bot/x_ui_manager.py",
+        "bot/web_admin/core/routadmin.py",
+        "bot/web_admin/core/warp.py",
+        "bot/web_admin/core/pia.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    },
+    {
+      "id": "SUB-PAR-092",
+      "group": "infrastructure",
+      "group_title": "Технический backend и ноды",
+      "name": "Миграции и синхронизация",
+      "behavior": "Текущие инструменты миграции, UUID/ID, сверка устройств/трафика, dry-run и сохранение истории при переходе к Mimas",
+      "sources": [
+        "bot/web_admin/routes/migration.py",
+        "bot/web_admin/core/sync.py",
+        "bot/db_helpers.py"
+      ],
+      "required": true,
+      "parity_status": "not_implemented_or_verified_in_combined_product",
+      "verification_required": [
+        "behavior contract",
+        "permission/error paths",
+        "persistence/restart where applicable",
+        "source-to-target demonstration"
+      ],
+      "replacement_policy": "preserve outcome; safer implementation permitted; removal requires owner decision"
+    }
+  ],
+  "gaps": [
+    "The snapshot is sanitized and not runnable; some ordinary strings were overmasked in its first export. Do not guess missing values.",
+    "A fresh SSH authentication attempt failed; this inventory uses the saved snapshot and cannot establish later server changes.",
+    "Static registrations do not prove execution/registration; dynamic paths/call sites still require contract review.",
+    "Every remaining source function must be accounted for even if absent from the human catalog."
+  ]
+}

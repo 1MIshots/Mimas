@@ -1,0 +1,626 @@
+{
+  "status": "proposed integration boundary, not an implemented adapter",
+  "source": "../reference/deployed-panel-2026-12-04/source/bot/remnawave_manager.py",
+  "provider_api_surface": [
+    {
+      "name": "sdk",
+      "line": 219,
+      "required": false,
+      "disposition": "provider implementation detail, preserve lifecycle not SDK name",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "create_user",
+      "line": 223,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "get_user_by_telegram_id",
+      "line": 422,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "get_user_by_uuid",
+      "line": 450,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "get_user_by_remnawave_id",
+      "line": 468,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "get_user_by_username",
+      "line": 479,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "get_user_credentials",
+      "line": 493,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "create_service_user",
+      "line": 515,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "add_internal_squad_to_user",
+      "line": 545,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "index_existing_user_ids",
+      "line": 646,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "get_sdk_user_for_local_record",
+      "line": 677,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "resolve_remnawave_user_id",
+      "line": 724,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "update_user_subscription",
+      "line": 752,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "extend_user_expire_at",
+      "line": 986,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "set_hwid_device_limit",
+      "line": 1026,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "set_hwid_device_limit_for_telegram_id",
+      "line": 1056,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "set_user_tag",
+      "line": 1073,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "get_all_user_tags",
+      "line": 1091,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "set_user_tag_for_telegram_id",
+      "line": 1101,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "bulk_set_user_tag",
+      "line": 1114,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "bulk_delete_users",
+      "line": 1138,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "collect_panel_user_ids",
+      "line": 1166,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "bulk_set_hwid_device_limit",
+      "line": 1190,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "get_subscription_link",
+      "line": 1244,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "get_raw_subscription",
+      "line": 1268,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "delete_user",
+      "line": 1326,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "reset_user_traffic",
+      "line": 1353,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "get_nodes_metrics",
+      "line": 1425,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "get_nodes_realtime_speed_by_uuid",
+      "line": 1490,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "get_online_telegram_ids",
+      "line": 1563,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "get_remnawave_active_users_by_id",
+      "line": 1633,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "health_ping",
+      "line": 1728,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "get_panel_version",
+      "line": 1746,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "get_user_card",
+      "line": 1771,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "get_user_node_usage",
+      "line": 1969,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "get_user_usage_series",
+      "line": 2006,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "fetch_user_ips",
+      "line": 2058,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "fetch_node_users_ips",
+      "line": 2099,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "fetch_all_nodes_users_ips",
+      "line": 2136,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "get_system_stats",
+      "line": 2234,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "list_internal_squads_full",
+      "line": 2555,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "update_internal_squad",
+      "line": 2590,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "get_internal_squads",
+      "line": 2625,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "get_internal_squad_detail",
+      "line": 2648,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "create_internal_squad",
+      "line": 2706,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "add_inbounds_to_internal_squad",
+      "line": 2733,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "create_host_simple",
+      "line": 2769,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "get_all_nodes",
+      "line": 2816,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "get_subscription_info",
+      "line": 2916,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "restart_node",
+      "line": 2951,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "enable_node",
+      "line": 2985,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "disable_node",
+      "line": 2999,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "delete_node",
+      "line": 3013,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "get_node_by_uuid",
+      "line": 3028,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "get_infra_providers",
+      "line": 3045,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "get_all_nodes_tags",
+      "line": 3075,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "update_node_tags",
+      "line": 3099,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "update_node_provider",
+      "line": 3146,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "update_node_config_profile",
+      "line": 3173,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "update_node_name",
+      "line": 3250,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "restart_all_nodes",
+      "line": 3320,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "get_config_profiles_list",
+      "line": 3336,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "get_config_profiles_full",
+      "line": 3400,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "get_config_profile",
+      "line": 3414,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "create_config_profile",
+      "line": 3426,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "update_config_profile",
+      "line": 3439,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "delete_config_profile",
+      "line": 3461,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "generate_x25519_keypair",
+      "line": 3473,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "generate_node_secret_key",
+      "line": 3494,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "create_node",
+      "line": 3516,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "get_node_connection_status",
+      "line": 3560,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "get_all_hosts",
+      "line": 3716,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "get_host_by_uuid",
+      "line": 3750,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "update_host_fields",
+      "line": 3832,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "get_xray_json_templates",
+      "line": 3944,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "get_xray_json_template",
+      "line": 4035,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "create_xray_json_template",
+      "line": 4052,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "update_xray_json_template",
+      "line": 4101,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "delete_xray_json_template",
+      "line": 4129,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "save_host",
+      "line": 4141,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "reorder_hosts",
+      "line": 4408,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "delete_host",
+      "line": 4442,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "bulk_apply_hosts",
+      "line": 4493,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "init_balancer_pool",
+      "line": 4691,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "add_balancer_pool_member",
+      "line": 4717,
+      "required": true,
+      "disposition": "replace provider behavior through Mimas contract",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    },
+    {
+      "name": "close",
+      "line": 4869,
+      "required": false,
+      "disposition": "provider implementation detail, preserve lifecycle not SDK name",
+      "mimas_equivalence": "not_verified; do not pretend provider endpoint already exists"
+    }
+  ],
+  "identity_invariants": [
+    "customer ID, Telegram ID, numeric old provider ID, public short token and protocol UUID are distinct",
+    "one commercial writer per entitlement",
+    "one selected technical provider per access at cutover",
+    "no fallback to silent success on unsupported capabilities"
+  ],
+  "transaction_invariants": [
+    "persist commercial intent and operation ID before remote effect",
+    "retry uses same operation ID; target state is versioned",
+    "payment success is not undone by provider outage",
+    "reconciliation is durable and bounded"
+  ],
+  "security_invariants": [
+    "one administrator authentication authority",
+    "no alternate legacy login bypass",
+    "server-side route/action permissions and CSRF",
+    "public subpage/customer identities do not gain administrator privileges"
+  ]
+}

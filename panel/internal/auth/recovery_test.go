@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/1mishots/mimas/panel/internal/alerts"
 )
 
 // ADR-0026 п. 8–9 (A2 step 10г): a one-time token made on the host lets an
@@ -223,5 +225,37 @@ func TestRecoveryRefusesATokenThatExpiredDuringALockWait(t *testing.T) {
 	}
 	if _, err := s.Login(ctx, "admin", password); err != nil {
 		t.Fatalf("the refused recovery changed the password: %v", err)
+	}
+}
+
+// ADR-0026 п. 9 (A2 step 10г-2): a recovery stays in "needs attention"
+// until an Administrator marks it as seen; a refused one raises nothing.
+func TestARecoveryNeedsAttention(t *testing.T) {
+	s, pool := fixture(t)
+	setUp(t, s)
+	token, err := s.CreateRecoveryToken(testCtx(t), "admin", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Recover(testCtx(t), token, "short"); err == nil {
+		t.Fatal("a weak password was accepted")
+	}
+	if n := count(t, pool, `SELECT count(*) FROM mimas.alerts`); n != 0 {
+		t.Fatalf("a refused recovery raised %d alerts", n)
+	}
+	if _, err := s.Recover(testCtx(t), token, newPassword); err != nil {
+		t.Fatal(err)
+	}
+	list, err := alerts.New(pool).List(testCtx(t), alerts.StateOpen, "", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var adminID string
+	if err := pool.QueryRow(testCtx(t), `SELECT id FROM mimas.admins WHERE username = 'admin'`).Scan(&adminID); err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Code != alerts.CodeAdminRecovered || list[0].ResourceKind != "admin" ||
+		list[0].ResourceID != adminID || list[0].Details["username"] != "admin" {
+		t.Fatalf("needs attention after a recovery: %+v", list)
 	}
 }

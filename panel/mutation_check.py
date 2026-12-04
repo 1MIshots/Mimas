@@ -28,6 +28,7 @@ PAGE = "panel/internal/page"
 AUDIT = "panel/internal/audit"
 CRYPTO = "panel/internal/crypto"
 BACKUP = "panel/internal/backup"
+ALERTS = "panel/internal/alerts"
 MIGRATION16 = "../../migrations/00016_encryption_keys.sql"
 MIGRATION18 = "../../migrations/00018_protect_key_registry.sql"
 MIGRATION19 = "../../migrations/00019_login_throttle_hmac.sql"
@@ -42,7 +43,7 @@ MIGRATION13 = "../../migrations/00013_database_roles.sql"  # relative to a packa
 MIGRATION14 = "../../migrations/00014_audit_retention.sql"  # relative to a package under panel/internal
 MIGRATION15 = "../../migrations/00015_login_throttle_key.sql"  # relative to a package under panel/internal
 # These packages need PostgreSQL; without MIMAS_TEST_DATABASE_URL their cases are skipped, not caught.
-NEEDS_DATABASE = {SCHEMA, E2E, AUTH, API, ENT, NODES, CONTROL, CMD, STATE, USAGE, LEASES, AUDIT, CRYPTO, BACKUP}
+NEEDS_DATABASE = {SCHEMA, E2E, AUTH, API, ENT, NODES, CONTROL, CMD, STATE, USAGE, LEASES, AUDIT, CRYPTO, BACKUP, ALERTS}
 CASES = [
     ("TTL is required without a default", CFG, "config.go", 'if s.AuthorizationLeaseTTL == "" {', "if false {",
      "TestAuthorizationLeaseTTLIsRequiredAndBounded"),
@@ -1922,6 +1923,41 @@ CASES = [
      "TestServeRecoversAdministratorAccessFromTheHost"),
     ("A2 recovery serve: an unknown account is named", E2E, MAIN, "\tif errors.Is(err, auth.ErrNotFound) {", "\tif false {",
      "TestServeRecoversAdministratorAccessFromTheHost"),
+    # A2 step 10г-2 (ADR-0026 п. 9, ТЗ §10.1): the "needs attention" catalog
+    # and the recovery event in it.
+    ("A2 attention: only catalog codes", ALERTS, "alerts.go", "\tif !ok {\n\t\treturn fmt.Errorf(\"%w: unknown code",
+     "\tif !ok && false {\n\t\treturn fmt.Errorf(\"%w: unknown code", "TestAnAlertNeverCarriesASecret"),
+    ("A2 attention: no secret in details", ALERTS, "alerts.go", "|| audit.NamesASecret(key) ", "",
+     "TestAnAlertNeverCarriesASecret"),
+    ("A2 attention: a repeat is counted", ALERTS, "alerts.go", "occurrences = a.occurrences + 1,", "occurrences = a.occurrences,",
+     "TestARepeatIsCountedAndAnAcknowledgementNeedsTheLatest"),
+    ("A2 attention: a repeat opens it again", ALERTS, "alerts.go", "DO UPDATE SET state = 'open',", "DO UPDATE SET state = a.state,",
+     "TestARepeatIsCountedAndAnAcknowledgementNeedsTheLatest"),
+    ("A2 attention: only the latest view is acknowledged", ALERTS, "alerts.go", "\t\tif current != occurrences {", "\t\tif false {",
+     "TestARepeatIsCountedAndAnAcknowledgementNeedsTheLatest"),
+    ("A2 attention: only an open alert is acknowledged", ALERTS, "alerts.go", "\t\tif state != StateOpen {\n\t\t\treturn nil",
+     "\t\tif false {\n\t\t\treturn nil", "TestARepeatIsCountedAndAnAcknowledgementNeedsTheLatest"),
+    ("A2 attention: the acknowledgement is audited", ALERTS, "alerts.go", 'audit.Event{Action: "alert.acknowledge",',
+     'audit.Event{Action: "alert.acknowledge_unseen",', "TestARepeatIsCountedAndAnAcknowledgementNeedsTheLatest"),
+    ("A2 attention: who acknowledged", ALERTS, "alerts.go", "WHERE id = $1`, id, adminID)", "WHERE id = $1`, id, nil)",
+     "TestARepeatIsCountedAndAnAcknowledgementNeedsTheLatest"),
+    ("A2 attention: list by state", ALERTS, "alerts.go", "WHERE state = $1 AND ($2", "WHERE $1 <> '' AND ($2",
+     "TestARepeatIsCountedAndAnAcknowledgementNeedsTheLatest"),
+    ("A2 attention: list in order of appearance", ALERTS, "alerts.go", "ORDER BY first_seen_at, id LIMIT $3", "ORDER BY id LIMIT $3",
+     "TestAlertsComeInPagesInTheOrderTheyAppeared"),
+    ("A2 attention: a cursor must be an alert", ALERTS, "alerts.go", "\t\tif !known {", "\t\tif false {",
+     "TestAlertsComeInPagesInTheOrderTheyAppeared"),
+    ("A2 attention schema: one row per code and resource", ALERTS, "../../migrations/00023_alerts.sql",
+     "CONSTRAINT alerts_one_per_resource UNIQUE (code, resource_kind, resource_id)", "CONSTRAINT alerts_one_per_resource CHECK (true)",
+     "TestARepeatIsCountedAndAnAcknowledgementNeedsTheLatest"),
+    ("A2 attention: a recovery raises it", AUTH, "recovery.go", "if err := alerts.Raise(ctx, tx, alerts.Alert{",
+     "if err := (func(context.Context, pgx.Tx, alerts.Alert) error { return nil })(ctx, tx, alerts.Alert{", "TestARecoveryNeedsAttention"),
+    ("A2 attention API: only an Administrator acknowledges", API, "routes.go", "access{roles: administrators}, h.acknowledgeAlert}",
+     "access{roles: everyRole}, h.acknowledgeAlert}", "TestTheRouteTableMatchesTheExpectedMatrix"),
+    ("A2 attention API: an older view is a conflict", API, "errors.go", "\tcase errors.Is(err, alerts.ErrChanged):", "\tcase false:",
+     "TestARecoveryNeedsAttentionUntilAnAdministratorSawIt"),
+    ("A2 attention API: open by default", API, "alerts.go", "\t\tstate = alerts.StateOpen", "\t\tstate = alerts.StateAcknowledged",
+     "TestARecoveryNeedsAttentionUntilAnAdministratorSawIt"),
 ]
 
 

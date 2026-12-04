@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/1mishots/mimas/panel/internal/accessstate"
+	"github.com/1mishots/mimas/panel/internal/alerts"
 	"github.com/1mishots/mimas/panel/internal/audit"
 	"github.com/1mishots/mimas/panel/internal/auth"
 	"github.com/1mishots/mimas/panel/internal/commands"
@@ -133,6 +134,10 @@ var (
 	codeForwardedFor = define("forwarded_for_invalid", http.StatusBadRequest,
 		"Запрос от доверенного прокси без верного X-Forwarded-For.", "A request from a trusted proxy without a valid X-Forwarded-For.",
 		"Настройте прокси так, чтобы он передавал адрес клиента в X-Forwarded-For.", "Make the proxy pass the client address in X-Forwarded-For.")
+	codeAlertChanged = define("alert_changed", http.StatusConflict,
+		"Событие повторилось после того, как вы его открыли.", "The alert occurred again after you opened it.",
+		"Обновите список «Требует внимания», посмотрите новое повторение и отметьте снова.",
+		"Reload the needs-attention list, look at the new occurrence and mark it again.")
 	codeRateLimited = define("rate_limited", http.StatusTooManyRequests,
 		"Слишком много запросов: превышен предел частоты.", "Too many requests: a rate limit is exceeded.",
 		"Подождите время из Retry-After и попробуйте снова.", "Wait for the Retry-After time and try again.")
@@ -230,7 +235,7 @@ func classify(w http.ResponseWriter, err error) (*apiError, string) {
 	case errors.Is(err, errBadJSON), errors.Is(err, page.ErrInvalid), errors.Is(err, auth.ErrInvalidPage), errors.Is(err, audit.ErrInvalid),
 		errors.Is(err, accessstate.ErrInvalid), errors.Is(err, auth.ErrInvalidRequest), errors.Is(err, auth.ErrWeakPassword),
 		errors.Is(err, auth.ErrInvalidUsername), errors.Is(err, entitlements.ErrInvalid), errors.Is(err, nodes.ErrInvalid),
-		errors.Is(err, commands.ErrInvalid):
+		errors.Is(err, commands.ErrInvalid), errors.Is(err, alerts.ErrInvalid):
 		return codeBadRequest, err.Error()
 	case errors.Is(err, auth.ErrUnauthenticated):
 		w.Header().Set("WWW-Authenticate", "Bearer")
@@ -281,8 +286,10 @@ func classify(w http.ResponseWriter, err error) (*apiError, string) {
 	case errors.Is(err, auth.ErrUsernameTaken):
 		return codeUsernameTaken, err.Error()
 	case errors.Is(err, auth.ErrNotFound), errors.Is(err, entitlements.ErrNotFound), errors.Is(err, nodes.ErrNotFound),
-		errors.Is(err, accessstate.ErrNotFound):
+		errors.Is(err, accessstate.ErrNotFound), errors.Is(err, alerts.ErrNotFound):
 		return codeNotFound, err.Error()
+	case errors.Is(err, alerts.ErrChanged):
+		return codeAlertChanged, err.Error()
 	case errors.Is(err, commands.ErrNotFound), errors.Is(err, commands.ErrForbidden):
 		// Another node's command is not found under this node.
 		return codeNotFound, commands.ErrNotFound.Error()

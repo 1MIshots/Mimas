@@ -11,7 +11,7 @@ Mimas — self-hosted система управления сетевыми но�
 - **Совместимость:** `docs/compatibility.md` — **только проверенные результаты**, без предположений.
 - **ID требований:** `MIM-…` из реестра §15.1 ТЗ. Указывайте их в PR и отчётах.
 
-## Состояние (обновлено 2026-12-03)
+## Состояние (обновлено 2026-12-04)
 
 **Фаза: A2 в работе. В `main` (`bbe2367`, 2026-12-02) слиты #37–#41: проекты
 ADR шага 0, шаг 2 (роли БД, срок хранения аудита), шаг 1 (ключи KEK/DEK,
@@ -46,8 +46,11 @@ HTTPS-вход администратора на loopback, классы марш
 исправление #87 (восстановление только на административном listener)
 слито (#92), задачи Codex #88–#90 слиты. Шаг 10д-1 (установка на тестовом
 VPS, сертификат Let's Encrypt тестового поддомена, туннель, Firefox,
-восстановление по runbook, `panel/ADMIN-ACCESS-CHECK-REPORT.md`) —
-ветка `docs/a2-admin-access-check`. Дальше шаг 6 (UI), затем 10д-2
+восстановление по runbook, `panel/ADMIN-ACCESS-CHECK-REPORT.md`) слит
+(#93). Шаг 6 (UI) разбит на 6а–6г; 6а (ADR-0031 принят, `web/`,
+встраивание `panel/internal/webui` с тегом `webui`, вход, TOTP, коды
+восстановления, `panel/UI-REPORT.md`) — ветка `feat/a2-ui-foundation`.
+Дальше 6б (Дашборд, Ноды), 6в, 6г, затем 10д-2
 (вход паролем и TOTP в браузере, cookie и маркер на `localhost`);
 владелец просит идти по этапам, небольшими PR. На тестовом VPS оставлена
 установка 10д (служба `mimas-panel`, база `mimas10d`, certbot).**
@@ -160,10 +163,11 @@ spikes/a0-0X-*/  эксперименты A0; у каждого REPORT.md; ра�
 installer/       установщик ноды (bash) + cmd/mimas-release (подпись выпусков)
 panel/           Mimas Panel (A1): cmd/mimas-panel, internal/*, migrations, e2e; panel/README.md, отчёты panel/*-REPORT.md
 agent/           компоненты будущего агента: дисковый журнал команд; agent/README.md
+web/             веб-интерфейс (React + TS, Vite, Node — только сборка); встраивается в панель пакетом panel/internal/webui с тегом webui; web/README.md
 .github/         CI
 ```
 
-Один Go-модуль `github.com/1mishots/mimas` в корне, **Go 1.27** (`toolchain go1.27.4`, ADR-0016 accepted). Внешние зависимости — только принятые в ADR (pgx v5, goose v3 — ADR-0002; age — ADR-0003; SQLite modernc для агента — ADR-0012, до фазы B); новая зависимость — отдельный ADR.
+Один Go-модуль `github.com/1mishots/mimas` в корне, **Go 1.27** (`toolchain go1.27.4`, ADR-0016 accepted). Внешние зависимости — только принятые в ADR (pgx v5, goose v3 — ADR-0002; age — ADR-0003; SQLite modernc для агента — ADR-0012, до фазы B); новая зависимость — отдельный ADR. npm-пакеты UI — только из `web/approved-dependencies.txt` (ADR-0022, ADR-0031), точные версии, `npm ci --ignore-scripts`; **следующий свободный номер ADR — 0032** (0029, 0030 заняты PR Codex #59, #67).
 
 ## Команды
 
@@ -173,6 +177,7 @@ go vet ./...
 go test -race -count=1 ./...    # все тесты (симуляция A0-06 под -race ~3 мин)
 MIMAS_TEST_DATABASE_URL=postgres://… MIMAS_TEST_DATABASE_REQUIRED=1 go test -race $(go list ./panel/... | grep -v /panel/e2e$)  # с PostgreSQL 18; ./panel/e2e — отдельно (перезапускает PostgreSQL)
 python3 panel/mutation_check.py # мутации защит панели (с БД — и схемы/развёртывания); MIMAS_MUTATION_FILTER=<часть имени> — подмножество; MIMAS_MUTATION_BASE=<коммит> — только затронутые изменением
+bash web/check.sh               # UI: зависимости, типы, тесты, axe-core, мутации, сборка, go build -tags webui (Node — web/.node-version)
 python3 -m unittest discover -s .github/ci -p 'test_*.py'   # скрипты CI (схема — docs/runbooks/ci.md); мутации: python3 .github/ci/mutation_check.py
 mimas-panel migrate -config …   # миграции вручную; serve отказывает при несовпадении версии схемы
 mimas-panel setup-token -config … -out <новый файл>  # токен установки первого администратора (не печатается)

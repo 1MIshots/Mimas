@@ -1,0 +1,186 @@
+/* Monochrome light and dark themes (§14.5, ADR-0022 п. 5). Status is never
+   told by colour alone; text is at least 13 px. */
+:root,
+:root[data-theme="light"] {
+  --bg: #ffffff;
+  --fg: #111111;
+  --muted: #4a4a4a;
+  --line: #8a8a8a;
+  --panel: #f2f2f2;
+  --focus: #000000;
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --bg: #111111;
+  --fg: #f2f2f2;
+  --muted: #c4c4c4;
+  --line: #8a8a8a;
+  --panel: #1e1e1e;
+  --focus: #ffffff;
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] {
+    --bg: #111111;
+    --fg: #f2f2f2;
+    --muted: #c4c4c4;
+    --line: #8a8a8a;
+    --panel: #1e1e1e;
+    --focus: #ffffff;
+    color-scheme: dark;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.brand {
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.prefs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+}
+
+main {
+  max-width: 34rem;
+  margin: 32px auto;
+  padding: 0 20px;
+}
+
+h1 {
+  font-size: 22px;
+  margin: 0 0 16px;
+}
+
+h1:focus {
+  outline: none;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 14px;
+}
+
+label {
+  font-size: 14px;
+}
+
+input,
+select,
+button {
+  font: inherit;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 8px 10px;
+}
+
+select {
+  padding: 4px 6px;
+  font-size: 13px;
+}
+
+button {
+  cursor: pointer;
+  background: var(--fg);
+  color: var(--bg);
+  border-color: var(--fg);
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+button.link {
+  background: none;
+  color: var(--fg);
+  border: none;
+  padding: 0;
+  text-decoration: underline;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.note {
+  border: 1px solid var(--line);
+  border-left-width: 6px;
+  background: var(--panel);
+  padding: 8px 12px;
+  margin: 0 0 14px;
+}
+
+.note p {
+  margin: 4px 0;
+}
+
+/* Errors differ by the thick dashed border and the role, not by colour. */
+.note-error {
+  border-style: dashed;
+  border-left-style: solid;
+}
+
+.qr {
+  display: block;
+  width: 200px;
+  height: 200px;
+  image-rendering: pixelated;
+  background: #ffffff;
+  padding: 8px;
+  margin: 0 0 12px;
+}
+
+.secret,
+.codes code {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 15px;
+  word-break: break-all;
+}
+
+.codes {
+  columns: 2;
+  padding-left: 1.5em;
+}
+
+.account {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+}
+
+.account dd {
+  margin: 0;
+  font-weight: 600;
+}

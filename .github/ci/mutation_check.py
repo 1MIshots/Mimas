@@ -37,8 +37,9 @@ CASES = [
      'PANEL_SHARED = ("panel/migrations/", ', "PANEL_SHARED = (", CI),
     ("shared test tools run every panel mutation", CI + "/changes.py",
      '"panel/internal/dbtest/", "panel/internal/testagent/")', ")", CI),
-    ("API contracts run the UI", CI + "/changes.py", '("api", "httpapi", "auth", "config", "server", "page")',
-     '("httpapi",)', CI),
+    ("API contracts run the UI", CI + "/changes.py", '("api", "httpapi", "auth", "config", "server", "page", "webui")',
+     '("httpapi", "webui")', CI),
+    ("the package that embeds the UI runs the UI", CI + "/changes.py", '"page", "webui")', '"page")', CI),
     ("UI files run the UI", CI + "/changes.py", "                ui_touched = True\n                jobs.update",
      "                jobs.update", CI),
     ("UI only with a UI project", CI + "/changes.py", "if ui_touched and exists(UI_PROJECT):", "if ui_touched:", CI),
@@ -109,9 +110,12 @@ def main():
         with tempfile.TemporaryDirectory(prefix="mimas-ci-mutation-") as directory:
             target = Path(directory)
             # test_check_docs also reads the repository's own documents.
-            for part in (".github", "agent", "docs", "panel", "CHANGELOG.md", "README.md", "CLAUDE.md"):
+            for part in (".github", "agent", "docs", "panel", "web", "CHANGELOG.md", "README.md", "CLAUDE.md"):
                 src, dst = ROOT / part, target / part
-                (shutil.copytree if src.is_dir() else shutil.copyfile)(src, dst)
+                if src.is_dir():
+                    shutil.copytree(src, dst, ignore=shutil.ignore_patterns("node_modules"))
+                else:
+                    shutil.copyfile(src, dst)
             path = target / filename
             source = path.read_text(encoding="utf-8")
             if source.count(anchor) != 1:

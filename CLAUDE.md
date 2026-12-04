@@ -40,12 +40,13 @@ HTTPS-вход администратора на loopback, классы марш
 `panel/LOGIN-RATE-REPORT.md`) слит (#78). Шаг 10в-3б (частота запросов бота
 по токену и адресу, `panel/BOT-RATE-REPORT.md`) слит (#79). Шаг 10г-1
 (восстановление доступа: `recovery-token`, `POST /api/v1/recovery`,
-миграция 22, `panel/RECOVERY-REPORT.md`) — ветка `feat/a2-admin-recovery`;
-дальше 10г-2 (событие на Дашборде), 10д
+миграция 22, `panel/RECOVERY-REPORT.md`) слит (#85). Сейчас 10г-2
+(каталог «Требует внимания» и событие восстановления, миграция 23) —
+ветка `feat/a2-recovery-attention`; дальше 10д
 (runbook и браузер), затем 6 (UI);
 владелец просит идти по этапам, небольшими PR.
-Параллельно Codex: отключение питания R12 в `agent/` и проект ADR-0029
-(копии в Telegram) — `docs/HANDOFF.md`.**
+Параллельно Codex: задачи 13–17 (#81–#83, ревью #85, раздел
+восстановления в `docs/runbooks/admin-access.md`) — `docs/HANDOFF.md`.**
 Подробно и с таблицей веток — `docs/PROJECT_STATE.md`; как продолжить
 работу — `docs/HANDOFF.md`.
 

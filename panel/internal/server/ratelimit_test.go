@@ -78,31 +78,62 @@ func TestRateLimitKeepsKeysApart(t *testing.T) {
 }
 
 func TestRateLimitBoundsItsKeys(t *testing.T) {
-	l, err := newRateLimit(1, 2, newClock().now)
+	c := newClock()
+	l, err := newRateLimit(3, 2, c.now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	l.Take("a")
-	l.Take("b")
-	l.Take("a") // refused, but a is now the most recent key
-	l.Take("c") // the least recent key, b, is forgotten
+	for range 3 {
+		if wait := l.Take("first"); wait != 0 {
+			t.Fatalf("known key denied: %v", wait)
+		}
+	}
+	if wait := l.Take("second"); wait != 0 {
+		t.Fatal(wait)
+	}
+	if wait := l.Take("new"); wait != 20*time.Second {
+		t.Fatalf("full table returned %v, want the earliest full refill in 20s", wait)
+	}
+	if wait := l.Take("first"); wait != 20*time.Second {
+		t.Fatalf("known key lost its spent budget: %v", wait)
+	}
+	c.t = c.t.Add(10 * time.Second)
+	if wait := l.Take("new"); wait != 10*time.Second {
+		t.Fatalf("partially refilled key admitted a new key: %v", wait)
+	}
+	c.t = c.t.Add(10 * time.Second)
+	if wait := l.Take("first"); wait != 0 {
+		t.Fatalf("known key denied a refilled request: %v", wait)
+	}
+	if wait := l.Take("new"); wait != 0 {
+		t.Fatalf("a fully refilled key did not make room: %v", wait)
+	}
+	if _, found := l.keyed["second"]; found {
+		t.Fatal("removed key is still in the lookup table")
+	}
 	if n := l.keys(); n != 2 {
-		t.Fatalf("%d keys, want at most 2", n)
-	}
-	if l.Take("a") == 0 {
-		t.Fatal("the recent key a was forgotten")
-	}
-	if l.Take("b") != 0 {
-		t.Fatal("the least recent key b was kept")
-	}
-	for i := range 100 {
-		l.Take(strings.Repeat("x", i+1))
-	}
-	if n := l.keys(); n != 2 {
-		t.Fatalf("%d keys after a flood, want 2", n)
+		t.Fatalf("kept %d keys, want 2", n)
 	}
 }
 
+func TestRateLimitReordersKeysAfterSpending(t *testing.T) {
+	c := newClock()
+	l, err := newRateLimit(3, 2, c.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Take("first") // fully refills at +20s
+	c.t = c.t.Add(5 * time.Second)
+	l.Take("second") // +25s
+	l.Take("first")  // now +40s
+	c.t = c.t.Add(20 * time.Second)
+	if wait := l.Take("new"); wait != 0 {
+		t.Fatalf("the other key has fully refilled: %v", wait)
+	}
+	if _, found := l.keyed["first"]; !found {
+		t.Fatal("partially spent key was removed")
+	}
+}
 func TestRateLimitIsChecked(t *testing.T) {
 	for _, perMinute := range []int{0, -1} {
 		if _, err := NewRateLimit(perMinute); err == nil {

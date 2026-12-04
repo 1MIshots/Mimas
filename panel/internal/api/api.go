@@ -399,7 +399,8 @@ func reply(w http.ResponseWriter, status int, body any) {
 
 type statusRecorder struct {
 	http.ResponseWriter
-	status int
+	status      int
+	rateLimited bool
 }
 
 func (s *statusRecorder) WriteHeader(code int) {
@@ -412,15 +413,32 @@ func (s *statusRecorder) WriteHeader(code int) {
 // (found by the step 5c real-binary test).
 func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
 
+func omitRateLimitAccessLog(w http.ResponseWriter) {
+	for {
+		if rec, ok := w.(*statusRecorder); ok {
+			rec.rateLimited = true
+			return
+		}
+		wrapper, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			return
+		}
+		w = wrapper.Unwrap()
+	}
+}
+
 // AccessLog records method, path, status, duration and the correlation_id
 // of the reply only: never headers, the query string or the body, which may
-// carry credentials.
+// carry credentials. The rate limiter emits its own aggregated log.
 func AccessLog(logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		r, id := withCorrelation(r)
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
+		if rec.rateLimited {
+			return
+		}
 		logger.Info("http request", "method", r.Method, "path", r.URL.Path, "status", rec.status,
 			"duration_ms", time.Since(start).Milliseconds(), "correlation_id", id)
 	})

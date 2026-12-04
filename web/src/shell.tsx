@@ -6,16 +6,26 @@ import { type Node, type WhoAmI } from "./api";
 import { DashboardScreen } from "./dashboard";
 import { useT } from "./i18n";
 import { NodeCard, NodesScreen } from "./nodes";
+import { SettingsScreen } from "./settings";
+import { UsersScreen } from "./users";
 
-type View = { page: "dashboard" } | { page: "nodes"; focusNew: boolean } | { page: "node"; node: Node };
+type View =
+  | { page: "dashboard" }
+  | { page: "users" }
+  | { page: "nodes"; focusNew: boolean }
+  | { page: "node"; node: Node }
+  | { page: "settings" };
+type Section = "dashboard" | "users" | "nodes" | "settings";
 
 export function Shell({ me, onLogout }: { me: WhoAmI; onLogout: () => void }) {
   const t = useT();
   const [view, setView] = useState<View>({ page: "dashboard" });
-  const section = view.page === "dashboard" ? "dashboard" : "nodes";
-  const item = (key: "dashboard" | "nodes", label: string, open: () => void) => (
+  const section: Section = view.page === "node" ? "nodes" : view.page;
+  const item = (key: Section, label: string, open: View) => (
     <li>
-      <button type="button" className="tab" aria-current={section === key ? "page" : undefined} onClick={open}>{label}</button>
+      <button type="button" className="tab" aria-current={section === key ? "page" : undefined} onClick={() => setView(open)}>
+        {label}
+      </button>
     </li>
   );
   return (
@@ -23,8 +33,10 @@ export function Shell({ me, onLogout }: { me: WhoAmI; onLogout: () => void }) {
       <div className="bar">
         <nav aria-label={t("nav.label")}>
           <ul>
-            {item("dashboard", t("nav.dashboard"), () => setView({ page: "dashboard" }))}
-            {item("nodes", t("nav.nodes"), () => setView({ page: "nodes", focusNew: false }))}
+            {item("dashboard", t("nav.dashboard"), { page: "dashboard" })}
+            {item("users", t("nav.users"), { page: "users" })}
+            {item("nodes", t("nav.nodes"), { page: "nodes", focusNew: false })}
+            {item("settings", t("nav.settings"), { page: "settings" })}
           </ul>
         </nav>
         <div className="who">
@@ -42,12 +54,14 @@ export function Shell({ me, onLogout }: { me: WhoAmI; onLogout: () => void }) {
             onOpenNodes={() => setView({ page: "nodes", focusNew: false })}
           />
         )}
+        {view.page === "users" && <UsersScreen />}
         {view.page === "nodes" && (
           <NodesScreen role={me.role} focusNew={view.focusNew} onOpen={(node) => setView({ page: "node", node })} />
         )}
         {view.page === "node" && (
           <NodeCard node={view.node} role={me.role} onBack={() => setView({ page: "nodes", focusNew: false })} />
         )}
+        {view.page === "settings" && <SettingsScreen role={me.role} />}
       </section>
     </div>
   );

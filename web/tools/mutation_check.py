@@ -73,6 +73,20 @@ CASES = [
     ("the node list reads the next page", "src/nodes.tsx", "await api.nodes(LIST_PAGE, next)", "await api.nodes(LIST_PAGE, null)",
      VITEST),
     ("'Add a node' leads to the name field", "src/nodes.tsx", "if (focus) {\n      input", "if (false) {\n      input", VITEST),
+    # Users and the audit log (step 6в): read only, honest usage, export.
+    ("only Administrators export the audit log", "src/ui.tsx",
+     'exportAudit: (role: Role) => role === "administrator",', "exportAudit: (_role: Role) => true,", VITEST),
+    ("a request for confirmation asks for the code", "src/confirm.tsx",
+     'if (err instanceof ApiError && err.code === "confirmation_required") {', "if (false) {", VITEST),
+    ("the session is confirmed with the code", "src/confirm.tsx", "await api.confirm(code.trim());", "", VITEST),
+    ("a failed confirmation does not retry", "src/confirm.tsx", "      setBusy(false);\n      return;\n", "      setBusy(false);\n", VITEST),
+    ("the export keeps the first page's boundary", "src/settings.tsx", "through ??= page.through;", "through = null;", VITEST),
+    ("the export reads every page", "src/settings.tsx", "if (!page.nextAfter) {", "if (true) {", VITEST),
+    ("no usage number before any report", "src/users.tsx", '{usage.state !== "no_reports" && (', "{(", VITEST),
+    ("a confirmed zero is shown as a number", "src/users.tsx", '{usage.state !== "no_reports" && (', '{usage.state === "stale" && (',
+     VITEST),
+    ("the audit filter reaches the panel", "src/settings.tsx", "setFilter({ action: action.trim(), target_id: target.trim() });",
+     "setFilter(noFilter);", VITEST),
 ]
 
 

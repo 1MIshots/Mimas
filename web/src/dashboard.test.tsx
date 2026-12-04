@@ -48,7 +48,7 @@ describe("dashboard", () => {
     await signIn();
     await screen.findByRole("heading", { name: "Дашборд", level: 1 });
     const menu = screen.getByRole("navigation", { name: "Разделы" });
-    expect(within(menu).getAllByRole("button").map((b) => b.textContent)).toEqual(["Дашборд", "Ноды"]);
+    expect(within(menu).getAllByRole("button").map((b) => b.textContent)).toEqual(["Дашборд", "Пользователи", "Ноды", "Настройки"]);
 
     const attention = await screen.findByRole("region", { name: "Требует внимания" });
     await within(attention).findByText(recovered.text.ru);

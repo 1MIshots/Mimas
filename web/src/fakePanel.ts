@@ -5,7 +5,7 @@
 import { vi } from "vitest";
 import { fireEvent, screen } from "@testing-library/react";
 
-export type Reply = { status: number; body?: unknown; headers?: Record<string, string> };
+export type Reply = { status: number; body?: unknown; raw?: string; headers?: Record<string, string> };
 export type Sent = { method: string; path: string; headers: Record<string, string>; body: unknown };
 
 export function errorBody(code: string, ru: string, en: string) {
@@ -24,7 +24,7 @@ export function fakePanel(routes: Record<string, Reply[]>) {
       throw new Error(`unexpected ${method} ${path}`);
     }
     const r = queue.length > 1 ? queue.shift()! : queue[0];
-    return new Response(r.status === 204 ? null : JSON.stringify(r.body ?? {}), {
+    return new Response(r.status === 204 ? null : r.raw ?? JSON.stringify(r.body ?? {}), {
       status: r.status,
       headers: { "Content-Type": "application/json", ...(r.headers ?? {}) },
     });

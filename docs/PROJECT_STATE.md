@@ -291,7 +291,10 @@ A2 закрыты ([`plan/a2-foundation.md`](plan/a2-foundation.md)).
    [`runbooks/admin-access.md`](runbooks/admin-access.md),
    [`panel/ADMIN-ACCESS-CHECK-REPORT.md`](../panel/ADMIN-ACCESS-CHECK-REPORT.md))
    слит (#93). Шаг 6 (UI) — этапами 6а–6г; 6а (основа `web/`, вход, TOTP,
-   [`panel/UI-REPORT.md`](../panel/UI-REPORT.md), ADR-0031) — Claude.
+   [`panel/UI-REPORT.md`](../panel/UI-REPORT.md), ADR-0031) слит (#94);
+   6б (Дашборд и Ноды,
+   [`panel/UI-DASHBOARD-REPORT.md`](../panel/UI-DASHBOARD-REPORT.md)) —
+   Claude; дальше 6в и 6г.
    Сценарии 1–2 (вход в браузере, cookie) — 10д-2 после шага 6.
    Тестовый поддомен владельца указывает на тестовый VPS.
 2. **Диск агента (R12, без решений владельца):** журналы команд, учёта

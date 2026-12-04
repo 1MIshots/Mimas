@@ -174,13 +174,164 @@ button.link {
   padding-left: 1.5em;
 }
 
-.account {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 4px 16px;
+main.wide {
+  max-width: 64rem;
 }
 
-.account dd {
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+/* The signed-in frame: the menu and who is signed in. */
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  margin: 0 0 20px;
+}
+
+.bar ul {
+  display: flex;
+  gap: 4px;
+  list-style: none;
   margin: 0;
+  padding: 0;
+}
+
+button.tab {
+  background: none;
+  color: var(--fg);
+  border: none;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  padding: 8px 12px;
+}
+
+/* The open section is marked by a thick underline and bold text, not colour. */
+button.tab[aria-current="page"] {
+  border-bottom-color: var(--fg);
+  font-weight: 700;
+}
+
+.who {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 14px;
+}
+
+h2 {
+  font-size: 18px;
+  margin: 0 0 10px;
+}
+
+.block {
+  border-top: 1px solid var(--line);
+  padding: 14px 0 4px;
+  margin: 0 0 10px;
+}
+
+.alerts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.alert {
+  border: 1px solid var(--line);
+  border-left-width: 6px;
+  padding: 6px 12px 10px;
+  margin: 0 0 10px;
+}
+
+.alert p {
+  margin: 4px 0;
+}
+
+/* Severity is the word in the badge; the border only repeats it. */
+.alert-critical {
+  border-left-style: double;
+  border-left-width: 9px;
+}
+
+.alert-warning {
+  border-left-style: dashed;
+}
+
+.badge {
+  display: inline-block;
+  border: 1px solid var(--fg);
+  border-radius: 3px;
+  padding: 0 6px;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.counts {
+  padding-left: 1.2em;
+}
+
+button.big {
+  font-size: 17px;
+  padding: 12px 20px;
+}
+
+form.inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-end;
+  margin: 0 0 16px;
+}
+
+form.inline .field {
+  margin: 0;
+}
+
+.fresh {
+  font-size: 13px;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0 0 12px;
+}
+
+caption {
+  text-align: left;
   font-weight: 600;
+  padding: 0 0 6px;
+}
+
+th,
+td {
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  padding: 6px 8px;
+  vertical-align: top;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin: 0 0 16px;
+}
+
+.facts dd {
+  margin: 0;
 }

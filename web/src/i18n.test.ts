@@ -17,7 +17,8 @@ describe("texts", () => {
     const same = Object.keys(dictionaries.ru).filter(
       (k) => dictionaries.ru[k as keyof typeof dictionaries.ru] === dictionaries.en[k as keyof typeof dictionaries.en],
     );
-    expect(same).toEqual(["app.title"]);
+    // "Access State" is the term of ADR-0011 in both languages.
+    expect(same.sort()).toEqual(["access.title", "app.title"]);
   });
 
   it("fills values and picks the language", () => {

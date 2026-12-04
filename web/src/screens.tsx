@@ -1,9 +1,9 @@
 // The screens of signing in (plan A2 step 6, ADR-0023): first start, the
 // password, the second factor, turning TOTP on and the recovery codes, and
-// the signed-in shell.
+// the recovery codes. The signed-in frame is shell.tsx.
 import { useEffect, useState, type FormEvent } from "react";
 import qrcode from "qrcode-generator";
-import { api, type Enrollment, type SessionReply, type WhoAmI } from "./api";
+import { api, type Enrollment, type SessionReply } from "./api";
 import { useT } from "./i18n";
 import { ErrorNote, Field, Notice, ScreenTitle } from "./ui";
 
@@ -185,22 +185,6 @@ export function CodesScreen({ codes, onDone }: { codes: string[]; onDone: () => 
         ))}
       </ol>
       <button type="button" onClick={onDone}>{t("codes.done")}</button>
-    </section>
-  );
-}
-
-export function ShellScreen({ me, onLogout }: { me: WhoAmI; onLogout: () => void }) {
-  const t = useT();
-  return (
-    <section aria-labelledby="screen-title">
-      <ScreenTitle>{t("app.title")}</ScreenTitle>
-      <dl className="account">
-        <dt>{t("shell.signedIn")}</dt>
-        <dd>{me.username}</dd>
-        <dt>{t("shell.role")}</dt>
-        <dd>{t(`role.${me.role}`)}</dd>
-      </dl>
-      <button type="button" onClick={onLogout}>{t("shell.logout")}</button>
     </section>
   );
 }

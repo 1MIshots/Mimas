@@ -1875,6 +1875,12 @@ CASES = [
      "TestTheIntegrationListenerLimitsEachToken"),
     ("A2 bot rate: no negative bot rates", API, "api.go",
      "opts.IntegrationTokenPerMinute < 0 || opts.IntegrationAddressPerMinute < 0 {", "false {", "TestBotRateOptionsAreChecked"),
+    # A2 bot rate (#83): keep one summary and log other response codes.
+    ("A2 rate access log: individual rate refusal omitted", API, "api.go",
+     "if rec.rateLimited {", "if false {", "TestAccessLogKeepsRateSummaryAndOtherStatuses"),
+    ("A2 rate access log: other 429 responses are still logged", API, "errors.go",
+     "if e == codeRateLimited {", "if e.Status == http.StatusTooManyRequests {",
+     "TestAccessLogKeepsRateSummaryAndOtherStatuses"),
     ("A2 bot rate serve: listen limits each token", E2E, MAIN, "IntegrationTokenPerMinute: cfg.IntegrationTokenPerMinute,",
      "IntegrationTokenPerMinute: 0,", "TestServeLimitsTheBotPerTokenAndAddress"),
     ("A2 bot rate serve: listen limits each address", E2E, MAIN, "IntegrationAddressPerMinute: cfg.IntegrationAddressPerMinute})",

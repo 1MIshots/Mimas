@@ -317,6 +317,9 @@ func classify(w http.ResponseWriter, err error) (*apiError, string) {
 // operation, SQLSTATE and correlation_id only, without details.
 func (h *handler) fail(w http.ResponseWriter, operation string, err error) {
 	e, detail := classify(w, err)
+	if e == codeRateLimited {
+		omitRateLimitAccessLog(w)
+	}
 	id := correlationOf(w)
 	if e == codeInternal {
 		var pg *pgconn.PgError

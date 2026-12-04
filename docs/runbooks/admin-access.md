@@ -159,6 +159,72 @@ sudo mv -fT /etc/mimas-admin-tls/privkey.pem.next /etc/mimas-admin-tls/privkey.p
 
 ## Если потерян доступ
 
-Восстановление пароля и TOTP с хоста описано в
-[ADR-0026, шаг 10г](../adr/0026-access-policies-admin-recovery.md#восстановление-доступа-администратора-r16).
-Порядок запуска команды появится здесь после завершения шага 10г.
+Восстановление требует доступа к серверу панели по SSH. Оно заменяет
+пароль учётной записи, сбрасывает TOTP и коды восстановления и завершает
+её активные сессии. [ADR-0026, шаг 10г](../adr/0026-access-policies-admin-recovery.md#восстановление-доступа-администратора-r16)
+
+1. На сервере выпустите токен от имени пользователя панели. Подставьте имя
+   своей активной учётной записи, путь к программе и закрытый каталог,
+   куда этот пользователь может записать файл. В примере пользователь
+   Linux — `mimas`, а имя учётной записи в панели — `admin`.
+
+   ```sh
+   sudo -u mimas -- /usr/local/bin/mimas-panel recovery-token \
+     -config /etc/mimas/panel.json -account admin \
+     -out /var/lib/mimas/admin-recovery-token
+   ```
+
+   Команда создаёт новый файл с правами `600`. Если имя занято, выберите
+   новый путь. Токен действует один час по умолчанию и принимается один раз.
+
+2. Откройте туннель из шага 3. Во втором окне PowerShell прочитайте токен
+   через SSH и передайте его вместе с новым паролем по HTTPS. Команда
+   чтения предполагает, что SSH-учётной записи разрешён `sudo -n -u mimas`
+   для этого файла. Если вы входите по SSH уже как пользователь панели,
+   используйте `cat` без `sudo`. При отказе в доступе выполните шаг
+   из SSH-учётной записи с разрешённым чтением файла.
+
+   ```powershell
+   $tokenLines = ssh -T mimas-host 'sudo -n -u mimas -- cat /var/lib/mimas/admin-recovery-token'
+   if ($LASTEXITCODE -ne 0 -or -not $tokenLines) { throw 'Токен не прочитан' }
+   $token = ($tokenLines -join '').Trim()
+   $password = Read-Host 'Новый пароль, минимум 15 символов' -AsSecureString
+   $previousEncoding = $OutputEncoding
+   try {
+       $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+       $credential = [pscredential]::new('recovery', $password)
+       @{
+           recovery_token = $token
+           password = $credential.GetNetworkCredential().Password
+       } | ConvertTo-Json -Compress |
+           curl.exe --noproxy '*' --silent --show-error --fail-with-body `
+             -H 'Content-Type: application/json' --data-binary '@-' `
+             'https://admin.example.com:8443/api/v1/recovery'
+   } finally {
+       $OutputEncoding = $previousEncoding
+       $password.Dispose()
+       Remove-Variable tokenLines, token, password, credential -ErrorAction SilentlyContinue
+   }
+   ```
+
+   `Read-Host` скрывает пароль при вводе. JSON передаётся по стандартному
+   вводу, поэтому пароль и токен не попадают в аргументы `curl.exe`
+   или историю команд. При успехе ответ `200` содержит имя учётной записи.
+
+3. После успеха удалите использованный файл на сервере.
+
+   ```sh
+   sudo -u mimas -- rm -- /var/lib/mimas/admin-recovery-token
+   ```
+
+4. Войдите новым паролем и снова настройте TOTP. Сохраните новые
+   одноразовые коды восстановления. [Настройка TOTP](../../panel/README.md#totp-adr-0023-шаг-4-a2)
+
+| Ответ | Действие |
+|---|---|
+| `400` | Проверьте поля запроса и длину пароля. При отклонённом пароле токен остаётся действительным до истечения срока. |
+| `401 invalid_credentials` | Проверьте, что прочитали новый файл для активной учётной записи. Для истёкшего или уже использованного токена выпустите новый. |
+| `429 rate_limited` | Дождитесь интервала из `Retry-After` и повторите запрос один раз. |
+
+Событие `admin.recover` появляется в аудите с автором `host`.
+На шаге 10г-2 оно также появится в разделе «Требует внимания».

@@ -608,7 +608,9 @@ webhooks.
     `recovery-token` и `/api/v1/recovery`, миграция 22 (сделано,
     [`RECOVERY-REPORT.md`](../../panel/RECOVERY-REPORT.md)). 10г-2: событие
     восстановления в «Требует внимания» на Дашборде, пока Administrator
-    не отметит, что видел.
+    не отметит, что видел (сделано: каталог `alerts`, миграция 23,
+    [`ATTENTION-REPORT.md`](../../panel/ATTENTION-REPORT.md); сам блок на
+    Дашборде — UI шага 6).
     10д — runbook и проверка в браузере через туннель на тестовом
     поддомене.
 

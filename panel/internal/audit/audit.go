@@ -45,6 +45,19 @@ var (
 	secretKeys = []string{"password", "token", "secret", "csr", "private", "payload", "hash", "key"}
 )
 
+// NamesASecret reports whether a detail key names a secret under the same
+// rule as Record: other stores that keep short public details (alerts)
+// refuse such keys too.
+func NamesASecret(key string) bool {
+	lower := strings.ToLower(key)
+	for _, s := range secretKeys {
+		if strings.Contains(lower, s) {
+			return true
+		}
+	}
+	return false
+}
+
 // Actor is who made a change.
 type Actor struct {
 	Kind string `json:"kind"`

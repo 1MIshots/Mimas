@@ -1,9 +1,11 @@
-// Settings (ТЗ §14.6 «доступы»). In step 6в: the audit log — read-only
-// pages with filters (MIM-SEC-004: the UI never changes the log) and its
-// export for an Administrator after a fresh TOTP confirmation (ADR-0025 §13).
-// Accounts, TOTP and API tokens join in step 6г.
+// Settings (ТЗ §14.6 «доступы»), in parts: the caller's own account and,
+// for an Administrator, the accounts and roles (step 6г-1, account.tsx);
+// the audit log — read-only pages with filters (MIM-SEC-004: the UI never
+// changes the log) and its export for an Administrator after a fresh TOTP
+// confirmation (ADR-0025 §13). API tokens join in step 6г-2.
 import { useState, type FormEvent } from "react";
-import { api, type AuditFilter, type Role } from "./api";
+import { Accounts, MyAccount } from "./account";
+import { api, type AuditFilter, type Role, type WhoAmI } from "./api";
 import { useConfirmed } from "./confirm";
 import { Freshness } from "./dashboard";
 import { useLang, useT, type TextKey } from "./i18n";
@@ -15,12 +17,33 @@ export const EXPORT_PAGE = 500;
 // The audit's actor kinds (migration 22); an unknown kind is shown as is.
 const actorKinds = new Set(["admin", "api_token", "node", "system", "anonymous", "host"]);
 
-export function SettingsScreen({ role }: { role: Role }) {
+type Part = "account" | "accounts" | "audit";
+
+export function SettingsScreen({ me, onEnded }: { me: WhoAmI; onEnded: () => void }) {
   const t = useT();
+  const [part, setPart] = useState<Part>("account");
+  const parts: [Part, string][] = [
+    ["account", t("settings.part.account")],
+    ...(can.manageAccounts(me.role) ? [["accounts", t("settings.part.accounts")] as [Part, string]] : []),
+    ["audit", t("audit.title")],
+  ];
   return (
     <>
       <ScreenTitle>{t("settings.title")}</ScreenTitle>
-      <AuditLog role={role} />
+      <nav aria-label={t("settings.parts")} className="parts">
+        <ul>
+          {parts.map(([key, label]) => (
+            <li key={key}>
+              <button type="button" className="tab" aria-current={part === key ? "page" : undefined} onClick={() => setPart(key)}>
+                {label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      {part === "account" && <MyAccount />}
+      {part === "accounts" && can.manageAccounts(me.role) && <Accounts me={me} onEnded={onEnded} />}
+      {part === "audit" && <AuditLog role={me.role} />}
     </>
   );
 }

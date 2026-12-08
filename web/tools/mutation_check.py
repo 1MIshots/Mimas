@@ -87,6 +87,28 @@ CASES = [
      VITEST),
     ("the audit filter reaches the panel", "src/settings.tsx", "setFilter({ action: action.trim(), target_id: target.trim() });",
      "setFilter(noFilter);", VITEST),
+    # Own account, accounts and roles (step 6г-1, ADR-0023).
+    ("only Administrators manage accounts", "src/ui.tsx",
+     'manageAccounts: (role: Role) => role === "administrator",', "manageAccounts: (_role: Role) => true,", VITEST),
+    ("the new passwords must match", "src/account.tsx", "if (next !== again) {", "if (false) {", VITEST),
+    ("the page's own error is shown", "src/ui.tsx", "lines.push(error.message);", 'lines.push(t("error.unexpected"));', VITEST),
+    ("the password fields are cleared", "src/account.tsx", '      setNext("");\n', "", VITEST),
+    ("few recovery codes warn", "src/account.tsx", "s.recovery_codes_left <= FEW_CODES", "s.recovery_codes_left < 0", VITEST),
+    ("the new app is confirmed with the trimmed code", "src/account.tsx", "api.confirmEnrollment(code.trim())",
+     "api.confirmEnrollment(code)", VITEST),
+    ("cancelling the binding forgets the key", "src/account.tsx", "onCancel={() => setEnrollment(null)}", "onCancel={() => {}}",
+     VITEST),
+    ("the chosen role is sent", "src/account.tsx", "api.updateAdmin(admin.id, { role })", "api.updateAdmin(admin.id, { role: admin.role })",
+     VITEST),
+    ("a disabled account is enabled", "src/account.tsx", "{ disabled: !disabled }", "{ disabled: true }", VITEST),
+    ("one's own account is marked before a change", "src/account.tsx", "{self && <p", "{false && <p", VITEST),
+    ("a change of one's own account signs out", "src/account.tsx", "if (self) {\n      onEnded();", "if (false) {\n      onEnded();",
+     VITEST),
+    ("the sign-out says why", "src/App.tsx", 'onEnded={() => logout("ended")}', "onEnded={() => logout()}", VITEST),
+    ("a new account starts with the least role", "src/account.tsx", 'useState<Role>("read_only")', 'useState<Role>("operator")', VITEST),
+    ("the new account's password is forgotten", "src/account.tsx", '      setPassword("");\n      onCreated(name);',
+     "      onCreated(name);", VITEST),
+    ("the focus moves to a new screen's heading", "src/ui.tsx", "ref.current?.focus();", "", VITEST),
 ]
 
 

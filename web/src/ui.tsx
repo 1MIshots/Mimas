@@ -10,6 +10,7 @@ export const can = {
   writeNodes: (role: Role) => role === "administrator" || role === "operator",
   acknowledgeAlerts: (role: Role) => role === "administrator",
   exportAudit: (role: Role) => role === "administrator",
+  manageAccounts: (role: Role) => role === "administrator",
 };
 
 /** formatBytes: binary units (KiB = 1024 B), one decimal at most. */
@@ -107,6 +108,9 @@ export function LoadedView<T>({ state, children }: { state: Loaded<T>; children:
   return <>{children(state.data)}</>;
 }
 
+/** UiError: a mistake the page itself finds before asking the panel; its message is already in the user's language. */
+export class UiError extends Error {}
+
 export function ErrorNote({ error }: { error: unknown }) {
   const t = useT();
   const lang = useLang();
@@ -122,6 +126,8 @@ export function ErrorNote({ error }: { error: unknown }) {
     if (error.retryAfter) {
       lines.push(t("error.retryAfter", { n: error.retryAfter }));
     }
+  } else if (error instanceof UiError) {
+    lines.push(error.message);
   } else if (error instanceof NetworkError) {
     lines.push(t("error.network"));
   } else {

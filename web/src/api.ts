@@ -110,7 +110,10 @@ export type Stage = "enrollment" | "second_factor" | "recovery" | "full";
 export type Role = "administrator" | "operator" | "read_only";
 
 export type SessionReply = { csrf_token: string; role: Role; stage: Stage; expires_at: string };
-export type WhoAmI = { username: string; role: Role; stage: Stage };
+export type WhoAmI = { admin_id: string; username: string; role: Role; stage: Stage };
+export type TotpStatus = { enabled: boolean; recovery_codes_left: number };
+export type Admin = { id: string; username: string; role: Role; created_at: string; disabled_at: string | null };
+export type AdminChange = { role: Role } | { disabled: boolean };
 export type Enrollment = { secret: string; otpauth_uri: string; expires_at: string };
 export type Confirmed = { recovery_codes: string[]; stage: Stage; csrf_token?: string };
 
@@ -254,6 +257,14 @@ export const api = {
   /** confirm: a fresh TOTP confirmation of this session for dangerous operations (ADR-0023 п. 16). */
   confirm: (code: string) => call<{ confirmed_until: string }>("POST", "/api/v1/sessions/current/confirmation", { code }),
   exportPage,
+  changePassword: (current_password: string, new_password: string) =>
+    call<void>("PUT", "/api/v1/me/password", { current_password, new_password }),
+  totp: () => call<TotpStatus>("GET", "/api/v1/me/totp"),
+  newRecoveryCodes: () => call<{ recovery_codes: string[] }>("POST", "/api/v1/me/recovery-codes"),
+  admins: () => call<{ admins: Admin[] }>("GET", "/api/v1/admins"),
+  createAdmin: (username: string, password: string, role: Role) =>
+    call<{ id: string; username: string; role: Role }>("POST", "/api/v1/admins", { username, password, role }),
+  updateAdmin: (id: string, change: AdminChange) => call<void>("PATCH", `/api/v1/admins/${encodeURIComponent(id)}`, change),
   logout: async () => {
     try {
       await call<void>("DELETE", "/api/v1/sessions/current");

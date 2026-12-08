@@ -11,7 +11,7 @@ import { ErrorNote } from "./ui";
 type Screen =
   | { kind: "loading" }
   | { kind: "failed"; error: unknown }
-  | { kind: "login"; notice: "reloaded" | null }
+  | { kind: "login"; notice: "reloaded" | "ended" | null }
   | { kind: "setup" }
   | { kind: "second" }
   | { kind: "enroll" }
@@ -87,13 +87,13 @@ export function App() {
     }
   };
 
-  const logout = async () => {
+  const logout = async (notice: "ended" | null = null) => {
     try {
       await api.logout();
     } catch {
       // The session ends on the server or expires; the page forgets it.
     }
-    setScreen({ kind: "login", notice: null });
+    setScreen({ kind: "login", notice });
   };
 
   const t = (key: Parameters<typeof translate>[1]) => translate(lang, key);
@@ -120,16 +120,16 @@ export function App() {
         {screen.kind === "failed" && <ErrorNote error={screen.error} />}
         {screen.kind === "login" && (
           <LoginScreen
-            notice={screen.notice === "reloaded" ? t("login.reloaded") : null}
+            notice={screen.notice === null ? null : t(screen.notice === "reloaded" ? "login.reloaded" : "login.ended")}
             onSession={afterSession}
             onSetup={() => setScreen({ kind: "setup" })}
           />
         )}
         {screen.kind === "setup" && <SetupScreen onBack={() => setScreen({ kind: "login", notice: null })} />}
-        {screen.kind === "second" && <SecondFactorScreen onSession={afterSession} onCancel={logout} />}
-        {screen.kind === "enroll" && <EnrollScreen onCodes={(codes) => setScreen({ kind: "codes", codes })} onCancel={logout} />}
+        {screen.kind === "second" && <SecondFactorScreen onSession={afterSession} onCancel={() => logout()} />}
+        {screen.kind === "enroll" && <EnrollScreen onCodes={(codes) => setScreen({ kind: "codes", codes })} onCancel={() => logout()} />}
         {screen.kind === "codes" && <CodesScreen codes={screen.codes} onDone={toShell} />}
-        {screen.kind === "shell" && <Shell me={screen.me} onLogout={logout} />}
+        {screen.kind === "shell" && <Shell me={screen.me} onLogout={() => logout()} onEnded={() => logout("ended")} />}
       </main>
     </LangContext.Provider>
   );

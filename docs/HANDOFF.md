@@ -26,8 +26,10 @@
   по этапам 6а–6г: 6а (`web/`, `panel/internal/webui`, вход и TOTP,
   `panel/UI-REPORT.md`) слит (#94); 6б (Дашборд и Ноды,
   `panel/UI-DASHBOARD-REPORT.md`) слит (#95); 6в (Пользователи и Журнал
-  аудита, `panel/UI-USERS-AUDIT-REPORT.md`) — ветка
-  `feat/a2-ui-users-audit`, трогает только `web/`. Затем 6г и 10д-2.
+  аудита, `panel/UI-USERS-AUDIT-REPORT.md`) слит (#97); 6г-1 (Моя учётная
+  запись, Учётные записи и роли, `panel/UI-ACCOUNTS-REPORT.md`) — ветка
+  `feat/a2-ui-accounts`, трогает только `web/`. Затем 6г-2 (API-токены) и
+  10д-2.
   На тестовом VPS установка 10д (служба `mimas-panel`, пользователь
   `mimas`, база `mimas10d`, `/etc/mimas*`, certbot) — не удалять, она нужна
   для 10д-2.

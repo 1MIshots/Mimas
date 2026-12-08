@@ -20,6 +20,7 @@ import (
 	"github.com/1mishots/mimas/panel/internal/entitlements"
 	"github.com/1mishots/mimas/panel/internal/nodes"
 	"github.com/1mishots/mimas/panel/internal/page"
+	"github.com/1mishots/mimas/panel/internal/recovery"
 )
 
 // apiError is one entry of the error catalog (ADR-0023 п.17, §14.7 ТЗ): a
@@ -156,6 +157,10 @@ var (
 	codeUserMismatch = define("user_mismatch", http.StatusConflict,
 		"Право принадлежит другому пользователю; ничего не изменено.", "The right belongs to another user; nothing changed.",
 		"Проверьте user_handle права.", "Check the user_handle of the right.")
+	codeRecoveryMode = define("recovery_mode", http.StatusConflict,
+		"Панель в режиме восстановления после restore: она ничего не выдаёт нодам до сверки.",
+		"The panel is in recovery mode after a restore: it hands nothing out to the nodes until the reconciliation.",
+		"Завершите сверку по инструкции восстановления, затем повторите.", "Finish the reconciliation as the recovery runbook says, then try again.")
 	codeUsernameTaken = define("username_taken", http.StatusConflict,
 		"Учётная запись с таким именем уже есть.", "An account with this username already exists.",
 		"Выберите другое имя.", "Choose another username.")
@@ -305,6 +310,8 @@ func classify(w http.ResponseWriter, err error) (*apiError, string) {
 		return codeQueueFull, err.Error()
 	case errors.Is(err, commands.ErrConflict):
 		return codeConflict, err.Error()
+	case errors.Is(err, recovery.ErrActive):
+		return codeRecoveryMode, err.Error()
 	case errors.Is(err, errControlOff):
 		return codeControlOff, err.Error()
 	case errors.Is(err, auth.ErrAlreadySetUp):

@@ -28,6 +28,7 @@ import (
 	"github.com/1mishots/mimas/panel/internal/leases"
 	"github.com/1mishots/mimas/panel/internal/nodes"
 	"github.com/1mishots/mimas/panel/internal/pki"
+	"github.com/1mishots/mimas/panel/internal/recovery"
 	"github.com/1mishots/mimas/panel/internal/usage"
 )
 
@@ -181,6 +182,10 @@ func (h *handler) fail(w http.ResponseWriter, operation string, err error) {
 		// ADR-0014: a node at another control epoch is not served.
 		h.logger.Warn("node at another control epoch", "operation", operation)
 		reply(w, http.StatusConflict, map[string]string{"error": epochError(err)})
+	case errors.Is(err, recovery.ErrActive):
+		// ADR-0024 п. 3: after a restore nothing is handed out until the
+		// reconciliation (step 9).
+		reply(w, http.StatusConflict, map[string]string{"error": "recovery_mode"})
 	default:
 		var pg *pgconn.PgError
 		sqlstate := ""

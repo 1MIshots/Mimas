@@ -17,6 +17,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/1mishots/mimas/panel/internal/recovery"
 )
 
 // MaxRequests bounds one request; the node asks for the rest next time.
@@ -100,6 +102,10 @@ func (s *Store) Issue(ctx context.Context, guard Guard, nodeID, instance string,
 			if err := guard(ctx, tx); err != nil {
 				return err
 			}
+		}
+		// ADR-0024 п. 3: no lease is issued or renewed in recovery mode.
+		if err := recovery.Refuse(ctx, tx); err != nil {
+			return err
 		}
 		if err := tx.QueryRow(ctx, `SELECT epoch FROM mimas.control_epoch`).Scan(&reply.Epoch); err != nil {
 			return err

@@ -22,6 +22,7 @@ import (
 
 	"github.com/1mishots/mimas/panel/internal/audit"
 	"github.com/1mishots/mimas/panel/internal/pki"
+	"github.com/1mishots/mimas/panel/internal/recovery"
 )
 
 const (
@@ -208,6 +209,11 @@ func (s *Store) Enroll(ctx context.Context, token string, csrDER []byte) (*x509.
 	}
 	certDigest := sha256.Sum256(cert.Raw)
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// ADR-0024 п. 3: no node is enrolled in recovery mode; the token
+		// stays unspent.
+		if err := recovery.Refuse(ctx, tx); err != nil {
+			return err
+		}
 		// Lock the token row first, then check and spend it in a second
 		// statement with the real clock: now() is the transaction start, and
 		// a condition checked before a lock wait is not re-checked when the

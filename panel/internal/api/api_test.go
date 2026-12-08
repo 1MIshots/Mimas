@@ -54,6 +54,7 @@ type env struct {
 	clock  *testClock
 	keys   sync.Map // username -> its TOTP key, as the enrollment showed it
 	host   string   // the Host of every request unless a test sets one; "" the server's address
+	owner  string   // the schema owner's URL: what only restore or migrate may do
 }
 
 func testCtx(t *testing.T) context.Context {
@@ -98,7 +99,7 @@ func newEnvWith(t *testing.T, confirm confirmer) *env {
 	store := nodes.New(pool, ca)
 	srv := httptest.NewServer(AccessLog(logger, mustAPI(t, svc, pool, store, logger, confirm)))
 	t.Cleanup(srv.Close)
-	return &env{t: t, url: srv.URL, svc: svc, pool: pool, logs: logs, logger: logger, nodes: store, clock: clock}
+	return &env{t: t, url: srv.URL, svc: svc, pool: pool, logs: logs, logger: logger, nodes: store, clock: clock, owner: database.OwnerURL}
 }
 
 type response struct {

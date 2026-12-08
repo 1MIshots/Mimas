@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/1mishots/mimas/panel/internal/auth"
 	"github.com/1mishots/mimas/panel/internal/commands"
 )
@@ -89,6 +91,39 @@ func TestAdministratorQueuesCommandsOnlyOfDeclaredKinds(t *testing.T) {
 	}
 	_, token := e.apiToken(session, auth.Scopes()...)
 	e.expect(e.do("POST", "/api/v1/nodes/"+id+"/commands", token, body), 403, "API token queues a command")
+}
+
+// ADR-0024 п. 3: in recovery mode no new command enters a queue, and the
+// refused one takes no number; the catalog names the mode.
+func TestNoCommandIsQueuedInRecoveryMode(t *testing.T) {
+	e := newEnv(t)
+	e.setUp()
+	session := e.login()
+	id := e.expect(e.do("POST", "/api/v1/nodes", session, map[string]string{"name": "eu-1"}), 201, "create node").body["id"].(string)
+	if _, err := e.pool.Exec(testCtx(t), `UPDATE mimas.nodes SET command_kinds = ARRAY['ping'] WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	owner, err := pgx.Connect(testCtx(t), e.owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Close(testCtx(t))
+	if _, err := owner.Exec(testCtx(t), `INSERT INTO mimas.recovery_mode (restore_id, backup_sha256, backup_created_at)
+		VALUES (gen_random_uuid(), repeat('ab', 32), now())`); err != nil {
+		t.Fatal(err)
+	}
+	body := map[string]any{"kind": "ping", "payload": map[string]int{"n": 1}, "deadline_in": "10m"}
+	r := e.expect(e.do("POST", "/api/v1/nodes/"+id+"/commands", session, body), 409, "queue in recovery mode")
+	if next, _ := r.body["next"].(map[string]any); r.body["error"] != "recovery_mode" || next["ru"] == "" || next["ru"] == nil {
+		t.Fatalf("reply: %s", r.raw)
+	}
+	if _, err := owner.Exec(testCtx(t), `DELETE FROM mimas.recovery_mode`); err != nil {
+		t.Fatal(err)
+	}
+	r = e.expect(e.do("POST", "/api/v1/nodes/"+id+"/commands", session, body), 201, "queue after recovery mode")
+	if r.body["seq"].(float64) != 1 {
+		t.Fatalf("the refused command took a number: %s", r.raw)
+	}
 }
 
 // The administrator sees the same payload bytes the checksum covers (Codex

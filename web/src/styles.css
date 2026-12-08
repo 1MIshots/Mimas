@@ -298,6 +298,19 @@ h2 {
   border-bottom: 1px solid var(--line);
 }
 
+fieldset {
+  border: 1px solid var(--line);
+  margin: 0 0 14px;
+  padding: 8px 12px;
+}
+
+.check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 4px 0;
+}
+
 .counts {
   padding-left: 1.2em;
 }

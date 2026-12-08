@@ -336,7 +336,7 @@ TOTP обязателен для всех ролей. Подойдёт любо�
 | `POST /api/v1/admins` | Administrator, подтверждение | 201; 409 `username_taken` |
 | `PATCH /api/v1/admins/{id}` | Administrator, подтверждение | 204; `{"role"}` или `{"disabled"}`; 409 `last_administrator` |
 | `POST /api/v1/api-tokens` | Administrator, подтверждение | 201 `{"id","token":"mimas_api_…",…}`, `expires_in` обязателен (до `8784h`) |
-| `GET /api/v1/api-tokens` | Administrator | 200, без секретов |
+| `GET /api/v1/api-tokens` | Administrator | 200, без секретов; у токена `integration` — имя интеграции или `null` |
 | `DELETE /api/v1/api-tokens/{id}` | Administrator, подтверждение | 204 — отзыв сразу |
 | `GET /api/v1/users` | любая роль; scope `users:read` | 200 |
 | `GET /api/v1/audit` | любая роль | 200 |

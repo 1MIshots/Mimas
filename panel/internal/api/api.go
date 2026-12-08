@@ -342,7 +342,7 @@ func (h *handler) listTokens(w http.ResponseWriter, r *http.Request) {
 	out := make([]map[string]any, 0, len(tokens))
 	for _, t := range tokens {
 		out = append(out, map[string]any{"id": t.ID, "name": t.Name, "scopes": t.Scopes, "created_at": t.CreatedAt.UTC(),
-			"expires_at": t.ExpiresAt.UTC(), "revoked_at": t.RevokedAt, "last_used_at": t.LastUsedAt})
+			"expires_at": t.ExpiresAt.UTC(), "revoked_at": t.RevokedAt, "last_used_at": t.LastUsedAt, "integration": t.Integration})
 	}
 	last := ""
 	if len(tokens) > 0 {

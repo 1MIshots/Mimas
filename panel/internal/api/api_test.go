@@ -302,6 +302,35 @@ func TestScopesAreEnforcedPerEndpoint(t *testing.T) {
 	e.expect(e.do("DELETE", "/api/v1/api-tokens/00000000-0000-0000-0000-000000000000", session, nil), 404, "unknown token")
 }
 
+// The token list names the integration of a token with rights (ADR-0018),
+// so an administrator sees which bot a token belongs to; a token without
+// one has null. Never the secret.
+func TestTheTokenListNamesTheIntegration(t *testing.T) {
+	e := newEnv(t)
+	e.setUp()
+	session := e.login()
+	billing, secret := e.apiToken(session, auth.ScopeEntitlementsRead)
+	r := e.expect(e.do("POST", "/api/v1/api-tokens", session, map[string]any{"name": "reader", "scopes": []string{"users:read"}, "expires_in": "1h"}),
+		201, "token without an integration")
+	reader := r.body["id"].(string)
+	r = e.expect(e.do("GET", "/api/v1/api-tokens", session, nil), 200, "list tokens")
+	if strings.Contains(r.raw, secret) {
+		t.Fatalf("the list shows a secret: %s", r.raw)
+	}
+	got := map[string]any{}
+	for _, item := range r.body["api_tokens"].([]any) {
+		token := item.(map[string]any)
+		value, present := token["integration"]
+		if !present {
+			t.Fatalf("no integration field: %s", r.raw)
+		}
+		got[token["id"].(string)] = value
+	}
+	if got[billing] != "billing" || got[reader] != nil || len(got) != 2 {
+		t.Fatalf("integrations: %v", got)
+	}
+}
+
 func TestLoginLockoutAnswers429WithRetryAfter(t *testing.T) {
 	e := newEnv(t)
 	e.setUp()

@@ -1996,6 +1996,13 @@ CASES = [
     ("A2 UI API: changing methods are not the UI", API, "routes.go",
      "if h.ui != nil && (r.Method == http.MethodGet || r.Method == http.MethodHead) &&", "if h.ui != nil &&",
      "TestTheAdminListenerServesTheUI"),
+    # A2 step 6г-2: the token list names the integration of a token.
+    ("A2 tokens: the list reply names the integration", API, "api.go",
+     '"last_used_at": t.LastUsedAt, "integration": t.Integration})', '"last_used_at": t.LastUsedAt})',
+     "TestTheTokenListNamesTheIntegration"),
+    ("A2 tokens: the list reads the integration", API, "../auth/service.go",
+     "revoked_at, last_used_at, integration\n", "revoked_at, last_used_at, NULL::text\n",
+     "TestTheTokenListNamesTheIntegration"),
 ]
 
 

@@ -57,7 +57,9 @@ VPS, сертификат Let's Encrypt тестового поддомена, �
 `panel/UI-USERS-AUDIT-REPORT.md`) слит (#97). 6г разбит на две части:
 6г-1 (Моя учётная запись — пароль, TOTP, коды восстановления, другое
 приложение; Учётные записи и роли, `panel/UI-ACCOUNTS-REPORT.md`) — ветка
-`feat/a2-ui-accounts`, только `web/`; 6г-2 — API-токены. Затем 10д-2
+`feat/a2-ui-accounts`) слит (#98); 6г-2 (API-токены, поле `integration`
+в списке токенов, `panel/UI-TOKENS-REPORT.md`) — ветка
+`feat/a2-ui-tokens`. Затем 10д-2
 (вход паролем и TOTP в браузере, cookie и маркер на `localhost`);
 владелец просит идти по этапам, небольшими PR. На тестовом VPS оставлена
 установка 10д (служба `mimas-panel`, база `mimas10d`, certbot).**

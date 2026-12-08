@@ -191,6 +191,37 @@ describe("accessibility", () => {
     expect(await violations()).toEqual([]);
   });
 
+  it("API tokens with the list, the question before revoking and a new token have no axe violations", async () => {
+    const tok = (id: string, name: string, over: Record<string, unknown> = {}) => ({
+      id, name, scopes: ["entitlements:read"], integration: "bot-panel", created_at: "2026-12-01T09:00:00Z",
+      expires_at: "2099-01-01T00:00:00Z", revoked_at: null, last_used_at: null, ...over,
+    });
+    fakePanel(nodesPanel("administrator", {
+      "GET /api/v1/alerts": [{ status: 200, body: { alerts: [], next_after: null } }],
+      "GET /api/v1/nodes": [{ status: 200, body: { nodes: [], ca_fingerprint: "", next_after: null } }],
+      "GET /api/v1/me/totp": [{ status: 200, body: { enabled: true, recovery_codes_left: 10 } }],
+      "GET /api/v1/api-tokens": [{ status: 200, body: { api_tokens: [
+        tok("1", "billing"), tok("2", "old", { revoked_at: "2026-12-05T09:00:00Z", integration: null, scopes: ["users:read"] }),
+      ], next_after: null } }],
+      "POST /api/v1/api-tokens": [{ status: 201, body: {
+        id: "3", token: "mimas_api_FAKE", name: "bot", scopes: ["users:read"], integration: "", expires_at: "2027-03-08T09:00:00Z" } }],
+    }));
+    render(<App />);
+    await signIn();
+    const menu = await screen.findByRole("navigation", { name: "Разделы" });
+    fireEvent.click(within(menu).getByRole("button", { name: "Настройки" }));
+    const parts = await screen.findByRole("navigation", { name: "Разделы настроек" });
+    fireEvent.click(within(parts).getByRole("button", { name: "API-токены" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Отозвать токен billing" }));
+    await screen.findByRole("region", { name: "Отозвать токен billing?" });
+    const form = screen.getByRole("form", { name: "Новый токен" });
+    fireEvent.change(within(form).getByLabelText(/^Название/), { target: { value: "bot" } });
+    fireEvent.click(within(form).getByRole("checkbox", { name: /Читать пользователей/ }));
+    fireEvent.click(within(form).getByRole("button", { name: "Выпустить токен" }));
+    await screen.findByText("mimas_api_FAKE");
+    expect(await violations()).toEqual([]);
+  });
+
   it("the heading of a new screen takes the focus", async () => {
     fakePanel({ "GET /api/v1/whoami": [unauthenticated] });
     render(<App />);

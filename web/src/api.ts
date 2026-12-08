@@ -114,6 +114,20 @@ export type WhoAmI = { admin_id: string; username: string; role: Role; stage: St
 export type TotpStatus = { enabled: boolean; recovery_codes_left: number };
 export type Admin = { id: string; username: string; role: Role; created_at: string; disabled_at: string | null };
 export type AdminChange = { role: Role } | { disabled: boolean };
+export type Scope = "users:read" | "entitlements:read" | "entitlements:write";
+export type ApiToken = {
+  id: string;
+  name: string;
+  scopes: string[];
+  integration: string | null;
+  created_at: string;
+  expires_at: string;
+  revoked_at: string | null;
+  last_used_at: string | null;
+};
+export type TokenPage = { api_tokens: ApiToken[]; next_after: string | null };
+export type NewToken = { name: string; scopes: Scope[]; expires_in: string; integration?: string };
+export type IssuedToken = { id: string; token: string; name: string; scopes: string[]; integration: string; expires_at: string };
 export type Enrollment = { secret: string; otpauth_uri: string; expires_at: string };
 export type Confirmed = { recovery_codes: string[]; stage: Stage; csrf_token?: string };
 
@@ -265,6 +279,9 @@ export const api = {
   createAdmin: (username: string, password: string, role: Role) =>
     call<{ id: string; username: string; role: Role }>("POST", "/api/v1/admins", { username, password, role }),
   updateAdmin: (id: string, change: AdminChange) => call<void>("PATCH", `/api/v1/admins/${encodeURIComponent(id)}`, change),
+  tokens: (limit: number, after: string | null) => call<TokenPage>("GET", pagePath("/api/v1/api-tokens", limit, after)),
+  createToken: (token: NewToken) => call<IssuedToken>("POST", "/api/v1/api-tokens", token),
+  revokeToken: (id: string) => call<void>("DELETE", `/api/v1/api-tokens/${encodeURIComponent(id)}`),
   logout: async () => {
     try {
       await call<void>("DELETE", "/api/v1/sessions/current");

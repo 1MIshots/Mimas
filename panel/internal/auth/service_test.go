@@ -805,3 +805,55 @@ func TestSetupRefusesATokenThatExpiredDuringALockWait(t *testing.T) {
 		t.Fatalf("%d administrators created with an expired token", n)
 	}
 }
+
+// Issue #82: Authenticate only reads an API token; MarkTokenUsed records the
+// use of an accepted request and checks revocation and expiry again, so a
+// token revoked meanwhile is refused.
+func TestAPITokenUseIsRecordedOnlyWhenMarked(t *testing.T) {
+	s, pool := fixture(t)
+	setUp(t, s)
+	_, admin := login(t, s)
+	lastUsed := func(id string) bool {
+		var used bool
+		if err := pool.QueryRow(testCtx(t), `SELECT last_used_at IS NOT NULL FROM mimas.api_tokens WHERE id = $1`, id).Scan(&used); err != nil {
+			t.Fatal(err)
+		}
+		return used
+	}
+	created, err := s.CreateAPIToken(testCtx(t), admin, APITokenRequest{Name: "billing", Scopes: []string{ScopeUsersRead}, TTL: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.Authenticate(testCtx(t), created.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lastUsed(created.ID) {
+		t.Fatal("authentication alone recorded a use")
+	}
+	if err := s.MarkTokenUsed(testCtx(t), p); err != nil {
+		t.Fatal(err)
+	}
+	if !lastUsed(created.ID) {
+		t.Fatal("the use was not recorded")
+	}
+	if err := s.RevokeAPIToken(testCtx(t), admin, created.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MarkTokenUsed(testCtx(t), p); !errors.Is(err, ErrUnauthenticated) {
+		t.Fatalf("a token revoked after authentication: %v", err)
+	}
+
+	expiring, _ := s.CreateAPIToken(testCtx(t), admin, APITokenRequest{Name: "expiring", Scopes: []string{ScopeUsersRead}, TTL: time.Hour})
+	q, err := s.Authenticate(testCtx(t), expiring.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(t, pool, `UPDATE mimas.api_tokens SET created_at = now() - interval '2 hours', expires_at = now() - interval '1 second' WHERE id = $1`, expiring.ID)
+	if err := s.MarkTokenUsed(testCtx(t), q); !errors.Is(err, ErrUnauthenticated) {
+		t.Fatalf("a token expired after authentication: %v", err)
+	}
+	if lastUsed(expiring.ID) {
+		t.Fatal("an expired token recorded a use")
+	}
+}

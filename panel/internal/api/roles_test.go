@@ -20,6 +20,7 @@ type want struct {
 	token                         string // "" none, anyToken, or the scope
 	confirm                       bool
 	stages                        []auth.Stage // nil: a full session only
+	adminListener                 bool         // only a separate admin listener serves it, not the single A1 one
 }
 
 // full: a full session may call the route (every caller of the matrix test
@@ -36,6 +37,7 @@ func with(w want, f func(*want)) want { f(&w); return w }
 
 var wantMatrix = map[string]want{
 	"POST /api/v1/setup":                          {public: true},
+	"POST /api/v1/recovery":                       {public: true, adminListener: true},
 	"POST /api/v1/sessions":                       {public: true},
 	"DELETE /api/v1/sessions/current":             with(all, func(w *want) { w.stages = auth.Stages() }),
 	"POST /api/v1/sessions/current/second-factor": with(all, func(w *want) { w.stages = []auth.Stage{auth.StageSecondFactor} }),
@@ -59,6 +61,8 @@ var wantMatrix = map[string]want{
 	"DELETE /api/v1/api-tokens/{id}":                        with(adminOnly, func(w *want) { w.confirm = true }),
 	"GET /api/v1/users":                                     with(all, func(w *want) { w.token = auth.ScopeUsersRead }),
 	"GET /api/v1/audit":                                     all,
+	"GET /api/v1/alerts":                                    all,
+	"POST /api/v1/alerts/{id}/acknowledge":                  adminOnly,
 	"POST /api/v1/audit/export":                             with(adminOnly, func(w *want) { w.confirm = true }),
 	"PUT /api/v1/entitlements/{external_id}":                {token: auth.ScopeEntitlementsWrite},
 	"GET /api/v1/entitlements/{external_id}":                {token: auth.ScopeEntitlementsRead},
@@ -72,6 +76,10 @@ var wantMatrix = map[string]want{
 	"GET /api/v1/nodes/{id}/commands":                       all,
 	"POST /api/v1/nodes/{id}/commands/{command_id}/resolve": with(adminOnly, func(w *want) { w.confirm = true }),
 	"GET /api/v1/nodes/{id}/access":                         all,
+
+	"GET /api/v1/admin/integrations/{integration}/entitlements":                     all,
+	"GET /api/v1/admin/integrations/{integration}/entitlements/{external_id}":       all,
+	"GET /api/v1/admin/integrations/{integration}/entitlements/{external_id}/usage": all,
 }
 
 func (w want) roleAllowed(r auth.Role) bool {
@@ -89,7 +97,17 @@ func (w want) roleAllowed(r auth.Role) bool {
 func TestTheRouteTableMatchesTheExpectedMatrix(t *testing.T) {
 	h := &handler{}
 	seen := map[string]bool{}
-	for _, rt := range h.routes() {
+	routes := h.table(ClassAll)
+	single := map[string]bool{}
+	for _, rt := range routes {
+		single[rt.pattern] = true
+	}
+	for _, rt := range h.table(ClassAdmin) {
+		if !single[rt.pattern] {
+			routes = append(routes, rt)
+		}
+	}
+	for _, rt := range routes {
 		w, ok := wantMatrix[rt.pattern]
 		if !ok {
 			t.Errorf("route %s has no row in the expected matrix", rt.pattern)
@@ -100,6 +118,9 @@ func TestTheRouteTableMatchesTheExpectedMatrix(t *testing.T) {
 			if slices.Contains(rt.roles, role) != w.roleAllowed(role) {
 				t.Errorf("%s: role %s allowed %v, want %v", rt.pattern, role, slices.Contains(rt.roles, role), w.roleAllowed(role))
 			}
+		}
+		if single[rt.pattern] == w.adminListener {
+			t.Errorf("%s: served by the single listener %v, want %v", rt.pattern, single[rt.pattern], !w.adminListener)
 		}
 		if rt.tokens != w.token || rt.public != w.public || rt.confirm != w.confirm {
 			t.Errorf("%s: tokens %q public %v confirm %v, want %q %v %v", rt.pattern, rt.tokens, rt.public, rt.confirm, w.token, w.public, w.confirm)
@@ -144,7 +165,7 @@ func callers(t *testing.T, e *env) []caller {
 func concrete(pattern string) (method, path string) {
 	method, path, _ = strings.Cut(pattern, " ")
 	path = strings.NewReplacer("{id}", "00000000-0000-4000-8000-000000000001", "{command_id}", "00000000-0000-4000-8000-000000000002",
-		"{external_id}", "nobody").Replace(path)
+		"{external_id}", "nobody", "{integration}", "billing").Replace(path)
 	return method, path
 }
 
@@ -154,6 +175,9 @@ func TestEveryRouteRefusesExactlyTheCallersTheMatrixRefuses(t *testing.T) {
 	e := newEnv(t)
 	who := callers(t, e)
 	for pattern, w := range wantMatrix {
+		if w.adminListener {
+			continue // not on this single listener: TestRecoveryIsServedOnlyByASeparateAdminListener
+		}
 		method, path := concrete(pattern)
 		for _, c := range who {
 			bearer := c.bearer

@@ -3,6 +3,7 @@
 //	mimas-panel [serve] -config /etc/mimas/panel.json [-check-config]
 //	mimas-panel migrate -config /etc/mimas/panel.json
 //	mimas-panel setup-token -config /etc/mimas/panel.json -out /root/mimas-setup-token [-ttl 1h]
+//	mimas-panel recovery-token -config /etc/mimas/panel.json -account <name> -out /root/mimas-recovery-token [-ttl 1h]
 //	mimas-panel init-ca -config /etc/mimas/panel.json
 //	mimas-panel export-audit -url https://admin.example.net [-out mimas-audit.ndjson]
 //
@@ -14,6 +15,9 @@
 // as an over-privileged role.
 // `setup-token` writes a one-time token for creating the first administrator
 // into a new private file; the token is never printed (ADR-0017).
+// `recovery-token` does the same for recovering the access of one account
+// that lost its password or TOTP (ADR-0026 п. 8): the token, spent at
+// POST /api/v1/recovery, sets a new password and resets TOTP.
 // `init-ca` creates the panel CA for node certificates once (ADR-0019); with
 // a "control" block in the settings, `serve` also runs the node control
 // endpoint (mutual TLS) on its own address.
@@ -74,11 +78,12 @@ func run(args []string) error {
 	flags := flag.NewFlagSet("mimas-panel "+command, flag.ContinueOnError)
 	configPath := flags.String("config", "/etc/mimas/panel.json", "settings file")
 	checkOnly := flags.Bool("check-config", false, "validate the settings file and exit (serve)")
-	out := flags.String("out", "", "new private file (setup-token, init-keys or backup)")
+	out := flags.String("out", "", "new private file (setup-token, recovery-token, init-keys or backup)")
 	backupInput := flags.String("in", "", "encrypted archive (verify-backup or rehearse-backup)")
 	backupIdentity := flags.String("identity-file", "", "private off-panel age identity file (verify-backup or rehearse-backup)")
 	backupDigest := flags.String("sha256", "", "trusted external ciphertext digest (verify-backup or rehearse-backup)")
-	ttl := flags.Duration("ttl", time.Hour, "setup token lifetime, at most 24h (setup-token)")
+	ttl := flags.Duration("ttl", time.Hour, "token lifetime, at most 24h (setup-token, recovery-token)")
+	account := flags.String("account", "", "the account whose access is recovered (recovery-token)")
 	purpose := flags.String("purpose", "", "DEK purpose (rotate-dek)")
 	newKEK := flags.String("new-kek-file", "", "new private KEK file (rotate-kek)")
 	if err := flags.Parse(args); err != nil {
@@ -125,12 +130,14 @@ func run(args []string) error {
 		return createBackup(ctx, cfg, *out)
 	case "setup-token":
 		return setupToken(ctx, cfg, *out, *ttl)
+	case "recovery-token":
+		return recoveryToken(ctx, cfg, *account, *out, *ttl)
 	case "init-ca":
 		return initCA(cfg)
 	case "rotate-kek", "rotate-dek":
 		return rotateKeys(ctx, cfg, command, *newKEK, *purpose)
 	default:
-		return fmt.Errorf("unknown command %q (use serve, migrate, setup-token, init-ca, init-keys, rotate-kek, rotate-dek, backup, verify-backup, rehearse-backup or export-audit)", command)
+		return fmt.Errorf("unknown command %q (use serve, migrate, setup-token, recovery-token, init-ca, init-keys, rotate-kek, rotate-dek, backup, verify-backup, rehearse-backup or export-audit)", command)
 	}
 }
 
@@ -247,11 +254,48 @@ func setupToken(ctx context.Context, cfg config.Config, out string, ttl time.Dur
 	if err != nil {
 		return err
 	}
+	if err := writeTokenFile(out, func() (string, error) { return svc.CreateSetupToken(ctx, ttl) }); err != nil {
+		return err
+	}
+	fmt.Printf("setup token written to %s; it expires in %s and works once\n", out, ttl)
+	return nil
+}
+
+// recoveryToken writes a one-time token that recovers the access of account
+// (ADR-0026 п. 8) the same way: a new file, mode 600, never printed.
+func recoveryToken(ctx context.Context, cfg config.Config, account, out string, ttl time.Duration) error {
+	if account == "" || out == "" {
+		return errors.New("recovery-token needs -account <name> and -out <new file>")
+	}
+	pool, err := openCurrent(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	// recovery-token never logs anybody in: it needs no login counter keys.
+	svc, err := auth.NewService(pool, auth.Hasher{}, auth.DefaultPolicy(), nil)
+	if err != nil {
+		return err
+	}
+	err = writeTokenFile(out, func() (string, error) { return svc.CreateRecoveryToken(ctx, account, ttl) })
+	if errors.Is(err, auth.ErrNotFound) {
+		return fmt.Errorf("no active account %q", account)
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Printf("recovery token for %s written to %s; it expires in %s and can be used once at POST /api/v1/recovery\n", account, out, ttl)
+	return nil
+}
+
+// writeTokenFile writes the token create makes into a file that did not
+// exist before, with mode 600; on any error the file is removed.
+func writeTokenFile(out string, create func() (string, error)) error {
 	file, err := os.OpenFile(out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return fmt.Errorf("create the token file (it must not exist yet): %w", err)
 	}
-	token, err := svc.CreateSetupToken(ctx, ttl)
+	token, err := create()
 	if err == nil {
 		_, err = file.WriteString(token + "\n")
 	}
@@ -262,7 +306,6 @@ func setupToken(ctx context.Context, cfg config.Config, out string, ttl time.Dur
 		_ = os.Remove(out)
 		return err
 	}
-	fmt.Printf("setup token written to %s; it expires in %s and works once\n", out, ttl)
 	return nil
 }
 
@@ -348,45 +391,157 @@ func serve(ctx context.Context, cfg config.Config) error {
 	mux := http.NewServeMux()
 	mux.Handle("/healthz", health)
 	mux.Handle("/readyz", health)
-	apiHandler, err := api.New(svc, pool, nodeStore, logger, api.Options{WebOrigins: cfg.WebOrigins})
+	// ADR-0026 п. 1–3: with an `admin` block the admin routes are served only
+	// on the administrator's own HTTPS listener, and `listen` keeps the
+	// integration routes; without it every route stays on `listen` (A1).
+	listenClass, origins := api.ClassAll, cfg.WebOrigins
+	if cfg.Admin != nil {
+		listenClass, origins = api.ClassIntegration, nil
+	} else {
+		logger.Warn("no admin block in the settings: the admin API is served on listen as in A1 (ADR-0026 step 10)")
+	}
+	if cfg.Admin != nil && cfg.IntegrationAllowed() == nil {
+		// ADR-0026 п. 6: allowed, but the owner should see it.
+		logger.Warn("integration addresses are not restricted: integration.allowed_ips is empty (a token is still required)")
+	}
+	// ADR-0026 п. 6–7: the client address comes through trusted_proxies, and
+	// the integration list is checked before any token.
+	apiHandler, err := api.New(svc, pool, nodeStore, logger, api.Options{WebOrigins: origins, Class: listenClass,
+		TrustedProxies: cfg.TrustedProxies(), AllowedIPs: cfg.IntegrationAllowed(),
+		LoginPerMinute: cfg.LoginPerMinute, Listener: "listen",
+		IntegrationTokenPerMinute: cfg.IntegrationTokenPerMinute, IntegrationAddressPerMinute: cfg.IntegrationAddressPerMinute})
 	if err != nil {
-		if controlListener != nil {
-			_ = controlListener.Close()
-		}
+		closeAll(controlListener)
 		return fmt.Errorf("settings: web_origins: %w", err)
 	}
 	mux.Handle("/api/", apiHandler)
+	servers := []served{}
+	if controlServer != nil {
+		servers = append(servers, served{controlListener, controlServer})
+	}
+	if cfg.Admin != nil {
+		admin, err := adminServers(cfg, svc, pool, nodeStore, logger)
+		if err != nil {
+			closeAll(controlListener)
+			return err
+		}
+		servers = append(servers, admin...)
+	}
 	plain, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
-		if controlListener != nil {
-			_ = controlListener.Close()
-		}
+		closeServed(servers)
 		return errors.New("cannot listen on the configured address")
 	}
 	listener, err := limitConnections(plain, cfg.Connections, logger, "listen")
 	if err != nil {
 		_ = plain.Close()
-		if controlListener != nil {
-			_ = controlListener.Close()
-		}
+		closeServed(servers)
 		return err
 	}
 	slog.Info("mimas-panel listening", "address", listener.Addr().String(),
 		"authorization_lease_ttl", cfg.AuthorizationLeaseTTL.String())
-	if controlServer == nil {
-		return server.Run(ctx, listener, server.New(api.AccessLog(logger, mux)), cfg.ShutdownTimeout)
-	}
-	// Both servers stop together: when one fails, the other is shut down too.
+	servers = append(servers, served{listener, server.New(api.AccessLog(logger, mux))})
+	// Every server stops together: when one fails, the others are shut down too.
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	results := make(chan error, 2)
-	go func() {
-		results <- server.Run(ctx, listener, server.New(api.AccessLog(logger, mux)), cfg.ShutdownTimeout)
-	}()
-	go func() { results <- server.Run(ctx, controlListener, controlServer, cfg.ShutdownTimeout) }()
-	first := <-results
+	results := make(chan error, len(servers))
+	for _, s := range servers {
+		go func() { results <- server.Run(ctx, s.listener, s.server, cfg.ShutdownTimeout) }()
+	}
+	errs := []error{<-results}
 	cancel()
-	return errors.Join(first, <-results)
+	for range len(servers) - 1 {
+		errs = append(errs, <-results)
+	}
+	return errors.Join(errs...)
+}
+
+// served is one listener of serve and its server.
+type served struct {
+	listener net.Listener
+	server   *http.Server
+}
+
+func closeAll(listeners ...net.Listener) {
+	for _, l := range listeners {
+		if l != nil {
+			_ = l.Close()
+		}
+	}
+}
+
+func closeServed(servers []served) {
+	for _, s := range servers {
+		_ = s.listener.Close()
+	}
+}
+
+// adminServers opens the administrator's own listeners (ADR-0026 п. 1, 5):
+// HTTPS on the loopback address of the SSH tunnel and, when configured, the
+// direct way open only to admin.allowed_ips. Both use the admin hostname's
+// certificate, bound connections before TLS and serve only the admin routes,
+// each under its own Host and Origin; a session is valid on both.
+func adminServers(cfg config.Config, svc *auth.Service, pool *pgxpool.Pool, nodeStore *nodes.Store, logger *slog.Logger) ([]served, error) {
+	a := cfg.Admin
+	cert, err := server.LoadCertificate(a.TLSCertFile, a.TLSKeyFile, a.Hostname, logger)
+	if err != nil {
+		return nil, fmt.Errorf("settings: admin: %w", err)
+	}
+	// Each admin listener counts its own attempts (ADR-0026 п. 13).
+	handler := func(origin, listener string) (http.Handler, error) {
+		h, err := api.New(svc, pool, nodeStore, logger, api.Options{WebOrigins: []string{origin}, Class: api.ClassAdmin,
+			LoginPerMinute: cfg.LoginPerMinute, Listener: listener})
+		if err != nil {
+			return nil, fmt.Errorf("settings: admin: %w", err)
+		}
+		return api.AccessLog(logger, h), nil
+	}
+	tunnelHandler, err := handler(a.Origin(), "admin")
+	if err != nil {
+		return nil, err
+	}
+	plain, err := net.Listen("tcp", a.TunnelListen)
+	if err != nil {
+		return nil, errors.New("cannot listen on the configured admin tunnel address")
+	}
+	// Every tunnel connection comes from the loopback address: no
+	// per-address bound there.
+	limited, err := limitConnections(plain, config.Connections{Max: a.Connections().Max}, logger, "admin")
+	if err != nil {
+		_ = plain.Close()
+		return nil, err
+	}
+	slog.Info("admin listener", "address", plain.Addr().String(), "origin", a.Origin())
+	servers := []served{{tls.NewListener(limited, server.AdminTLS(cert)), server.New(tunnelHandler)}}
+	if a.HTTPSListen == "" {
+		return servers, nil
+	}
+	directHandler, err := handler(a.HTTPSOrigin(), "admin_https")
+	if err != nil {
+		closeServed(servers)
+		return nil, err
+	}
+	direct, err := net.Listen("tcp", a.HTTPSListen)
+	if err != nil {
+		closeServed(servers)
+		return nil, errors.New("cannot listen on the configured admin https address")
+	}
+	// ADR-0026 п. 11: an address outside allowed_ips is closed before the
+	// connection limit and before TLS; one drop record a minute for both.
+	dropped := server.DropLog(logger, "admin_https", time.Minute)
+	allowed, err := server.Allow(direct, a.AllowedPrefixes(), dropped)
+	if err == nil {
+		limits := a.Connections()
+		allowed, err = server.Limit(allowed, server.Limits{Total: limits.Max, PerAddress: limits.MaxPerAddress}, dropped)
+	}
+	if err != nil {
+		_ = direct.Close()
+		closeServed(servers)
+		return nil, err
+	}
+	slog.Info("admin https listener", "address", direct.Addr().String(), "origin", a.HTTPSOrigin(),
+		"allowed_ips", len(a.AllowedPrefixes()))
+	return append(servers, served{tls.NewListener(allowed, server.AdminTLS(cert)), server.New(directHandler)}), nil
 }
 
 // limitConnections bounds the connections one listener holds at once

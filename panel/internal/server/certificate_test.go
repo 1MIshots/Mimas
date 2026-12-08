@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"io"
 	"log/slog"
 	"math/big"
 	"os"
@@ -43,16 +44,22 @@ func (b *lockedBuffer) String() string {
 	return b.buf.String()
 }
 
-// issue writes a self-signed certificate for names and its key; it returns
-// the serial number.
+// issue writes a self-signed certificate for names, valid from an hour ago
+// for a day, and its key.
 func issue(t *testing.T, certFile, keyFile string, serial int64, names ...string) {
+	t.Helper()
+	issueValid(t, certFile, keyFile, serial, time.Now().Add(-time.Hour), time.Now().Add(24*time.Hour), names...)
+}
+
+// issueValid is issue with the given validity period.
+func issueValid(t *testing.T, certFile, keyFile string, serial int64, notBefore, notAfter time.Time, names ...string) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
 	template := &x509.Certificate{SerialNumber: big.NewInt(serial), Subject: pkix.Name{CommonName: "mimas test"},
-		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour), DNSNames: names,
+		NotBefore: notBefore, NotAfter: notAfter, DNSNames: names,
 		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
 	if err != nil {
@@ -168,6 +175,50 @@ func TestABrokenRenewalKeepsTheWorkingCertificate(t *testing.T) {
 	}
 	if n := strings.Count(logs.String(), "admin certificate not reloaded"); n != 3 {
 		t.Fatalf("%d records of a failed reload, want one per broken change: %s", n, logs.String())
+	}
+}
+
+// Issue #64: a pair outside its validity period is not taken. A browser
+// refuses it, so a renewal that is already expired or not yet valid must not
+// push out the working certificate, and the panel must not start with one.
+func TestCertificateMustBeValidNow(t *testing.T) {
+	now := time.Now()
+	periods := map[string][2]time.Time{
+		"expired":       {now.Add(-48 * time.Hour), now.Add(-time.Minute)},
+		"not yet valid": {now.Add(time.Minute), now.Add(48 * time.Hour)},
+	}
+	for name, period := range periods {
+		certFile, keyFile := files(t)
+		issueValid(t, certFile, keyFile, 1, period[0], period[1], adminName)
+		if _, err := LoadCertificate(certFile, keyFile, adminName, slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil {
+			t.Errorf("%s: loaded at start", name)
+		}
+	}
+
+	certFile, keyFile := files(t)
+	issue(t, certFile, keyFile, 1, adminName)
+	logs := &lockedBuffer{}
+	c, err := LoadCertificate(certFile, keyFile, adminName, slog.New(slog.NewTextHandler(logs, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	serial := int64(10)
+	for name, period := range periods {
+		serial++
+		issueValid(t, certFile, keyFile, serial, period[0], period[1], adminName)
+		for range 3 {
+			if got := serialOf(t, c); got != 1 {
+				t.Fatalf("%s renewal: serial %d, want the working 1", name, got)
+			}
+		}
+		if !strings.Contains(logs.String(), "admin certificate not reloaded") || !strings.Contains(logs.String(), name) {
+			t.Fatalf("%s renewal: no reason in the log: %s", name, logs.String())
+		}
+	}
+	// A good renewal afterwards is taken.
+	issue(t, certFile, keyFile, 3, adminName)
+	if got := serialOf(t, c); got != 3 {
+		t.Fatalf("after a good renewal: serial %d, want 3", got)
 	}
 }
 

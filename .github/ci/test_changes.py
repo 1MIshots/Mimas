@@ -98,6 +98,11 @@ class Scenarios(unittest.TestCase):
                      "panel/internal/server/server.go", "panel/internal/page/page.go"):
             self.assertIn("ui", flags(run([("M", path)], WEB)), path)
 
+    def test_the_package_that_embeds_the_ui_runs_the_ui(self):
+        # ADR-0022 п. 8: the Go package with the embedded files is a UI contract.
+        for path in ("panel/internal/webui/webui.go", "panel/internal/webui/real.go"):
+            self.assertIn("ui", flags(run([("M", path)], WEB)), path)
+
     def test_ui_files_also_rebuild_the_panel_that_embeds_them(self):
         self.assertEqual(flags(run([("M", "web/src/App.tsx")], WEB)), {"ui", "lint", "panel"})
 

@@ -16,6 +16,21 @@ func DropLog(logger *slog.Logger, listener string, interval time.Duration) func(
 }
 
 func dropLog(logger *slog.Logger, listener string, interval time.Duration, now func() time.Time) func(reason string) {
+	return thinnedLog(logger, "connections closed over the limit", listener, interval, now)
+}
+
+// RefusalLog is DropLog for requests refused over a rate limit (ADR-0026
+// п. 12): at most one warning per interval, with the number of refusals for
+// each limit since the previous one, and nothing of the requests themselves.
+func RefusalLog(logger *slog.Logger, listener string, interval time.Duration) func(limit string) {
+	return refusalLog(logger, listener, interval, time.Now)
+}
+
+func refusalLog(logger *slog.Logger, listener string, interval time.Duration, now func() time.Time) func(limit string) {
+	return thinnedLog(logger, "requests refused over the rate limit", listener, interval, now)
+}
+
+func thinnedLog(logger *slog.Logger, message, listener string, interval time.Duration, now func() time.Time) func(reason string) {
 	var mu sync.Mutex
 	counts := map[string]int{}
 	var last time.Time
@@ -39,6 +54,6 @@ func dropLog(logger *slog.Logger, listener string, interval time.Duration, now f
 		}
 		clear(counts)
 		mu.Unlock()
-		logger.Warn("connections closed over the limit", attrs...)
+		logger.Warn(message, attrs...)
 	}
 }

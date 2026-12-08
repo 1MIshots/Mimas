@@ -97,6 +97,9 @@ func TestAdministratorScenarioWithTheRealBinary(t *testing.T) {
 	first.ready(t, listen)
 	c := client{t: t, base: "http://" + listen}
 	c.must(201, "POST", "/api/v1/setup", "", map[string]string{"setup_token": setupToken, "username": "admin", "password": password})
+	// A1 has no separate admin listener: `listen` faces the internet and has
+	// no recovery (ADR-0026 п. 9, Codex review #87).
+	c.must(404, "POST", "/api/v1/recovery", "", map[string]string{"recovery_token": "mimas_recovery_x", "password": password})
 	if out, err := exec.Command(binary, "setup-token", "-config", cfg, "-out", tokenFile+".2").CombinedOutput(); err == nil ||
 		!strings.Contains(string(out), "already exists") {
 		t.Fatalf("setup-token after setup: %v %s", err, out)

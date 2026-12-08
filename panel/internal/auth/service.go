@@ -174,6 +174,8 @@ type APITokenInfo struct {
 	ExpiresAt  time.Time
 	RevokedAt  *time.Time
 	LastUsedAt *time.Time
+	// Integration whose rights the token reads or writes; nil without one.
+	Integration *string
 }
 
 // Service implements ADR-0017 on PostgreSQL. All times come from the
@@ -700,7 +702,9 @@ func (s *Service) FlushUnknownFailures(ctx context.Context, grace time.Duration)
 // Authenticate resolves a token from the Authorization header. Missing,
 // malformed, unknown, expired, idle and revoked credentials, sessions issued
 // for the cookie and sessions of disabled accounts all give
-// ErrUnauthenticated.
+// ErrUnauthenticated. An API token is only read here: the caller records an
+// accepted request with MarkTokenUsed, so a request refused by the token's
+// rate limit writes nothing (issue #82).
 func (s *Service) Authenticate(ctx context.Context, token string) (Principal, error) {
 	kind, ok := kindOf(token)
 	if !ok {
@@ -719,13 +723,11 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Principal, er
 			&p.CredentialID, &p.AdminID, &p.Username, &p.Role, &p.Stage, &p.Transport)
 	case KindAPI:
 		p.Kind = KindAPI
-		err = s.pool.QueryRow(ctx, `UPDATE mimas.api_tokens AS t SET last_used_at = now()
-			FROM mimas.admins AS a
-			WHERE t.token_hash = $1 AND a.id = t.created_by
-				AND t.revoked_at IS NULL AND t.expires_at > now()
-			RETURNING t.id, a.id, a.username, t.name, t.scopes, coalesce(t.integration, '')`, digest(token)).Scan(
+		err = s.pool.QueryRow(ctx, `SELECT t.id, a.id, a.username, t.name, t.scopes, coalesce(t.integration, '')
+			FROM mimas.api_tokens AS t JOIN mimas.admins AS a ON a.id = t.created_by
+			WHERE t.token_hash = $1 AND t.revoked_at IS NULL AND t.expires_at > now()`, digest(token)).Scan(
 			&p.CredentialID, &p.AdminID, &p.Username, &p.Name, &p.Scopes, &p.Integration)
-	default: // a setup token is never a bearer credential
+	default: // a setup or recovery token is never a bearer credential
 		return Principal{}, ErrUnauthenticated
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -735,6 +737,25 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Principal, er
 		return Principal{}, err
 	}
 	return p, nil
+}
+
+// MarkTokenUsed records the use of an accepted request with an API token.
+// The UPDATE checks revocation and expiry again and waits for a revocation
+// another transaction is committing, so a token revoked after Authenticate
+// is refused with ErrUnauthenticated.
+func (s *Service) MarkTokenUsed(ctx context.Context, p Principal) error {
+	if p.Kind != KindAPI {
+		return ErrUnauthenticated
+	}
+	tag, err := s.pool.Exec(ctx, `UPDATE mimas.api_tokens SET last_used_at = now()
+		WHERE id = $1 AND revoked_at IS NULL AND expires_at > now()`, p.CredentialID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrUnauthenticated
+	}
+	return nil
 }
 
 // AuthenticateCookie resolves a session token from the browser cookie. With
@@ -865,7 +886,7 @@ func (s *Service) ListAPITokens(ctx context.Context, p Principal, after string, 
 			return nil, fmt.Errorf("%w: after must be a token id", ErrInvalidPage)
 		}
 	}
-	rows, err := s.pool.Query(ctx, `SELECT id, name, scopes, created_at, expires_at, revoked_at, last_used_at
+	rows, err := s.pool.Query(ctx, `SELECT id, name, scopes, created_at, expires_at, revoked_at, last_used_at, integration
 		FROM mimas.api_tokens WHERE $1 = '' OR (created_at, id) > (SELECT created_at, id FROM mimas.api_tokens WHERE id::text = $1)
 		ORDER BY created_at, id LIMIT $2`, after, limit)
 	if err != nil {
@@ -873,7 +894,7 @@ func (s *Service) ListAPITokens(ctx context.Context, p Principal, after string, 
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (APITokenInfo, error) {
 		var i APITokenInfo
-		err := row.Scan(&i.ID, &i.Name, &i.Scopes, &i.CreatedAt, &i.ExpiresAt, &i.RevokedAt, &i.LastUsedAt)
+		err := row.Scan(&i.ID, &i.Name, &i.Scopes, &i.CreatedAt, &i.ExpiresAt, &i.RevokedAt, &i.LastUsedAt, &i.Integration)
 		return i, err
 	})
 }

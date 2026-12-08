@@ -18,6 +18,7 @@ coverage.*
 # Node / web
 node_modules/
 web/dist/
+/panel/internal/webui/dist/
 
 # Editors / OS
 .idea/

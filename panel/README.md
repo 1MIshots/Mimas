@@ -9,8 +9,20 @@
 Шаги 1–4 плана [a1-first-slice.md](../docs/plan/a1-first-slice.md): настройки,
 проверка PostgreSQL 18, схема и миграции, HTTP-сервер с `/healthz` и `/readyz`,
 вход администратора, сессии и API-токены (ADR-0017), права от внешней
-панели (ADR-0018). Это ещё не рабочая панель: нод, доставки доступов и
-интерфейса пока нет.
+панели (ADR-0018). Это ещё не рабочая панель: доставки доступов пока нет.
+
+Веб-интерфейс (шаг 6а A2, ADR-0022) отдаёт только административный адрес
+(`https://admin.<домен>:8443`, блок `admin`): GET и HEAD вне `/api/`.
+Обычная сборка встраивает заглушку «Веб-интерфейс не собран»; настоящий UI —
+после `npm run build` в `web/` и сборки с тегом `webui`:
+
+```sh
+bash web/check.sh                                   # проверки и сборка UI
+go build -tags webui -o mimas-panel ./panel/cmd/mimas-panel
+```
+
+Подробно — [`web/README.md`](../web/README.md), проверки —
+[UI-REPORT.md](UI-REPORT.md).
 
 ## Настройки
 
@@ -29,6 +41,10 @@
     "tunnel_listen": "127.0.0.1:8443",
     "tls_cert_file": "/etc/mimas/admin.crt",
     "tls_key_file": "/etc/mimas/admin.key"
+  },
+  "trusted_proxies": ["127.0.0.1"],
+  "integration": {
+    "allowed_ips": ["203.0.113.7"]
   },
   "shutdown_timeout": "10s"
 }
@@ -60,6 +76,21 @@
   (`Host`) или со страницы другого адреса (`Origin`) отклоняется. Без поля
   вход через браузер выключен, Bearer-сессии и API-токены работают.
 - `listen` — явный адрес и порт. Наружу панель выходит через Nginx.
+- `trusted_proxies` — адреса или префиксы CIDR прокси перед `listen`
+  (обычно Nginx на той же машине: `127.0.0.1`), до 64 записей. Только от
+  них читается `X-Forwarded-For`, справа налево: клиент — первый справа
+  адрес не из списка. От остальных заголовок не читается. Запрос от
+  прокси без заголовка, с испорченным заголовком или только с адресами
+  прокси в нём — 400
+  `forwarded_for_invalid`. В Nginx: `proxy_set_header X-Forwarded-For
+  $proxy_add_x_forwarded_for;` (или `$remote_addr`). По умолчанию пусто
+  (шаг 10в-2).
+- `integration.allowed_ips` — адреса панели бота, до 64 записей (адреса
+  или префиксы CIDR). Запрос к `listen` с другого адреса получает 403
+  `address_not_allowed` до проверки токена. Пустой список — адрес не
+  ограничен (токен нужен всегда), в журнале предупреждение. Блок
+  `integration` задаётся только вместе с блоком `admin`. Отчёт —
+  [`CLIENT-ADDRESS-REPORT.md`](CLIENT-ADDRESS-REPORT.md).
 - `admin` — отдельный вход администратора (ADR-0026, шаг 10б). Если блок
   есть, вход, UI и API администратора работают только на `tunnel_listen`
   по HTTPS, а на `listen` остаются API бота (`/api/v1/entitlements…`,
@@ -90,6 +121,19 @@
   соединений адрес Nginx). Такие же поля есть в блоке `control`, там по
   умолчанию 1024. О сброшенных соединениях журнал пишет не чаще раза в
   минуту. Замер — [`FLOOD-REPORT.md`](FLOOD-REPORT.md).
+- `rate_limits.login_per_minute` — сколько попыток входа в минуту
+  принимается с одного адреса клиента: установка, восстановление доступа,
+  вход, код TOTP и подтверждение опасной операции. По умолчанию 10, от 1 до 600. Сверх
+  предела — 429 `rate_limited` с `Retry-After`, до проверки пароля: счётчик
+  блокировки по имени не растёт. У каждого listener свой счёт; IPv6
+  считается по сети /64. Отчёт — [`LOGIN-RATE-REPORT.md`](LOGIN-RATE-REPORT.md).
+- `rate_limits.integration_token_per_minute` (по умолчанию 3000) и
+  `rate_limits.integration_address_per_minute` (по умолчанию 6000), оба
+  от 1 до 600000 — сколько запросов в минуту `listen` принимает на один
+  API-токен и с одного адреса клиента. Адрес считается до поиска токена,
+  токен — сразу после. Сверх предела — 429 `rate_limited` с
+  `Retry-After`. За Nginx без `trusted_proxies` все клиенты — один адрес.
+  Отчёт — [`BOT-RATE-REPORT.md`](BOT-RATE-REPORT.md).
 
 ## Резервные копии (A2, шаг 7)
 
@@ -144,9 +188,17 @@ mimas-panel -config /etc/mimas/panel.json           # serve
    ```sh
    read -rs -p 'Пароль администратора: ' MIMAS_PW; echo
    printf '{"setup_token":"%s","username":"admin","password":"%s"}' "$(cat /root/mimas-setup-token)" "$MIMAS_PW" \
-     | curl -sS -X POST http://127.0.0.1:8080/api/v1/setup -H 'Content-Type: application/json' --data-binary @-
+     | curl -sS -X POST --resolve admin.example.com:8443:127.0.0.1 \
+         https://admin.example.com:8443/api/v1/setup -H 'Content-Type: application/json' --data-binary @-
    unset MIMAS_PW; rm /root/mimas-setup-token
    ```
+
+   При блоке `admin` установка принимается только на административном
+   адресе: на `listen` её нет (404). Команда выше выполняется на сервере:
+   `--resolve` направляет имя админки на `127.0.0.1`, а сертификат
+   проверяется по этому имени (замените имя и порт на `admin.hostname` и
+   порт `tunnel_listen`). Без блока `admin` (режим A1) адрес —
+   `http://127.0.0.1:8080/api/v1/setup` (ваш `listen`), без `--resolve`.
 
    Второй раз создать «первого» администратора нельзя: БД хранит не больше
    одной записи о завершённой установке.
@@ -210,9 +262,65 @@ TOTP обязателен для всех ролей. Подойдёт любо�
 запустите её и войдите с прежним паролем, чтобы включить TOTP. Сохраните
 показанные коды восстановления. [Команды для копии и репетиции](../docs/runbooks/backups.md).
 
+### Восстановление доступа (ADR-0026 п. 8–9, шаг 10г A2)
+
+Если администратор потерял пароль или телефон с TOTP (и коды
+восстановления), доступ возвращают с сервера панели:
+
+1. На сервере создайте одноразовый токен восстановления для учётной
+   записи. Как и токен установки, он пишется **в новый файл** с правами
+   `600`, на экран не выводится, действует 1 час (`-ttl`, не больше `24h`)
+   и один раз:
+
+   ```sh
+   mimas-panel recovery-token -config /etc/mimas/panel.json -account admin -out /root/mimas-recovery-token
+   ```
+
+   Для неизвестной или отключённой учётной записи команда откажет:
+   отключение — решение администратора, а не потерянный пароль.
+2. Задайте новый пароль запросом `POST /api/v1/recovery
+   {"recovery_token","password"}` на административном адресе (туннель или
+   прямой HTTPS). На `listen` этого маршрута нет никогда: в режиме A1 (без
+   блока `admin`) `listen` смотрит в интернет, поэтому для восстановления
+   сначала добавьте блок `admin` (вход через SSH-туннель,
+   [инструкция](../docs/runbooks/admin-access.md)). Пароль передаётся так
+   же, как при установке (`read -s`, `printf`), затем файл токена
+   удаляется.
+3. После этого: пароль заменён, TOTP и коды восстановления удалены, все
+   сессии учётной записи закрыты, блокировка входа под этим именем снята.
+   Следующий вход — новым паролем, и TOTP включается заново. В аудите —
+   события `recovery_token.create` и `admin.recover` с автором `host`.
+
+Токен работает один раз: два одновременных запроса с ним не проходят оба.
+Попытки восстановления считаются в `rate_limits.login_per_minute` вместе со
+входом. Восстановление попадает в «Требует внимания» (ниже) и остаётся там,
+пока Administrator не отметит, что видел.
+
+### Требует внимания (ТЗ §10.1, шаг 10г-2 A2)
+
+Каталог событий, которые должен увидеть человек; блок «Требует внимания»
+на Дашборде будет читать его (UI — шаг 6). Одна запись на код и ресурс:
+повтор увеличивает `occurrences`, обновляет `last_seen_at` и снова
+открывает запись, даже если её уже отметили. У записи — код, важность
+(`info`, `warning`, `critical`), ресурс, первое и последнее появление,
+состояние (`open`, `acknowledged`) и текст с подсказкой по-русски и
+по-английски. Секретов в записи нет.
+
+Сейчас код один — `admin.recovered` (`critical`): доступ учётной записи
+восстановлен с сервера. Остальные события ТЗ (копии, сертификаты, диск)
+добавятся своими шагами.
+
+- `GET /api/v1/alerts[?state=open|acknowledged|resolved][&after=&limit=]` —
+  любая роль; по умолчанию открытые, в порядке появления.
+- `POST /api/v1/alerts/{id}/acknowledge {"occurrences": N}` — только
+  Administrator; `N` — сколько повторений он видел. Если с тех пор было
+  новое — 409 `alert_changed`, запись остаётся открытой: новое повторение
+  нельзя отметить, не увидев. Отметка пишется в аудит (`alert.acknowledge`).
+
 | Запрос | Кто может | Ответ |
 |---|---|---|
 | `POST /api/v1/setup` | владелец токена установки | 201; 401 — токен неверный/истёк; 409 — уже создан |
+| `POST /api/v1/recovery` | владелец токена восстановления | 200 `{"username"}`; 400 — слабый пароль (токен не тратится); 401 `invalid_credentials` — токен неверный, истёк или использован |
 | `POST /api/v1/sessions` | имя и пароль | 201 `{"token":"mimas_ses_…","role","stage","expires_at"}` — сессия `enrollment` или `second_factor`; с `"web":true` — cookie и `{"csrf_token","role","stage","expires_at"}`; 401; 429 + `Retry-After` |
 | `POST /api/v1/sessions/current/second-factor` | сессия `second_factor` | 201 — полная сессия (`{"code"}`) или `recovery` (`{"recovery_code"}`); 401 `invalid_code` |
 | `POST /api/v1/sessions/current/confirmation` | полная сессия | 200 `{"confirmed_until"}` — подтверждение на 5 минут; 401 `invalid_code` |
@@ -228,10 +336,12 @@ TOTP обязателен для всех ролей. Подойдёт любо�
 | `POST /api/v1/admins` | Administrator, подтверждение | 201; 409 `username_taken` |
 | `PATCH /api/v1/admins/{id}` | Administrator, подтверждение | 204; `{"role"}` или `{"disabled"}`; 409 `last_administrator` |
 | `POST /api/v1/api-tokens` | Administrator, подтверждение | 201 `{"id","token":"mimas_api_…",…}`, `expires_in` обязателен (до `8784h`) |
-| `GET /api/v1/api-tokens` | Administrator | 200, без секретов |
+| `GET /api/v1/api-tokens` | Administrator | 200, без секретов; у токена `integration` — имя интеграции или `null` |
 | `DELETE /api/v1/api-tokens/{id}` | Administrator, подтверждение | 204 — отзыв сразу |
 | `GET /api/v1/users` | любая роль; scope `users:read` | 200 |
 | `GET /api/v1/audit` | любая роль | 200 |
+| `GET /api/v1/alerts` | любая роль | 200 `{"alerts","next_after"}` — «Требует внимания» |
+| `POST /api/v1/alerts/{id}/acknowledge` | Administrator | 204 — `{"occurrences"}`; 409 `alert_changed`; 404 |
 | `PUT /api/v1/entitlements/{external_id}` | токен интеграции, `entitlements:write` | 200; 409 `stale_version` / `event_id_reused` / `user_mismatch` |
 | `GET /api/v1/entitlements/{external_id}` | токен интеграции, `entitlements:read` | 200; 404 |
 | `GET /api/v1/entitlements?after=&limit=` | токен интеграции, `entitlements:read` | 200, `next_after` |

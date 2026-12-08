@@ -478,6 +478,18 @@ webhooks.
    отдельным PR `ci/…` в другой сессии; этот шаг на него опирается и не
    строит свой.
 
+   **Этапы (2026-12-04, владелец просит небольшие PR).** 6а — основа
+   `web/`, проверки зависимостей, встраивание в панель, вход, включение
+   TOTP, коды восстановления, выход, язык и тема
+   (`panel/UI-REPORT.md`, слит #94); 6б — Дашборд и Ноды
+   (`panel/UI-DASHBOARD-REPORT.md`, слит #95); 6в — Пользователи и права,
+   Журнал аудита и экспорт (журнал — в «Настройках», ТЗ §14.6;
+   `panel/UI-USERS-AUDIT-REPORT.md`, слит #97); 6г — Настройки, двумя PR:
+   6г-1 — своя учётная запись (пароль, TOTP, коды восстановления, другое
+   приложение) и учётные записи с ролями (`panel/UI-ACCOUNTS-REPORT.md`,
+   слит #98); 6г-2 — API-токены (`panel/UI-TOKENS-REPORT.md`, слит #99). Экран резервных копий — после шагов 7–9. Ручная проверка
+   R22 — отдельно; вход в настоящем браузере — 10д-2 (Firefox).
+
 7. **Резервная копия** (ADR-0002, ADR-0003; зависит от 1 и 2). `mimas-panel
    backup`: `pg_dump --format=custom` клиентом PostgreSQL 18, манифест
    (версии панели, схемы и PostgreSQL, время, `control_epoch`, высшие
@@ -595,15 +607,30 @@ webhooks.
     10в — тремя PR. 10в-1: `admin.https_listen` с отказом до TLS и
     `admin.allowed_ips` (сделано,
     [`DIRECT-ADMIN-REPORT.md`](../../panel/DIRECT-ADMIN-REPORT.md)).
-    10в-2: `trusted_proxies` и `integration.allowed_ips`. 10в-3: частота
-    по токену интеграции и частота входа и установки по адресу до
-    проверки пароля (перенесена сюда из 10а и 10б). За Nginx у всех соединений `listen`
+    10в-2: `trusted_proxies` и `integration.allowed_ips` (сделано,
+    [`CLIENT-ADDRESS-REPORT.md`](../../panel/CLIENT-ADDRESS-REPORT.md)).
+    10в-3 — двумя PR. 10в-3а: частота входа, установки и кодов TOTP по
+    адресу до проверки пароля (перенесена сюда из 10а и 10б; сделано,
+    [`LOGIN-RATE-REPORT.md`](../../panel/LOGIN-RATE-REPORT.md)). 10в-3б:
+    частота запросов бота по токену и по адресу (сделано,
+    [`BOT-RATE-REPORT.md`](../../panel/BOT-RATE-REPORT.md)). За Nginx у всех соединений `listen`
     один адрес, а через туннель — `127.0.0.1`. Настоящий адрес есть
     только у прямого HTTPS и у `listen` с `trusted_proxies`.
-    10г — восстановление доступа администратора (`recovery-token`,
-    `/api/v1/recovery`).
+    10г — восстановление доступа администратора, двумя PR. 10г-1:
+    `recovery-token` и `/api/v1/recovery`, миграция 22 (сделано,
+    [`RECOVERY-REPORT.md`](../../panel/RECOVERY-REPORT.md)). 10г-2: событие
+    восстановления в «Требует внимания» на Дашборде, пока Administrator
+    не отметит, что видел (сделано: каталог `alerts`, миграция 23,
+    [`ATTENTION-REPORT.md`](../../panel/ATTENTION-REPORT.md); сам блок на
+    Дашборде — UI шага 6).
     10д — runbook и проверка в браузере через туннель на тестовом
-    поддомене.
+    поддомене, двумя частями. 10д-1: установка на тестовом VPS,
+    сертификат Let's Encrypt, туннель, Firefox, восстановление по runbook
+    (сделано, [`ADMIN-ACCESS-CHECK-REPORT.md`](../../panel/ADMIN-ACCESS-CHECK-REPORT.md)).
+    10д-2 — после шага 6 (UI): сценарии 1 и 2 ADR-0026 (вход паролем и
+    TOTP в браузере, cookie и программа-маркер на `localhost`; сделано в
+    Firefox, Chrome и Edge не проверены,
+    [`ADMIN-BROWSER-CHECK-REPORT.md`](../../panel/ADMIN-BROWSER-CHECK-REPORT.md)).
 
 11. **Runbook и restore на чистом VPS** (R5; зависит от 7–10). Runbook:
     создание age-ключей на компьютере администратора и их две копии,

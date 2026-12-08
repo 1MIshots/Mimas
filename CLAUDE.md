@@ -181,7 +181,7 @@ web/             веб-интерфейс (React + TS, Vite, Node — толь�
 .github/         CI
 ```
 
-Один Go-модуль `github.com/1mishots/mimas` в корне, **Go 1.27** (`toolchain go1.27.4`, ADR-0016 accepted). Внешние зависимости — только принятые в ADR (pgx v5, goose v3 — ADR-0002; age — ADR-0003; SQLite modernc для агента — ADR-0012, до фазы B); новая зависимость — отдельный ADR. npm-пакеты UI — только из `web/approved-dependencies.txt` (ADR-0022, ADR-0031), точные версии, `npm ci --ignore-scripts`; **следующий свободный номер ADR — 0032** (ADR-0029 — доставка копий в Telegram — принят 2026-12-08; 0030 — проект сервиса агента, PR #67).
+Один Go-модуль `github.com/1mishots/mimas` в корне, **Go 1.27** (`toolchain go1.27.4`, ADR-0016 accepted). Внешние зависимости — только принятые в ADR (pgx v5, goose v3 — ADR-0002; age — ADR-0003; SQLite modernc для агента — ADR-0012, до фазы B); новая зависимость — отдельный ADR. npm-пакеты UI — только из `web/approved-dependencies.txt` (ADR-0022, ADR-0031), точные версии, `npm ci --ignore-scripts`; **следующий свободный номер ADR — 0032** (ADR-0029 — доставка копий в Telegram — принят 2026-12-08; 0030 — проект сервиса агента, решение о запуске без панели принято 2026-12-08).
 
 ## Команды
 

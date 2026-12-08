@@ -29,9 +29,14 @@
   аудита, `panel/UI-USERS-AUDIT-REPORT.md`) слит (#97); 6г-1 (Моя учётная
   запись, Учётные записи и роли, `panel/UI-ACCOUNTS-REPORT.md`) слит
   (#98); 6г-2 (API-токены, `panel/UI-TOKENS-REPORT.md`) слит (#99).
+  Шаг 8 (ADR-0024) — небольшими PR: 8а (отметка режима восстановления,
+  миграция 24, запрет выдачи, `panel/RECOVERY-MODE-REPORT.md`) — ветка
+  `feat/a2-recovery-mode`; следующий — 8б, команда `restore`. Трогает
+  `panel/internal/recovery`, хранилища выдачи (`accessstate`, `leases`,
+  `commands`, `nodes`), `control`, `api/errors.go`.
   10д-2 (вход в Firefox и программа-маркер cookie,
-  `panel/ADMIN-BROWSER-CHECK-REPORT.md`) — ветка
-  `docs/a2-browser-login-check`; Chrome и Edge ещё не проверены.
+  `panel/ADMIN-BROWSER-CHECK-REPORT.md`) слит (#100); Chrome и Edge ещё не
+  проверены.
   На тестовом VPS установка 10д (служба `mimas-panel`, пользователь
   `mimas`, база `mimas10d`, `/etc/mimas*`, certbot) — не удалять, она нужна
   для повтора 10д-2 в Chrome. Пароль администратора там задал владелец

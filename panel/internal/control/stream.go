@@ -13,6 +13,7 @@ import (
 
 	"github.com/1mishots/mimas/panel/internal/commands"
 	"github.com/1mishots/mimas/panel/internal/nodes"
+	"github.com/1mishots/mimas/panel/internal/recovery"
 )
 
 // The HTTP/2 stream (ADR-0007, step 5c): one long POST whose request and
@@ -133,6 +134,9 @@ func (h *handler) stream(w http.ResponseWriter, r *http.Request, nodeID string) 
 		}
 		if errors.Is(err, nodes.ErrEpochAhead) || errors.Is(err, nodes.ErrEpochBehind) {
 			return epochError(err)
+		}
+		if errors.Is(err, recovery.ErrActive) {
+			return "recovery_mode"
 		}
 		h.logger.Error("stream "+operation+" failed", "node_id", nodeID)
 		return "internal_error"

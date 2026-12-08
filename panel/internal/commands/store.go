@@ -22,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/1mishots/mimas/panel/internal/audit"
+	"github.com/1mishots/mimas/panel/internal/recovery"
 )
 
 // Command kinds: a closed list, there is no shell command. Step 6 adds the
@@ -244,6 +245,10 @@ func (s *Store) Enqueue(ctx context.Context, nodeID, kind string, payload json.R
 	sum := sha256.Sum256(canonical)
 	var c Command
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// ADR-0024 п. 3: no new command enters a queue in recovery mode.
+		if err := recovery.Refuse(ctx, tx); err != nil {
+			return err
+		}
 		// The node row lock serializes numbering and the backlog check per node.
 		var kinds []string
 		err := tx.QueryRow(ctx, `SELECT command_kinds FROM mimas.nodes WHERE id = $1 FOR UPDATE`, nodeID).Scan(&kinds)
@@ -335,6 +340,10 @@ func (s *Store) Deliver(ctx context.Context, guard Guard, nodeID string, except 
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		d = Delivery{}
 		if err := check(ctx, tx, guard); err != nil {
+			return err
+		}
+		// ADR-0024 п. 3: no command is delivered in recovery mode.
+		if err := recovery.Refuse(ctx, tx); err != nil {
 			return err
 		}
 		if err := tx.QueryRow(ctx, `SELECT epoch FROM mimas.control_epoch`).Scan(&d.Epoch); err != nil {

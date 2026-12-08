@@ -64,6 +64,7 @@ type env struct {
 	cmds  *commands.Store
 	logs  *logBuffer
 	pool  *pgxpool.Pool
+	owner string // the schema owner's URL: what only restore or migrate may do
 }
 
 func testCtx(t *testing.T) context.Context {
@@ -114,7 +115,7 @@ func newEnvTiming(t *testing.T, timing Timing, adjust ...func(*http.Server)) *en
 	}
 	go func() { _ = srv.Serve(tls.NewListener(listener, cfg)) }()
 	t.Cleanup(func() { _ = srv.Close() })
-	return &env{t: t, addr: listener.Addr().String(), ca: ca, store: store, cmds: cmds, logs: logs, pool: pool}
+	return &env{t: t, addr: listener.Addr().String(), ca: ca, store: store, cmds: cmds, logs: logs, pool: pool, owner: database.OwnerURL}
 }
 
 // client trusts only the panel CA; cert, when set, is the node's identity.

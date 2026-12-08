@@ -21,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/1mishots/mimas/panel/internal/access"
+	"github.com/1mishots/mimas/panel/internal/recovery"
 )
 
 const (
@@ -332,6 +333,10 @@ func (s *Store) Pull(ctx context.Context, guard Guard, nodeID, name string, seq 
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		r = Reply{}
 		if err := check(ctx, tx, guard); err != nil {
+			return err
+		}
+		// ADR-0024 п. 3: nothing is handed out in recovery mode.
+		if err := recovery.Refuse(ctx, tx); err != nil {
 			return err
 		}
 		if err := tx.QueryRow(ctx, `SELECT epoch FROM mimas.control_epoch`).Scan(&r.Epoch); err != nil {

@@ -30,6 +30,8 @@ CRYPTO = "panel/internal/crypto"
 BACKUP = "panel/internal/backup"
 ALERTS = "panel/internal/alerts"
 WEBUI = "panel/internal/webui"
+RECOVERY = "panel/internal/recovery"
+MIGRATION24 = "../../migrations/00024_recovery_mode.sql"
 MIGRATION16 = "../../migrations/00016_encryption_keys.sql"
 MIGRATION18 = "../../migrations/00018_protect_key_registry.sql"
 MIGRATION19 = "../../migrations/00019_login_throttle_hmac.sql"
@@ -44,7 +46,7 @@ MIGRATION13 = "../../migrations/00013_database_roles.sql"  # relative to a packa
 MIGRATION14 = "../../migrations/00014_audit_retention.sql"  # relative to a package under panel/internal
 MIGRATION15 = "../../migrations/00015_login_throttle_key.sql"  # relative to a package under panel/internal
 # These packages need PostgreSQL; without MIMAS_TEST_DATABASE_URL their cases are skipped, not caught.
-NEEDS_DATABASE = {SCHEMA, E2E, AUTH, API, ENT, NODES, CONTROL, CMD, STATE, USAGE, LEASES, AUDIT, CRYPTO, BACKUP, ALERTS}
+NEEDS_DATABASE = {SCHEMA, E2E, AUTH, API, ENT, NODES, CONTROL, CMD, STATE, USAGE, LEASES, AUDIT, CRYPTO, BACKUP, ALERTS, RECOVERY}
 CASES = [
     ("TTL is required without a default", CFG, "config.go", 'if s.AuthorizationLeaseTTL == "" {', "if false {",
      "TestAuthorizationLeaseTTLIsRequiredAndBounded"),
@@ -2023,6 +2025,61 @@ CASES = [
     ("A2 token use: a missing row is refused", AUTH, "service.go",
      "\tif tag.RowsAffected() != 1 {\n\t\treturn ErrUnauthenticated", "\tif tag.RowsAffected() > 1 {\n\t\treturn ErrUnauthenticated",
      "TestAPITokenUseIsRecordedOnlyWhenMarked"),
+    # A2 step 8a (ADR-0024 п. 3): nothing is handed out in recovery mode.
+    ("A2 recovery mode: the mark refuses", RECOVERY, "recovery.go", "\tif active {\n\t\treturn ErrActive", "\tif false {\n\t\treturn ErrActive",
+     "TestTheMarkIsReadAndRefusesHandingOut"),
+    ("A2 recovery mode: no Access State", CONTROL, "../accessstate/store.go",
+     "nothing is handed out in recovery mode.\n\t\tif err := recovery.Refuse(ctx, tx); err != nil {",
+     "nothing is handed out in recovery mode.\n\t\tif err := recovery.Refuse(ctx, tx); err != nil && false {",
+     "TestNothingIsHandedOutInRecoveryMode"),
+    ("A2 recovery mode: no lease", CONTROL, "../leases/store.go",
+     "\t\tif err := recovery.Refuse(ctx, tx); err != nil {", "\t\tif err := recovery.Refuse(ctx, tx); err != nil && false {",
+     "TestNothingIsHandedOutInRecoveryMode"),
+    ("A2 recovery mode: no command delivered", CONTROL, "../commands/store.go",
+     "no command is delivered in recovery mode.\n\t\tif err := recovery.Refuse(ctx, tx); err != nil {",
+     "no command is delivered in recovery mode.\n\t\tif err := recovery.Refuse(ctx, tx); err != nil && false {",
+     "TestNothingIsHandedOutInRecoveryMode"),
+    ("A2 recovery mode: no command queued", API, "../commands/store.go",
+     "no new command enters a queue in recovery mode.\n\t\tif err := recovery.Refuse(ctx, tx); err != nil {",
+     "no new command enters a queue in recovery mode.\n\t\tif err := recovery.Refuse(ctx, tx); err != nil && false {",
+     "TestNoCommandIsQueuedInRecoveryMode"),
+    ("A2 recovery mode: no enrollment", CONTROL, "../nodes/store.go",
+     "\t\tif err := recovery.Refuse(ctx, tx); err != nil {", "\t\tif err := recovery.Refuse(ctx, tx); err != nil && false {",
+     "TestNothingIsHandedOutInRecoveryMode"),
+    ("A2 recovery mode: the node is told the mode", CONTROL, "control.go",
+     "\tcase errors.Is(err, recovery.ErrActive):", "\tcase errors.Is(err, recovery.ErrActive) && false:",
+     "TestNothingIsHandedOutInRecoveryMode"),
+    ("A2 recovery mode: the stream closes with the mode", CONTROL, "stream.go",
+     "\t\tif errors.Is(err, recovery.ErrActive) {", "\t\tif errors.Is(err, recovery.ErrActive) && false {",
+     "TestNothingIsHandedOutInRecoveryMode"),
+    ("A2 recovery mode: the catalog names the mode", API, "errors.go",
+     "\tcase errors.Is(err, recovery.ErrActive):", "\tcase errors.Is(err, recovery.ErrActive) && false:",
+     "TestNoCommandIsQueuedInRecoveryMode"),
+    ("A2 recovery mode schema: the application role does not set the mark", RECOVERY, MIGRATION24,
+     "REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON mimas.recovery_mode FROM mimas_app;",
+     "REVOKE UPDATE, DELETE, TRUNCATE ON mimas.recovery_mode FROM mimas_app;",
+     "TestTheApplicationRoleCannotSetChangeOrLiftTheMark"),
+    ("A2 recovery mode schema: the application role does not lift the mark", RECOVERY, MIGRATION24,
+     "REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON mimas.recovery_mode FROM mimas_app;",
+     "REVOKE INSERT, UPDATE, TRUNCATE ON mimas.recovery_mode FROM mimas_app;",
+     "TestTheApplicationRoleCannotSetChangeOrLiftTheMark"),
+    ("A2 recovery mode schema: the application role does not change the phase", RECOVERY, MIGRATION24,
+     "REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON mimas.recovery_mode FROM mimas_app;",
+     "REVOKE INSERT, DELETE, TRUNCATE ON mimas.recovery_mode FROM mimas_app;",
+     "TestTheApplicationRoleCannotSetChangeOrLiftTheMark"),
+    ("A2 recovery mode schema: the rights of the application role", SCHEMA, "../../migrations/00024_recovery_mode.sql",
+     "REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON mimas.recovery_mode FROM mimas_app;", "",
+     "TestTheApplicationRoleHasDataRightsOnly"),
+    ("A2 recovery mode schema: one mark", RECOVERY, MIGRATION24,
+     "CONSTRAINT recovery_mode_one_row CHECK (singleton),", "CONSTRAINT recovery_mode_one_row CHECK (true),",
+     "TestTheMarkIsOneWellFormedRow"),
+    ("A2 recovery mode schema: known phases", RECOVERY, MIGRATION24,
+     "CONSTRAINT recovery_mode_phase CHECK (phase IN (1, 2))", "CONSTRAINT recovery_mode_phase CHECK (phase > 0)",
+     "TestTheMarkIsOneWellFormedRow"),
+    ("A2 recovery mode schema: a hash of the copy", RECOVERY, MIGRATION24,
+     "CONSTRAINT recovery_mode_backup_sha256 CHECK (backup_sha256 ~ '^[0-9a-f]{64}$'),",
+     "CONSTRAINT recovery_mode_backup_sha256 CHECK (true),",
+     "TestTheMarkIsOneWellFormedRow"),
 ]
 
 

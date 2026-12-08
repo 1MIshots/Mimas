@@ -11,7 +11,7 @@ Mimas — self-hosted система управления сетевыми но�
 - **Совместимость:** `docs/compatibility.md` — **только проверенные результаты**, без предположений.
 - **ID требований:** `MIM-…` из реестра §15.1 ТЗ. Указывайте их в PR и отчётах.
 
-## Состояние (обновлено 2026-12-03)
+## Состояние (обновлено 2026-12-08)
 
 **Фаза: A2 в работе. В `main` (`bbe2367`, 2026-12-02) слиты #37–#41: проекты
 ADR шага 0, шаг 2 (роли БД, срок хранения аудита), шаг 1 (ключи KEK/DEK,
@@ -32,10 +32,39 @@ ADR-0026 (политики доступа, с защитой от потока �
 Вопросы В1–В24 закрыты. Шаг 10а (пределы соединений против потока
 запросов, `panel/FLOOD-REPORT.md`) слит (#58). Шаг 10б (отдельный
 HTTPS-вход администратора на loopback, классы маршрутов,
-`panel/ADMIN-LISTENER-REPORT.md`) — ветка `feat/a2-admin-listener`;
-дальше 10в–10д, затем 6 (UI); владелец просит идти по этапам, небольшими PR.
-Параллельно Codex: отключение питания R12 в `agent/` и проект ADR-0029
-(копии в Telegram) — `docs/HANDOFF.md`.**
+`panel/ADMIN-LISTENER-REPORT.md`) слит (#61). Шаг 10в-1 (прямой HTTPS по
+списку адресов, отказ до TLS, `panel/DIRECT-ADMIN-REPORT.md`) слит (#65).
+Шаг 10в-2 (адрес клиента за Nginx, список адресов бота,
+`panel/CLIENT-ADDRESS-REPORT.md`) слит (#71), исправления по ревью Codex —
+#75 и #77. Шаг 10в-3а (частота попыток входа по адресу,
+`panel/LOGIN-RATE-REPORT.md`) слит (#78). Шаг 10в-3б (частота запросов бота
+по токену и адресу, `panel/BOT-RATE-REPORT.md`) слит (#79). Шаг 10г-1
+(восстановление доступа: `recovery-token`, `POST /api/v1/recovery`,
+миграция 22, `panel/RECOVERY-REPORT.md`) слит (#85). Шаг 10г-2
+(каталог «Требует внимания» `panel/internal/alerts` и событие
+восстановления, миграция 23, `panel/ATTENTION-REPORT.md`) слит (#91);
+исправление #87 (восстановление только на административном listener)
+слито (#92), задачи Codex #88–#90 слиты. Шаг 10д-1 (установка на тестовом
+VPS, сертификат Let's Encrypt тестового поддомена, туннель, Firefox,
+восстановление по runbook, `panel/ADMIN-ACCESS-CHECK-REPORT.md`) слит
+(#93). Шаг 6 (UI) разбит на 6а–6г; 6а (ADR-0031 принят, `web/`,
+встраивание `panel/internal/webui` с тегом `webui`, вход, TOTP, коды
+восстановления, `panel/UI-REPORT.md`) слит (#94). 6б (Дашборд с
+«Требует внимания» и нодами по состояниям, список и карточка ноды, токен
+регистрации, `panel/UI-DASHBOARD-REPORT.md`) слит (#95). 6в
+(Пользователи и права только для чтения, учёт трафика словами, Настройки →
+Журнал аудита и выгрузка после подтверждения кодом TOTP,
+`panel/UI-USERS-AUDIT-REPORT.md`) слит (#97). 6г разбит на две части:
+6г-1 (Моя учётная запись — пароль, TOTP, коды восстановления, другое
+приложение; Учётные записи и роли, `panel/UI-ACCOUNTS-REPORT.md`) — ветка
+`feat/a2-ui-accounts`) слит (#98); 6г-2 (API-токены, поле `integration`
+в списке токенов, `panel/UI-TOKENS-REPORT.md`) слит (#99). 10д-2
+(сценарии 1 и 2 ADR-0026: вход паролем и TOTP в Firefox, cookie не уходит
+программе-маркеру `panel/tools/cookie_marker.py` на `localhost`,
+`panel/ADMIN-BROWSER-CHECK-REPORT.md`) — ветка
+`docs/a2-browser-login-check`; Chrome и Edge не проверены;
+владелец просит идти по этапам, небольшими PR. На тестовом VPS оставлена
+установка 10д (служба `mimas-panel`, база `mimas10d`, certbot).**
 Подробно и с таблицей веток — `docs/PROJECT_STATE.md`; как продолжить
 работу — `docs/HANDOFF.md`.
 
@@ -92,6 +121,9 @@ HTTPS-вход администратора на loopback, классы марш
   После ревью Claude: отказ открыть незнакомый файл не меняет его WAL
   (осмотр только на чтение), 40/40 мутаций; мутации CI копируют `agent/`.
   В CI оснастка обязательна. Физическое отключение питания ещё не проверено.
+- R12: журналы команд, учёта и разрешений прошли имитацию потери питания
+  через `dm-log-writes` на ext4. Результаты, мутации и команды —
+  `agent/POWER-LOSS-REPORT.md`. Физическое испытание накопителя открыто.
 - Следующий участок R12: `agent/accounting`, ветка `feat/agent-usage-journal`
   поверх #46 (`90fcc85`). SQLite хранит последние кумулятивные счётчики и
   outbox до ACK; есть SIGKILL и проверка с настоящим PostgreSQL ledger.
@@ -125,12 +157,14 @@ HTTPS-вход администратора на loopback, классы марш
 
 ## Структура
 
-Миграции панели — `panel/migrations/00001`–`00021`: 13–15 — роли БД, срок
+Миграции панели — `panel/migrations/00001`–`00023`: 13–15 — роли БД, срок
 хранения аудита, ключ имени в счётчике входа; 16–17 — ключи и классы колонок
 (каждая новая колонка получает класс `COMMENT ON COLUMN` в той же миграции,
 ADR-0027); 18 — защита таблиц ключей от удаления; 19 — HMAC-счётчики входа;
 20 — роли, отключение учётных записей, сессии cookie; 21 — TOTP, стадии
-сессий и подтверждение. **Следующий свободный номер миграции — 22.** KEK
+сессий и подтверждение; 22 — токены восстановления доступа и автор `host`
+в аудите; 23 — каталог «Требует внимания» (`mimas.alerts`). **Следующий
+свободный номер миграции — 24.** KEK
 обязателен для `serve`;
 инструкции — `docs/runbooks/database-roles.md`,
 `docs/runbooks/encryption-keys.md`.
@@ -143,10 +177,11 @@ spikes/a0-0X-*/  эксперименты A0; у каждого REPORT.md; ра�
 installer/       установщик ноды (bash) + cmd/mimas-release (подпись выпусков)
 panel/           Mimas Panel (A1): cmd/mimas-panel, internal/*, migrations, e2e; panel/README.md, отчёты panel/*-REPORT.md
 agent/           компоненты будущего агента: дисковый журнал команд; agent/README.md
+web/             веб-интерфейс (React + TS, Vite, Node — только сборка); встраивается в панель пакетом panel/internal/webui с тегом webui; web/README.md
 .github/         CI
 ```
 
-Один Go-модуль `github.com/1mishots/mimas` в корне, **Go 1.27** (`toolchain go1.27.4`, ADR-0016 accepted). Внешние зависимости — только принятые в ADR (pgx v5, goose v3 — ADR-0002; age — ADR-0003; SQLite modernc для агента — ADR-0012, до фазы B); новая зависимость — отдельный ADR.
+Один Go-модуль `github.com/1mishots/mimas` в корне, **Go 1.27** (`toolchain go1.27.4`, ADR-0016 accepted). Внешние зависимости — только принятые в ADR (pgx v5, goose v3 — ADR-0002; age — ADR-0003; SQLite modernc для агента — ADR-0012, до фазы B); новая зависимость — отдельный ADR. npm-пакеты UI — только из `web/approved-dependencies.txt` (ADR-0022, ADR-0031), точные версии, `npm ci --ignore-scripts`; **следующий свободный номер ADR — 0032** (0029, 0030 заняты PR Codex #59, #67).
 
 ## Команды
 
@@ -156,6 +191,8 @@ go vet ./...
 go test -race -count=1 ./...    # все тесты (симуляция A0-06 под -race ~3 мин)
 MIMAS_TEST_DATABASE_URL=postgres://… MIMAS_TEST_DATABASE_REQUIRED=1 go test -race $(go list ./panel/... | grep -v /panel/e2e$)  # с PostgreSQL 18; ./panel/e2e — отдельно (перезапускает PostgreSQL)
 python3 panel/mutation_check.py # мутации защит панели (с БД — и схемы/развёртывания); MIMAS_MUTATION_FILTER=<часть имени> — подмножество; MIMAS_MUTATION_BASE=<коммит> — только затронутые изменением
+bash web/check.sh               # UI: зависимости, типы, тесты, axe-core, мутации, сборка, go build -tags webui (Node — web/.node-version)
+python3 -m unittest discover -s panel/tools -p 'test_*.py'  # программа-маркер cookie (ADR-0026, сценарий 2); мутации: python3 panel/tools/marker_mutation_check.py
 python3 -m unittest discover -s .github/ci -p 'test_*.py'   # скрипты CI (схема — docs/runbooks/ci.md); мутации: python3 .github/ci/mutation_check.py
 mimas-panel migrate -config …   # миграции вручную; serve отказывает при несовпадении версии схемы
 mimas-panel setup-token -config … -out <новый файл>  # токен установки первого администратора (не печатается)

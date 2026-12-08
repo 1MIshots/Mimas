@@ -15,6 +15,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"regexp"
 	"strconv"
 	"strings"
@@ -30,7 +31,9 @@ import (
 	"github.com/1mishots/mimas/panel/internal/entitlements"
 	"github.com/1mishots/mimas/panel/internal/nodes"
 	"github.com/1mishots/mimas/panel/internal/page"
+	"github.com/1mishots/mimas/panel/internal/server"
 	"github.com/1mishots/mimas/panel/internal/usage"
+	"github.com/1mishots/mimas/panel/internal/webui"
 )
 
 const maxBodyBytes = 16 << 10
@@ -46,9 +49,20 @@ type handler struct {
 	logger  *slog.Logger
 	web     web
 	class   Class
-	confirm confirmer
-	paths   *http.ServeMux      // route paths without methods: tells 405 from 404
-	methods map[string][]string // the methods of each route path
+	proxies []netip.Prefix // trusted proxies in front of this listener
+	allowed []netip.Prefix // the integration list; nil: not restricted
+	// attempts counts the attempt routes per client address; nil: no limit.
+	attempts *server.RateLimit
+	refused  func(limit string) // the thinned log of refused requests
+	// The bot's requests on a non-admin listener, per client address and
+	// per API token; nil: no limit.
+	addressRequests, tokenRequests *server.RateLimit
+	confirm                        confirmer
+	paths                          *http.ServeMux      // route paths without methods: tells 405 from 404
+	methods                        map[string][]string // the methods of each route path
+	// ui serves the web interface on the admin listener only (ADR-0022
+	// п. 2); nil elsewhere.
+	ui http.Handler
 }
 
 // New returns the /api/v1 handler. Every route is registered from the route
@@ -69,6 +83,9 @@ func newAPI(svc *auth.Service, pool *pgxpool.Pool, nodeStore *nodes.Store, logge
 		if !w.enabled() {
 			return nil, errors.New("the admin listener needs the admin origin")
 		}
+		if opts.TrustedProxies != nil || opts.AllowedIPs != nil {
+			return nil, errors.New("no proxy and no integration list on an admin listener")
+		}
 	case ClassIntegration:
 		if w.enabled() {
 			return nil, errors.New("the integration listener has no browser sessions")
@@ -76,8 +93,38 @@ func newAPI(svc *auth.Service, pool *pgxpool.Pool, nodeStore *nodes.Store, logge
 	default:
 		return nil, fmt.Errorf("unknown route class %d", opts.Class)
 	}
+	if opts.AllowedIPs != nil && opts.Class != ClassIntegration {
+		return nil, errors.New("the integration list is only for the integration listener")
+	}
+	if opts.LoginPerMinute < 0 || opts.IntegrationTokenPerMinute < 0 || opts.IntegrationAddressPerMinute < 0 {
+		return nil, errors.New("a rate must not be negative")
+	}
 	h := &handler{svc: svc, pool: pool, rights: entitlements.New(pool), nodes: nodeStore, cmds: commands.New(pool),
-		access: accessstate.New(pool), ledger: usage.New(pool), logger: logger, web: w, class: opts.Class, confirm: confirm}
+		access: accessstate.New(pool), ledger: usage.New(pool), logger: logger, web: w, class: opts.Class,
+		proxies: opts.TrustedProxies, allowed: opts.AllowedIPs, confirm: confirm}
+	if opts.Class == ClassAdmin {
+		h.ui = webui.Handler()
+	}
+	if opts.LoginPerMinute > 0 {
+		if h.attempts, err = server.NewRateLimit(opts.LoginPerMinute); err != nil {
+			return nil, err
+		}
+	}
+	if opts.IntegrationAddressPerMinute > 0 {
+		if h.addressRequests, err = server.NewRateLimit(opts.IntegrationAddressPerMinute); err != nil {
+			return nil, err
+		}
+	}
+	if opts.IntegrationTokenPerMinute > 0 {
+		if h.tokenRequests, err = server.NewRateLimit(opts.IntegrationTokenPerMinute); err != nil {
+			return nil, err
+		}
+	}
+	listener := opts.Listener
+	if listener == "" {
+		listener = "api"
+	}
+	h.refused = server.RefusalLog(logger, listener, time.Minute)
 	mux := http.NewServeMux()
 	h.paths = http.NewServeMux()
 	h.methods = map[string][]string{}
@@ -93,7 +140,7 @@ func newAPI(svc *auth.Service, pool *pgxpool.Pool, nodeStore *nodes.Store, logge
 	if opts.Class == ClassAdmin {
 		return h.secure(h.adminHost(mux)), nil
 	}
-	return h.secure(mux), nil
+	return h.secure(h.clientAddress(mux)), nil
 }
 
 type principalKey struct{}
@@ -154,6 +201,27 @@ func (h *handler) setup(w http.ResponseWriter, r *http.Request) {
 	}
 	h.logger.Info("first administrator created", "admin_id", admin.ID, "username", admin.Username)
 	reply(w, http.StatusCreated, map[string]string{"id": admin.ID, "username": admin.Username})
+}
+
+// recover spends a recovery token made on the host and sets the account's
+// new password (ADR-0026 п. 9): TOTP is reset and every session ends, so
+// the reply carries no session; the next login enrolls TOTP again.
+func (h *handler) recover(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		RecoveryToken string `json:"recovery_token"`
+		Password      string `json:"password"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		h.fail(w, "recovery", err)
+		return
+	}
+	username, err := h.svc.Recover(r.Context(), in.RecoveryToken, in.Password)
+	if err != nil {
+		h.fail(w, "recovery", err)
+		return
+	}
+	h.logger.Warn("administrator access recovered from the host", "username", username)
+	reply(w, http.StatusOK, map[string]string{"username": username})
 }
 
 // login issues a Bearer session (scripts) or, with "web": true, a browser
@@ -274,7 +342,7 @@ func (h *handler) listTokens(w http.ResponseWriter, r *http.Request) {
 	out := make([]map[string]any, 0, len(tokens))
 	for _, t := range tokens {
 		out = append(out, map[string]any{"id": t.ID, "name": t.Name, "scopes": t.Scopes, "created_at": t.CreatedAt.UTC(),
-			"expires_at": t.ExpiresAt.UTC(), "revoked_at": t.RevokedAt, "last_used_at": t.LastUsedAt})
+			"expires_at": t.ExpiresAt.UTC(), "revoked_at": t.RevokedAt, "last_used_at": t.LastUsedAt, "integration": t.Integration})
 	}
 	last := ""
 	if len(tokens) > 0 {
@@ -338,7 +406,8 @@ func reply(w http.ResponseWriter, status int, body any) {
 
 type statusRecorder struct {
 	http.ResponseWriter
-	status int
+	status      int
+	rateLimited bool
 }
 
 func (s *statusRecorder) WriteHeader(code int) {
@@ -351,15 +420,32 @@ func (s *statusRecorder) WriteHeader(code int) {
 // (found by the step 5c real-binary test).
 func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
 
+func omitRateLimitAccessLog(w http.ResponseWriter) {
+	for {
+		if rec, ok := w.(*statusRecorder); ok {
+			rec.rateLimited = true
+			return
+		}
+		wrapper, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			return
+		}
+		w = wrapper.Unwrap()
+	}
+}
+
 // AccessLog records method, path, status, duration and the correlation_id
 // of the reply only: never headers, the query string or the body, which may
-// carry credentials.
+// carry credentials. The rate limiter emits its own aggregated log.
 func AccessLog(logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		r, id := withCorrelation(r)
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
+		if rec.rateLimited {
+			return
+		}
 		logger.Info("http request", "method", r.Method, "path", r.URL.Path, "status", rec.status,
 			"duration_ms", time.Since(start).Milliseconds(), "correlation_id", id)
 	})

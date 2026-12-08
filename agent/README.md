@@ -14,6 +14,9 @@
 ADR-0021 (MIM-NODE-002, MIM-NODE-007). Сервис агента и исполнитель команд
 пока не подключены. Результаты проверок — [JOURNAL-REPORT.md](JOURNAL-REPORT.md).
 
+Проверка трёх SQLite-хранилищ на потерю питания в блочной модели Linux —
+[POWER-LOSS-REPORT.md](POWER-LOSS-REPORT.md). Там же команды воспроизведения.
+
 ## Жизненный цикл
 
 1. При первой установке явно вызвать `journal.Create(ctx, dir, identity)`.

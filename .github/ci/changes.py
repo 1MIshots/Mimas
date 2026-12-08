@@ -28,7 +28,7 @@ PANEL_SHARED = ("panel/migrations/", "panel/internal/dbtest/", "panel/internal/t
 
 # Panel packages that make the API the UI talks to: its routes, handlers,
 # errors, sessions, paging and settings.
-UI_CONTRACTS = tuple("panel/internal/%s/" % p for p in ("api", "httpapi", "auth", "config", "server", "page"))
+UI_CONTRACTS = tuple("panel/internal/%s/" % p for p in ("api", "httpapi", "auth", "config", "server", "page", "webui"))
 UI_PROJECT = "web/package.json"  # the UI exists once this file does
 
 # Spikes with checks of their own besides `go test`.

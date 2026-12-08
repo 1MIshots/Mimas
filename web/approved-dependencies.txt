@@ -1,0 +1,15 @@
+# Direct npm dependencies of web/ and the accepted ADR that approves each
+# (ADR-0022 п. 3). A new name needs a new accepted ADR first; tools/check_deps.py
+# refuses a name whose ADR is missing, not accepted or does not name it.
+react ADR-0022
+react-dom ADR-0022
+qrcode-generator ADR-0022
+typescript ADR-0022
+vite ADR-0022
+@vitejs/plugin-react ADR-0022
+vitest ADR-0022
+jsdom ADR-0022
+@testing-library/react ADR-0022
+axe-core ADR-0022
+@types/react ADR-0031
+@types/react-dom ADR-0031

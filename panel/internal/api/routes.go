@@ -9,19 +9,25 @@ import (
 
 	"github.com/1mishots/mimas/panel/internal/audit"
 	"github.com/1mishots/mimas/panel/internal/auth"
+	"github.com/1mishots/mimas/panel/internal/server"
 )
 
 // access says who may call a route (ADR-0023 п.2). The route table below is
 // the only place the server decides it; tests compare the table with their
 // own expectation and call every route with every role.
 type access struct {
-	public  bool        // no credential (setup, login)
+	public  bool        // no credential (setup, recovery, login)
+	attempt bool        // checks a secret a guesser could try: limited per client address first (ADR-0026 п. 12)
 	roles   []auth.Role // administrator sessions with one of these roles
 	tokens  string      // API tokens: "" none, anyToken every token, otherwise the scope required
 	confirm bool        // dangerous: needs a fresh TOTP confirmation of the session (п.16)
 	// stages a session may be in; nil is a full session only (ADR-0023
 	// п.10–11). A restricted session reaches only a route that lists its stage.
 	stages []auth.Stage
+	// adminListener: only a separate admin listener serves it, never the
+	// single A1 listener that faces the internet (ADR-0026 п. 9, Codex
+	// review #87).
+	adminListener bool
 }
 
 const anyToken = "*"
@@ -69,11 +75,12 @@ var (
 // password and TOTP (п.3, the last row of the matrix).
 func (h *handler) routes() []route {
 	return []route{
-		{"POST /api/v1/setup", ClassAdmin, access{public: true}, h.setup},
-		{"POST /api/v1/sessions", ClassAdmin, access{public: true}, h.login},
+		{"POST /api/v1/setup", ClassAdmin, access{public: true, attempt: true}, h.setup},
+		{"POST /api/v1/recovery", ClassAdmin, access{public: true, attempt: true, adminListener: true}, h.recover},
+		{"POST /api/v1/sessions", ClassAdmin, access{public: true, attempt: true}, h.login},
 		{"DELETE /api/v1/sessions/current", ClassAdmin, access{roles: everyRole, stages: everyStage}, h.logout},
-		{"POST /api/v1/sessions/current/second-factor", ClassAdmin, access{roles: everyRole, stages: secondFactor}, h.secondFactor},
-		{"POST /api/v1/sessions/current/confirmation", ClassAdmin, access{roles: everyRole}, h.confirmSession},
+		{"POST /api/v1/sessions/current/second-factor", ClassAdmin, access{roles: everyRole, stages: secondFactor, attempt: true}, h.secondFactor},
+		{"POST /api/v1/sessions/current/confirmation", ClassAdmin, access{roles: everyRole, attempt: true}, h.confirmSession},
 		{"GET /api/v1/whoami", ClassAdmin, access{roles: everyRole, stages: everyStage}, h.whoami},
 		{"GET /api/v1/whoami", ClassIntegration, access{tokens: anyToken}, h.whoami},
 		{"PUT /api/v1/me/password", ClassAdmin, access{roles: everyRole}, h.changePassword},
@@ -90,7 +97,12 @@ func (h *handler) routes() []route {
 		{"DELETE /api/v1/api-tokens/{id}", ClassAdmin, access{roles: administrators, confirm: true}, h.revokeToken},
 		{"GET /api/v1/users", ClassAdmin, access{roles: everyRole}, h.listUsers},
 		{"GET /api/v1/users", ClassIntegration, access{tokens: auth.ScopeUsersRead}, h.listUsers},
+		{"GET /api/v1/admin/integrations/{integration}/entitlements", ClassAdmin, access{roles: everyRole}, h.listAdminEntitlements},
+		{"GET /api/v1/admin/integrations/{integration}/entitlements/{external_id}", ClassAdmin, access{roles: everyRole}, h.getAdminEntitlement},
+		{"GET /api/v1/admin/integrations/{integration}/entitlements/{external_id}/usage", ClassAdmin, access{roles: everyRole}, h.adminEntitlementUsage},
 		{"GET /api/v1/audit", ClassAdmin, access{roles: everyRole}, h.listAudit},
+		{"GET /api/v1/alerts", ClassAdmin, access{roles: everyRole}, h.listAlerts},
+		{"POST /api/v1/alerts/{id}/acknowledge", ClassAdmin, access{roles: administrators}, h.acknowledgeAlert},
 		{"POST /api/v1/audit/export", ClassAdmin, access{roles: administrators, confirm: true}, h.exportAudit},
 		{"PUT /api/v1/entitlements/{external_id}", ClassIntegration, access{tokens: auth.ScopeEntitlementsWrite}, h.putEntitlement},
 		{"GET /api/v1/entitlements/{external_id}", ClassIntegration, access{tokens: auth.ScopeEntitlementsRead}, h.getEntitlement},
@@ -109,11 +121,14 @@ func (h *handler) routes() []route {
 
 // table returns the routes a listener of the class serves. The single A1
 // listener serves a pattern both classes have as one route that admits
-// either's callers.
+// either's callers, and not the routes only an admin listener serves.
 func (h *handler) table(class Class) []route {
 	var routes []route
 	index := map[string]int{}
 	for _, rt := range h.routes() {
+		if class == ClassAll && rt.adminListener {
+			continue
+		}
 		if class != ClassAll {
 			if rt.class == class {
 				routes = append(routes, rt)
@@ -135,6 +150,7 @@ func (h *handler) table(class Class) []route {
 			merged.tokens = rt.tokens
 		}
 		merged.public = merged.public || rt.public
+		merged.attempt = merged.attempt || rt.attempt
 		merged.confirm = merged.confirm || rt.confirm
 	}
 	return routes
@@ -179,12 +195,20 @@ type confirmer interface {
 	Confirmed(ctx context.Context, p auth.Principal) (bool, error)
 }
 
-// guard checks, in order: who calls (401), the session's stage (403
+// guard checks, in order: the attempts of the client address on a route
+// that checks a secret (429), who calls (401), the session's stage (403
 // second_factor_required or totp_enrollment_required), whether the route
 // allows that role or token (403 forbidden), and a confirmation for a
 // dangerous route (403 confirmation_required). Nothing runs before all pass.
 func (h *handler) guard(rt route) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if rt.attempt && h.attempts != nil {
+			if wait := h.attempts.Take(server.AddressKey(requestAddress(r))); wait > 0 {
+				h.refused("login")
+				h.fail(w, "rate", rateLimited{wait, "login attempts from this address"})
+				return
+			}
+		}
 		if rt.public {
 			rt.handle(w, r)
 			return
@@ -193,6 +217,15 @@ func (h *handler) guard(rt route) http.Handler {
 		if err != nil {
 			h.fail(w, "authenticate", err)
 			return
+		}
+		// The bot's requests are counted per token once the token is known
+		// (ADR-0026 п. 12); an unknown token spends nothing of a real one.
+		if p.Kind == auth.KindAPI && h.tokenRequests != nil {
+			if wait := h.tokenRequests.Take(p.CredentialID); wait > 0 {
+				h.refused("token")
+				h.fail(w, "rate", rateLimited{wait, "requests with this API token"})
+				return
+			}
 		}
 		if !rt.stageAllowed(p) {
 			h.fail(w, "access", auth.StageError(p.Stage))
@@ -224,8 +257,15 @@ func (h *handler) guard(rt route) http.Handler {
 }
 
 // notFound answers every other path or method with a catalogued error:
-// 405 with Allow for a known path, 404 otherwise.
+// 405 with Allow for a known path, 404 otherwise. On the admin listener a
+// GET or HEAD outside /api/ is the web interface instead (ADR-0022 п. 2): it
+// needs no credential and routes itself; the API keeps its JSON errors.
 func (h *handler) notFound(w http.ResponseWriter, r *http.Request) {
+	if h.ui != nil && (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
+		r.URL.Path != "/api" && !strings.HasPrefix(r.URL.Path, "/api/") {
+		h.ui.ServeHTTP(w, r)
+		return
+	}
 	if _, path := h.paths.Handler(r); path != "" {
 		w.Header().Set("Allow", strings.Join(h.methods[path], ", "))
 		h.fail(w, "route", errMethod)

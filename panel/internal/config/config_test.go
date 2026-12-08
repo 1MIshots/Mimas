@@ -123,7 +123,7 @@ func TestLoadRequiresEOFWithOnlyTrailingWhitespace(t *testing.T) {
 func TestListenMustBeAnExplicitHostAndPort(t *testing.T) {
 	dir := t.TempDir()
 	secret := write(t, dir, "database-url", dsn, 0o600)
-	for _, listen := range []string{"", "8080", ":8080", "127.0.0.1:", "127.0.0.1:0", "127.0.0.1:70000", "127.0.0.1:http"} {
+	for _, listen := range []string{"", "8080", ":8080", "127.0.0.1:", "127.0.0.1:0", "127.0.0.1:70000", "127.0.0.1:http", "127.0.0.1:08080", "127.0.0.1:+8080"} {
 		body := fmt.Sprintf(`{"listen":%q,"database_url_file":%q,"authorization_lease_ttl":"1h"}`, listen, secret)
 		if _, err := Load(write(t, dir, "panel.json", body, 0o600)); err == nil {
 			t.Fatalf("listen %q accepted", listen)

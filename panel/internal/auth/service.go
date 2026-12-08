@@ -174,6 +174,8 @@ type APITokenInfo struct {
 	ExpiresAt  time.Time
 	RevokedAt  *time.Time
 	LastUsedAt *time.Time
+	// Integration whose rights the token reads or writes; nil without one.
+	Integration *string
 }
 
 // Service implements ADR-0017 on PostgreSQL. All times come from the
@@ -725,7 +727,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Principal, er
 				AND t.revoked_at IS NULL AND t.expires_at > now()
 			RETURNING t.id, a.id, a.username, t.name, t.scopes, coalesce(t.integration, '')`, digest(token)).Scan(
 			&p.CredentialID, &p.AdminID, &p.Username, &p.Name, &p.Scopes, &p.Integration)
-	default: // a setup token is never a bearer credential
+	default: // a setup or recovery token is never a bearer credential
 		return Principal{}, ErrUnauthenticated
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -865,7 +867,7 @@ func (s *Service) ListAPITokens(ctx context.Context, p Principal, after string, 
 			return nil, fmt.Errorf("%w: after must be a token id", ErrInvalidPage)
 		}
 	}
-	rows, err := s.pool.Query(ctx, `SELECT id, name, scopes, created_at, expires_at, revoked_at, last_used_at
+	rows, err := s.pool.Query(ctx, `SELECT id, name, scopes, created_at, expires_at, revoked_at, last_used_at, integration
 		FROM mimas.api_tokens WHERE $1 = '' OR (created_at, id) > (SELECT created_at, id FROM mimas.api_tokens WHERE id::text = $1)
 		ORDER BY created_at, id LIMIT $2`, after, limit)
 	if err != nil {
@@ -873,7 +875,7 @@ func (s *Service) ListAPITokens(ctx context.Context, p Principal, after string, 
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (APITokenInfo, error) {
 		var i APITokenInfo
-		err := row.Scan(&i.ID, &i.Name, &i.Scopes, &i.CreatedAt, &i.ExpiresAt, &i.RevokedAt, &i.LastUsedAt)
+		err := row.Scan(&i.ID, &i.Name, &i.Scopes, &i.CreatedAt, &i.ExpiresAt, &i.RevokedAt, &i.LastUsedAt, &i.Integration)
 		return i, err
 	})
 }

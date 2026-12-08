@@ -1,0 +1,396 @@
+/* Monochrome light and dark themes (§14.5, ADR-0022 п. 5). Status is never
+   told by colour alone; text is at least 13 px. */
+:root,
+:root[data-theme="light"] {
+  --bg: #ffffff;
+  --fg: #111111;
+  --muted: #4a4a4a;
+  --line: #8a8a8a;
+  --panel: #f2f2f2;
+  --focus: #000000;
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --bg: #111111;
+  --fg: #f2f2f2;
+  --muted: #c4c4c4;
+  --line: #8a8a8a;
+  --panel: #1e1e1e;
+  --focus: #ffffff;
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] {
+    --bg: #111111;
+    --fg: #f2f2f2;
+    --muted: #c4c4c4;
+    --line: #8a8a8a;
+    --panel: #1e1e1e;
+    --focus: #ffffff;
+    color-scheme: dark;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.brand {
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.prefs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+}
+
+main {
+  max-width: 34rem;
+  margin: 32px auto;
+  padding: 0 20px;
+}
+
+h1 {
+  font-size: 22px;
+  margin: 0 0 16px;
+}
+
+h1:focus {
+  outline: none;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 14px;
+}
+
+label {
+  font-size: 14px;
+}
+
+input,
+select,
+button {
+  font: inherit;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 8px 10px;
+}
+
+select {
+  padding: 4px 6px;
+  font-size: 13px;
+}
+
+button {
+  cursor: pointer;
+  background: var(--fg);
+  color: var(--bg);
+  border-color: var(--fg);
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+button.link {
+  background: none;
+  color: var(--fg);
+  border: none;
+  padding: 0;
+  text-decoration: underline;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.note {
+  border: 1px solid var(--line);
+  border-left-width: 6px;
+  background: var(--panel);
+  padding: 8px 12px;
+  margin: 0 0 14px;
+}
+
+.note p {
+  margin: 4px 0;
+}
+
+/* Errors differ by the thick dashed border and the role, not by colour. */
+.note-error {
+  border-style: dashed;
+  border-left-style: solid;
+}
+
+.qr {
+  display: block;
+  width: 200px;
+  height: 200px;
+  image-rendering: pixelated;
+  background: #ffffff;
+  padding: 8px;
+  margin: 0 0 12px;
+}
+
+.secret,
+.codes code {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 15px;
+  word-break: break-all;
+}
+
+.codes {
+  columns: 2;
+  padding-left: 1.5em;
+}
+
+main.wide {
+  max-width: 64rem;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+/* The signed-in frame: the menu and who is signed in. */
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  margin: 0 0 20px;
+}
+
+.bar ul {
+  display: flex;
+  gap: 4px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+button.tab {
+  background: none;
+  color: var(--fg);
+  border: none;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  padding: 8px 12px;
+}
+
+/* The open section is marked by a thick underline and bold text, not colour. */
+button.tab[aria-current="page"] {
+  border-bottom-color: var(--fg);
+  font-weight: 700;
+}
+
+.who {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 14px;
+}
+
+h2 {
+  font-size: 18px;
+  margin: 0 0 10px;
+}
+
+.block {
+  border-top: 1px solid var(--line);
+  padding: 14px 0 4px;
+  margin: 0 0 10px;
+}
+
+.alerts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.alert {
+  border: 1px solid var(--line);
+  border-left-width: 6px;
+  padding: 6px 12px 10px;
+  margin: 0 0 10px;
+}
+
+.alert p {
+  margin: 4px 0;
+}
+
+/* Severity is the word in the badge; the border only repeats it. */
+.alert-critical {
+  border-left-style: double;
+  border-left-width: 9px;
+}
+
+.alert-warning {
+  border-left-style: dashed;
+}
+
+.badge {
+  display: inline-block;
+  border: 1px solid var(--fg);
+  border-radius: 3px;
+  padding: 0 6px;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+/* A warning: a double left border and bold text, not a colour. */
+.note-warn {
+  border-left-style: double;
+  border-left-width: 9px;
+  font-weight: 600;
+}
+
+/* The parts of Settings: the same marks as the main menu. */
+.parts ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+fieldset {
+  border: 1px solid var(--line);
+  margin: 0 0 14px;
+  padding: 8px 12px;
+}
+
+.check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 4px 0;
+}
+
+.counts {
+  padding-left: 1.2em;
+}
+
+button.big {
+  font-size: 17px;
+  padding: 12px 20px;
+}
+
+form.inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-end;
+  margin: 0 0 16px;
+}
+
+form.inline .field {
+  margin: 0;
+}
+
+.fresh {
+  font-size: 13px;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0 0 12px;
+}
+
+caption {
+  text-align: left;
+  font-weight: 600;
+  padding: 0 0 6px;
+}
+
+th,
+td {
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  padding: 6px 8px;
+  vertical-align: top;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin: 0 0 16px;
+}
+
+.facts dd {
+  margin: 0;
+}
+
+h3 {
+  font-size: 16px;
+  margin: 4px 0 8px;
+}
+
+details summary {
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+pre {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 13px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  margin: 6px 0 0;
+}
+
+/* Long identifiers (UUID) wrap instead of widening the table. */
+code.id {
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.export {
+  margin: 0 0 16px;
+}

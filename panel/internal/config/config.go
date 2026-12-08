@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"runtime"
 	"strconv"
@@ -44,8 +45,15 @@ const (
 	DefaultMaxConnections        = 512
 	DefaultControlMaxConnections = 1024 // one long-lived connection per node
 	DefaultAdminMaxConnections   = 64   // one administrator's browser through a tunnel
-	MinMaxConnections            = 16
-	MaxMaxConnections            = 65536
+	// DefaultAdminMaxPerAddress bounds one address on the direct admin way;
+	// a browser needs a few connections. The tunnel has no per-address bound:
+	// every tunnel connection comes from the loopback address.
+	DefaultAdminMaxPerAddress = 16
+	// MaxAllowedIPs bounds admin.allowed_ips: it is a short list of the
+	// administrator's own addresses, checked on every connection.
+	MaxAllowedIPs     = 64
+	MinMaxConnections = 16
+	MaxMaxConnections = 65536
 )
 
 // Connections bound the connections one listener holds at once.
@@ -67,9 +75,19 @@ type Config struct {
 	Admin                 *Admin      // nil: the admin routes stay on `listen` (A1)
 	Backup                *Backup     // nil: backup has not been configured
 	AuditRetentionDays    int
+	// LoginPerMinute bounds setup, login and the TOTP code steps for each
+	// client address on each listener that serves them (ADR-0026 п. 12).
+	LoginPerMinute int
+	// IntegrationTokenPerMinute and IntegrationAddressPerMinute bound the
+	// requests to `listen` for each API token and each client address
+	// (ADR-0026 п. 12).
+	IntegrationTokenPerMinute   int
+	IntegrationAddressPerMinute int
 	// WebOrigins are the admin UI origins for browser sessions (ADR-0023);
 	// the API validates them when serve starts. Empty: no cookie sessions.
 	WebOrigins         []string
+	trustedProxies     []netip.Prefix
+	integrationAllowed []netip.Prefix
 	databaseURL        secret // the application role (serve)
 	migrateDatabaseURL secret // the owner of the schema (migrate)
 }
@@ -107,7 +125,14 @@ type Admin struct {
 	TunnelListen string `json:"tunnel_listen"`
 	TLSCertFile  string `json:"tls_cert_file"`
 	TLSKeyFile   string `json:"tls_key_file"`
-	// Connection limits of the admin listener; parsing fills the defaults.
+	// HTTPSListen is the optional direct way (ADR-0026 п. 1, 5): an external
+	// address with the same certificate, open only to AllowedIPs (single
+	// addresses or CIDR prefixes). The tunnel stays whatever is set here.
+	HTTPSListen string   `json:"https_listen,omitempty"`
+	AllowedIPs  []string `json:"allowed_ips,omitempty"`
+	allowed     []netip.Prefix
+	// Connection limits of each admin listener; parsing fills the defaults.
+	// The per-address bound applies to the direct way only.
 	MaxConnections           *int `json:"max_connections,omitempty"`
 	MaxConnectionsPerAddress *int `json:"max_connections_per_address,omitempty"`
 }
@@ -115,13 +140,23 @@ type Admin struct {
 // Origin is the address of the admin UI in the browser:
 // https://<hostname>:<tunnel port>, without the port when it is 443. The SSH
 // tunnel forwards the same port on the administrator's computer.
-func (a Admin) Origin() string {
-	_, port, _ := net.SplitHostPort(a.TunnelListen)
+func (a Admin) Origin() string { return a.origin(a.TunnelListen) }
+
+// HTTPSOrigin is the address of the admin UI on the direct way:
+// https://<hostname>, with the port of https_listen unless it is 443.
+func (a Admin) HTTPSOrigin() string { return a.origin(a.HTTPSListen) }
+
+func (a Admin) origin(listen string) string {
+	_, port, _ := net.SplitHostPort(listen)
 	if port == "443" {
 		return "https://" + a.Hostname
 	}
 	return "https://" + net.JoinHostPort(a.Hostname, port)
 }
+
+// AllowedPrefixes returns admin.allowed_ips as prefixes (a single address is
+// a /32 or /128 prefix); nil without the direct way.
+func (a Admin) AllowedPrefixes() []netip.Prefix { return a.allowed }
 
 // Connections returns the connection limits of the admin listener.
 func (a Admin) Connections() Connections {
@@ -134,6 +169,57 @@ func (a Admin) Connections() Connections {
 	}
 	return limits
 }
+
+// Integration configures the bot's side of `listen` (ADR-0026 п. 6).
+type Integration struct {
+	// AllowedIPs bound the client addresses of the integration routes; empty
+	// leaves them unrestricted (a token is required either way).
+	AllowedIPs []string `json:"allowed_ips"`
+}
+
+// Bounds of rate_limits.login_per_minute: enough for a person who mistypes
+// and retries, far below a password guesser's pace.
+const (
+	DefaultLoginPerMinute = 10
+	MaxLoginPerMinute     = 600
+)
+
+// Defaults of the bot's rates on `listen`: well above a bot's sync (50 a
+// second for one token), low enough that a flood stays a trickle of
+// database work. A whole proxy counts as one address without
+// trusted_proxies.
+const (
+	DefaultIntegrationTokenPerMinute   = 3000
+	DefaultIntegrationAddressPerMinute = 6000
+	MaxIntegrationPerMinute            = 600000
+)
+
+// rateSettings is the rate_limits block (ADR-0026 п. 12).
+type rateSettings struct {
+	LoginPerMinute              *int `json:"login_per_minute"`
+	IntegrationTokenPerMinute   *int `json:"integration_token_per_minute"`
+	IntegrationAddressPerMinute *int `json:"integration_address_per_minute"`
+}
+
+// integrationRate applies the default and the bounds of one of the bot's
+// rates.
+func integrationRate(name string, value *int, fallback int) (int, error) {
+	if value == nil {
+		return fallback, nil
+	}
+	if *value < 1 || *value > MaxIntegrationPerMinute {
+		return 0, fmt.Errorf("settings: rate_limits.%s must be between 1 and %d", name, MaxIntegrationPerMinute)
+	}
+	return *value, nil
+}
+
+// TrustedProxies are the proxies (Nginx) whose X-Forwarded-For names the
+// client on `listen` (ADR-0026 п. 7); nil: no proxy is trusted.
+func (c Config) TrustedProxies() []netip.Prefix { return c.trustedProxies }
+
+// IntegrationAllowed are the client addresses the integration routes
+// accept; nil: not restricted.
+func (c Config) IntegrationAllowed() []netip.Prefix { return c.integrationAllowed }
 
 // Backup has only public age recipients; decryption identities stay off-panel.
 // Serve accepts an incomplete recipient list so an operator can still log in
@@ -175,19 +261,22 @@ func (c Config) GoString() string {
 }
 
 type settings struct {
-	KEKFile               string   `json:"kek_file"`
-	Listen                string   `json:"listen"`
-	DatabaseURLFile       string   `json:"database_url_file"`
-	MigrateURLFile        string   `json:"migrate_database_url_file"`
-	AuthorizationLeaseTTL string   `json:"authorization_lease_ttl"`
-	AuditRetentionDays    *int     `json:"audit_retention_days"`
-	ShutdownTimeout       string   `json:"shutdown_timeout"`
-	Control               *Control `json:"control"`
-	Admin                 *Admin   `json:"admin"`
-	Backup                *Backup  `json:"backup"`
-	WebOrigins            []string `json:"web_origins"`
-	MaxConnections        *int     `json:"max_connections"`
-	MaxConnectionsPerAddr *int     `json:"max_connections_per_address"`
+	KEKFile               string        `json:"kek_file"`
+	Listen                string        `json:"listen"`
+	DatabaseURLFile       string        `json:"database_url_file"`
+	MigrateURLFile        string        `json:"migrate_database_url_file"`
+	AuthorizationLeaseTTL string        `json:"authorization_lease_ttl"`
+	AuditRetentionDays    *int          `json:"audit_retention_days"`
+	ShutdownTimeout       string        `json:"shutdown_timeout"`
+	Control               *Control      `json:"control"`
+	Admin                 *Admin        `json:"admin"`
+	TrustedProxies        []string      `json:"trusted_proxies"`
+	Integration           *Integration  `json:"integration"`
+	RateLimits            *rateSettings `json:"rate_limits"`
+	Backup                *Backup       `json:"backup"`
+	WebOrigins            []string      `json:"web_origins"`
+	MaxConnections        *int          `json:"max_connections"`
+	MaxConnectionsPerAddr *int          `json:"max_connections_per_address"`
 }
 
 // Load reads the settings for `serve` and the other commands that work as
@@ -305,15 +394,62 @@ func parseSettings(path string) (Config, settings, error) {
 		if err := validateAdmin(*s.Admin); err != nil {
 			return Config{}, settings{}, err
 		}
+		allowed, err := allowedPrefixes(*s.Admin)
+		if err != nil {
+			return Config{}, settings{}, err
+		}
+		s.Admin.allowed = allowed
 		if len(s.WebOrigins) != 0 {
 			return Config{}, settings{}, errors.New("settings: web_origins must be empty with an admin block: the admin origin follows from admin.hostname (ADR-0026)")
 		}
-		limits, err := connectionLimits(s.Admin.MaxConnections, s.Admin.MaxConnectionsPerAddress, DefaultAdminMaxConnections)
+		perAddress := s.Admin.MaxConnectionsPerAddress
+		if perAddress == nil {
+			byDefault := DefaultAdminMaxPerAddress
+			perAddress = &byDefault
+		}
+		limits, err := connectionLimits(s.Admin.MaxConnections, perAddress, DefaultAdminMaxConnections)
 		if err != nil {
 			return Config{}, settings{}, fmt.Errorf("settings: admin: %w", err)
 		}
 		s.Admin.MaxConnections, s.Admin.MaxConnectionsPerAddress = &limits.Max, &limits.MaxPerAddress
 		cfg.Admin = s.Admin
+	}
+	proxies, err := prefixList("trusted_proxies", s.TrustedProxies)
+	if err != nil {
+		return Config{}, settings{}, err
+	}
+	cfg.trustedProxies = proxies
+	cfg.LoginPerMinute = DefaultLoginPerMinute
+	if s.RateLimits != nil && s.RateLimits.LoginPerMinute != nil {
+		cfg.LoginPerMinute = *s.RateLimits.LoginPerMinute
+	}
+	if cfg.LoginPerMinute < 1 || cfg.LoginPerMinute > MaxLoginPerMinute {
+		return Config{}, settings{}, fmt.Errorf("settings: rate_limits.login_per_minute must be between 1 and %d", MaxLoginPerMinute)
+	}
+	var rates rateSettings
+	if s.RateLimits != nil {
+		rates = *s.RateLimits
+	}
+	tokenRate, err := integrationRate("integration_token_per_minute", rates.IntegrationTokenPerMinute, DefaultIntegrationTokenPerMinute)
+	if err != nil {
+		return Config{}, settings{}, err
+	}
+	addressRate, err := integrationRate("integration_address_per_minute", rates.IntegrationAddressPerMinute, DefaultIntegrationAddressPerMinute)
+	if err != nil {
+		return Config{}, settings{}, err
+	}
+	cfg.IntegrationTokenPerMinute, cfg.IntegrationAddressPerMinute = tokenRate, addressRate
+	if s.Integration != nil {
+		// Without an admin block `listen` serves the administrator too, and
+		// the bot's list would cut the administrator off.
+		if s.Admin == nil {
+			return Config{}, settings{}, errors.New("settings: integration needs an admin block (ADR-0026 п. 6)")
+		}
+		allowed, err := prefixList("integration.allowed_ips", s.Integration.AllowedIPs)
+		if err != nil {
+			return Config{}, settings{}, err
+		}
+		cfg.integrationAllowed = allowed
 	}
 	if s.Backup != nil {
 		if s.Backup.RetentionDays == 0 {
@@ -335,6 +471,11 @@ func validateListen(listen string) error {
 	number, err := strconv.Atoi(port)
 	if err != nil || number < 1 || number > 65535 {
 		return errors.New("settings: listen port must be 1-65535")
+	}
+	// The port is also part of the admin address the browser sends, and a
+	// browser writes 0443 as 443 (issue #69): only the plain form.
+	if strconv.Itoa(number) != port {
+		return errors.New("settings: listen port must be a plain number without leading zeros or a sign")
 	}
 	return nil
 }
@@ -395,6 +536,85 @@ func validateAdmin(a Admin) error {
 		return errors.New("settings: admin: tls_cert_file and tls_key_file are required")
 	}
 	return nil
+}
+
+// allowedPrefixes checks the direct way: https_listen and a non-empty
+// allowed_ips come together (an empty list would leave the direct way open
+// to nobody, a missing one to everybody), and no entry admits every address.
+func allowedPrefixes(a Admin) ([]netip.Prefix, error) {
+	if a.HTTPSListen == "" {
+		if len(a.AllowedIPs) != 0 {
+			return nil, errors.New("settings: admin: allowed_ips is only for https_listen")
+		}
+		return nil, nil
+	}
+	if err := validateListen(a.HTTPSListen); err != nil {
+		return nil, fmt.Errorf("admin: https_listen: %w", err)
+	}
+	if a.HTTPSListen == a.TunnelListen {
+		return nil, errors.New("settings: admin: https_listen must differ from tunnel_listen")
+	}
+	if len(a.AllowedIPs) == 0 || len(a.AllowedIPs) > MaxAllowedIPs {
+		return nil, fmt.Errorf("settings: admin: https_listen needs allowed_ips with 1-%d addresses (ADR-0026 п. 5)", MaxAllowedIPs)
+	}
+	prefixes := make([]netip.Prefix, 0, len(a.AllowedIPs))
+	for _, entry := range a.AllowedIPs {
+		prefix, err := parsePrefix(entry)
+		if err != nil {
+			return nil, fmt.Errorf("settings: admin: allowed_ips: %q: %w", entry, err)
+		}
+		prefixes = append(prefixes, prefix)
+	}
+	return prefixes, nil
+}
+
+// prefixList parses a short list of addresses or CIDR prefixes; an empty
+// list is nil.
+func prefixList(name string, entries []string) ([]netip.Prefix, error) {
+	if len(entries) > MaxAllowedIPs {
+		return nil, fmt.Errorf("settings: %s: at most %d addresses", name, MaxAllowedIPs)
+	}
+	var prefixes []netip.Prefix
+	for _, entry := range entries {
+		prefix, err := parsePrefix(entry)
+		if err != nil {
+			return nil, fmt.Errorf("settings: %s: %q: %w", name, entry, err)
+		}
+		prefixes = append(prefixes, prefix)
+	}
+	return prefixes, nil
+}
+
+// parsePrefix reads an address (a /32 or /128 prefix) or a CIDR prefix
+// without host bits; an IPv4 address written as IPv6 becomes IPv4.
+func parsePrefix(entry string) (netip.Prefix, error) {
+	var prefix netip.Prefix
+	if strings.Contains(entry, "/") {
+		p, err := netip.ParsePrefix(entry)
+		if err != nil {
+			return netip.Prefix{}, errors.New("not an address or a CIDR prefix")
+		}
+		if p.Masked() != p {
+			return netip.Prefix{}, errors.New("the prefix has host bits set")
+		}
+		prefix = p
+	} else {
+		ip, err := netip.ParseAddr(entry)
+		if err != nil || ip.Zone() != "" {
+			return netip.Prefix{}, errors.New("not an address or a CIDR prefix")
+		}
+		prefix = netip.PrefixFrom(ip, ip.BitLen())
+	}
+	if prefix.Addr().Is4In6() {
+		if prefix.Bits() < 96 {
+			return netip.Prefix{}, errors.New("an IPv4-mapped prefix must be /96 or longer")
+		}
+		prefix = netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-96)
+	}
+	if prefix.Bits() == 0 {
+		return netip.Prefix{}, errors.New("a prefix that admits every address is not a list")
+	}
+	return prefix, nil
 }
 
 func validHostname(name string) bool {

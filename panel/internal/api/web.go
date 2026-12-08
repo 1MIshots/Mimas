@@ -1,12 +1,15 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 
 	"github.com/1mishots/mimas/panel/internal/auth"
+	"github.com/1mishots/mimas/panel/internal/server"
 )
 
 // Options configures the API.
@@ -20,6 +23,24 @@ type Options struct {
 	// Class is the routes this handler serves (ADR-0026 п. 2): ClassAll on
 	// the single A1 listener, or one listener's class.
 	Class Class
+	// TrustedProxies name the proxies whose X-Forwarded-For gives the
+	// client's address (ADR-0026 п. 7); not on an admin listener, which has
+	// no proxy in front.
+	TrustedProxies []netip.Prefix
+	// AllowedIPs bound the client addresses of the integration listener
+	// (integration.allowed_ips, ADR-0026 п. 6); nil: not restricted.
+	AllowedIPs []netip.Prefix
+	// LoginPerMinute bounds setup, login and the TOTP code steps for each
+	// client address (ADR-0026 п. 12); 0 leaves them unlimited, which only
+	// tests use: serve always passes rate_limits.login_per_minute.
+	LoginPerMinute int
+	// IntegrationTokenPerMinute and IntegrationAddressPerMinute bound the
+	// requests to a non-admin listener for each API token and each client
+	// address (ADR-0026 п. 12); 0 leaves them unlimited (tests only).
+	IntegrationTokenPerMinute   int
+	IntegrationAddressPerMinute int
+	// Listener names this listener in the log of refused requests.
+	Listener string
 }
 
 // sessionCookieName: the __Host- prefix makes the browser keep the cookie
@@ -156,6 +177,56 @@ func (h *handler) adminHost(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+type clientAddressKey struct{}
+
+// clientAddress finds who sends the request (through trusted proxies) and
+// checks the integration list before anything else: routing, the token and
+// the password never see a refused request (ADR-0026 п. 6–7). The address
+// stays in the request context for the rate limits of step 10в-3.
+func (h *handler) clientAddress(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		address, err := server.ClientAddress(r, h.proxies)
+		if err != nil {
+			h.fail(w, "address", errForwardedFor)
+			return
+		}
+		if h.allowed != nil && !contains(h.allowed, address) {
+			h.fail(w, "address", errAddressNotAllowed)
+			return
+		}
+		// Counted before any token is looked up: a flood with made-up
+		// tokens costs no database work past the limit.
+		if h.addressRequests != nil {
+			if wait := h.addressRequests.Take(server.AddressKey(address)); wait > 0 {
+				h.refused("address")
+				h.fail(w, "rate", rateLimited{wait, "requests from this address"})
+				return
+			}
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), clientAddressKey{}, address)))
+	})
+}
+
+// requestAddress is the client address of r: the one clientAddress found
+// behind the trusted proxies, otherwise the peer of the connection (an
+// admin listener has no proxy in front).
+func requestAddress(r *http.Request) netip.Addr {
+	if address, ok := r.Context().Value(clientAddressKey{}).(netip.Addr); ok {
+		return address
+	}
+	peer, _ := netip.ParseAddrPort(r.RemoteAddr)
+	return peer.Addr().Unmap()
+}
+
+func contains(prefixes []netip.Prefix, ip netip.Addr) bool {
+	for _, p := range prefixes {
+		if p.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 func setSessionCookie(w http.ResponseWriter, token string) {

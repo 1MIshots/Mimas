@@ -354,12 +354,15 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      # The UI project (ADR-0022, A2) provides web/.node-version and
-      # web/check.sh: install from the lockfile, build, tests and automated
-      # accessibility checks. Without them this job fails, never passes.
+      # web/check.sh (ADR-0022): dependency checks, install from the lockfile
+      # with scripts off, types, tests, axe-core, mutations, the build, and the
+      # panel built with the real UI embedded (Go, -tags webui).
       - uses: actions/setup-node@v4
         with:
           node-version-file: web/.node-version
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
       - name: UI build, tests and accessibility checks
         run: bash web/check.sh
 

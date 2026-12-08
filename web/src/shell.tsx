@@ -17,7 +17,8 @@ type View =
   | { page: "settings" };
 type Section = "dashboard" | "users" | "nodes" | "settings";
 
-export function Shell({ me, onLogout }: { me: WhoAmI; onLogout: () => void }) {
+/** onEnded: the panel ended this session (the caller changed their own account). */
+export function Shell({ me, onLogout, onEnded }: { me: WhoAmI; onLogout: () => void; onEnded: () => void }) {
   const t = useT();
   const [view, setView] = useState<View>({ page: "dashboard" });
   const section: Section = view.page === "node" ? "nodes" : view.page;
@@ -61,7 +62,7 @@ export function Shell({ me, onLogout }: { me: WhoAmI; onLogout: () => void }) {
         {view.page === "node" && (
           <NodeCard node={view.node} role={me.role} onBack={() => setView({ page: "nodes", focusNew: false })} />
         )}
-        {view.page === "settings" && <SettingsScreen role={me.role} />}
+        {view.page === "settings" && <SettingsScreen me={me} onEnded={onEnded} />}
       </section>
     </div>
   );

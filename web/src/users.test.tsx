@@ -23,12 +23,19 @@ afterEach(() => {
 const quiet = {
   "GET /api/v1/alerts": [{ status: 200, body: { alerts: [], next_after: null } }],
   "GET /api/v1/nodes": [{ status: 200, body: { nodes: [], ca_fingerprint: "", next_after: null } }],
+  "GET /api/v1/me/totp": [{ status: 200, body: { enabled: true, recovery_codes_left: 10 } }],
 };
 
 async function open(section: string) {
   const menu = await screen.findByRole("navigation", { name: "Разделы" });
   fireEvent.click(within(menu).getByRole("button", { name: section }));
   await screen.findByRole("heading", { name: section, level: 1 });
+}
+
+async function openAudit() {
+  await open("Настройки");
+  const parts = screen.getByRole("navigation", { name: "Разделы настроек" });
+  fireEvent.click(within(parts).getByRole("button", { name: "Журнал аудита" }));
 }
 
 const right = (over: Record<string, unknown>) => ({
@@ -157,7 +164,7 @@ describe("audit log", () => {
     }));
     render(<App />);
     await signIn();
-    await open("Настройки");
+    await openAudit();
     const table = await screen.findByRole("table", { name: "Журнал аудита" });
     await within(table).findByText("node.create");
     expect(within(table).getAllByText("Администратор").length).toBe(1);
@@ -200,7 +207,7 @@ describe("audit log", () => {
     }));
     render(<App />);
     await signIn();
-    await open("Настройки");
+    await openAudit();
     fireEvent.click(await screen.findByRole("button", { name: "Скачать журнал (NDJSON)" }));
     const code = await screen.findByLabelText(/Код из приложения/);
     expect(screen.getByText(/Нужно свежее подтверждение/)).toBeTruthy();
@@ -230,7 +237,7 @@ describe("audit log", () => {
     }));
     render(<App />);
     await signIn();
-    await open("Настройки");
+    await openAudit();
     await screen.findByText(/Записей в журнале нет/);
     fireEvent.click(screen.getByRole("button", { name: "Скачать журнал (NDJSON)" }));
     fireEvent.change(await screen.findByLabelText(/Код из приложения/), { target: { value: "000000" } });

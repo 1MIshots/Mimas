@@ -3,7 +3,7 @@
 // no layout, so axe cannot measure colour contrast: that rule is off here
 // and stays for the manual check.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import axe from "axe-core";
 import { App } from "./App";
 import { setCsrf } from "./api";
@@ -137,6 +137,7 @@ describe("accessibility", () => {
       "GET /api/v1/audit": [{ status: 200, body: { events: [{ id: 1, occurred_at: "2026-12-04T09:00:00Z", actor: { kind: "admin", id: "a" },
         action: "admin.login", target_kind: "admin", target_id: "a", outcome: "success", details: {} }], next_after: null } }],
       "POST /api/v1/audit/export": [{ status: 403, body: errorBody("confirmation_required", "Нужно подтверждение.", "Confirm.") }],
+      "GET /api/v1/me/totp": [{ status: 200, body: { enabled: true, recovery_codes_left: 10 } }],
     }));
     render(<App />);
     await signIn();
@@ -150,9 +151,43 @@ describe("accessibility", () => {
     expect(await violations()).toEqual([]);
 
     fireEvent.click(within(menu).getByRole("button", { name: "Настройки" }));
+    const parts = await screen.findByRole("navigation", { name: "Разделы настроек" });
+    fireEvent.click(within(parts).getByRole("button", { name: "Журнал аудита" }));
     await screen.findByText("admin.login");
     fireEvent.click(screen.getByRole("button", { name: "Скачать журнал (NDJSON)" }));
     await screen.findByLabelText(/Код из приложения/);
+    expect(await violations()).toEqual([]);
+  });
+
+  it("My account with a new app being bound, and the accounts with a card and the confirmation box have no axe violations", async () => {
+    const me = "11111111-1111-4111-8111-111111111111";
+    fakePanel(nodesPanel("administrator", {
+      "GET /api/v1/whoami": [unauthenticated, { status: 200, body: { admin_id: me, username: "admin", role: "administrator", stage: "full" } }],
+      "GET /api/v1/alerts": [{ status: 200, body: { alerts: [], next_after: null } }],
+      "GET /api/v1/nodes": [{ status: 200, body: { nodes: [], ca_fingerprint: "", next_after: null } }],
+      "GET /api/v1/me/totp": [{ status: 200, body: { enabled: true, recovery_codes_left: 1 } }],
+      "POST /api/v1/me/totp/enrollment": [{ status: 201, body: {
+        secret: "JBSWY3DPEHPK3PXP", otpauth_uri: "otpauth://totp/Mimas:admin?secret=JBSWY3DPEHPK3PXP", expires_at: "2026-12-08T09:10:00Z" } }],
+      "GET /api/v1/admins": [{ status: 200, body: { admins: [
+        { id: me, username: "admin", role: "administrator", created_at: "2026-12-01T09:00:00Z", disabled_at: null },
+        { id: "2", username: "bob", role: "read_only", created_at: "2026-12-01T09:00:00Z", disabled_at: "2026-12-05T09:00:00Z" },
+      ] } }],
+      "PATCH /api/v1/admins/2": [{ status: 403, body: errorBody("confirmation_required", "Нужно подтверждение.", "Confirm.") }],
+    }));
+    render(<App />);
+    await signIn();
+    const menu = await screen.findByRole("navigation", { name: "Разделы" });
+    fireEvent.click(within(menu).getByRole("button", { name: "Настройки" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Привязать другое приложение" }));
+    await screen.findByText("JBSWY3DPEHPK3PXP");
+    await screen.findByText(/осталось мало/);
+    expect(await violations()).toEqual([]);
+
+    const parts = screen.getByRole("navigation", { name: "Разделы настроек" });
+    fireEvent.click(within(parts).getByRole("button", { name: "Учётные записи" }));
+    fireEvent.click(await screen.findByRole("button", { name: "bob" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Включить учётную запись" }));
+    await screen.findByRole("region", { name: "Подтвердите действие" });
     expect(await violations()).toEqual([]);
   });
 
@@ -160,6 +195,7 @@ describe("accessibility", () => {
     fakePanel({ "GET /api/v1/whoami": [unauthenticated] });
     render(<App />);
     const heading = await screen.findByRole("heading", { name: "Вход в Mimas" });
-    expect(document.activeElement).toBe(heading);
+    // The focus moves in an effect after the render: wait for it, under load too.
+    await waitFor(() => expect(document.activeElement).toBe(heading));
   });
 });

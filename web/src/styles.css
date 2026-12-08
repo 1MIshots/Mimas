@@ -280,6 +280,24 @@ h2 {
   letter-spacing: 0.03em;
 }
 
+/* A warning: a double left border and bold text, not a colour. */
+.note-warn {
+  border-left-style: double;
+  border-left-width: 9px;
+  font-weight: 600;
+}
+
+/* The parts of Settings: the same marks as the main menu. */
+.parts ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+  border-bottom: 1px solid var(--line);
+}
+
 .counts {
   padding-left: 1.2em;
 }

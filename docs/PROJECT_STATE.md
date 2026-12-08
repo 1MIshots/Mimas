@@ -299,9 +299,13 @@ A2 закрыты ([`plan/a2-foundation.md`](plan/a2-foundation.md)).
    (#97); 6г-1 (Моя учётная запись, Учётные записи и роли,
    [`panel/UI-ACCOUNTS-REPORT.md`](../panel/UI-ACCOUNTS-REPORT.md)) слит
    (#98); 6г-2 (API-токены,
-   [`panel/UI-TOKENS-REPORT.md`](../panel/UI-TOKENS-REPORT.md)) — Claude;
-   шаг 6 на этом закончен, дальше 10д-2.
-   Сценарии 1–2 (вход в браузере, cookie) — 10д-2 после шага 6.
+   [`panel/UI-TOKENS-REPORT.md`](../panel/UI-TOKENS-REPORT.md)) слит
+   (#99), шаг 6 закончен. 10д-2 (сценарии 1–2: вход в Firefox 161,
+   cookie не уходит программе-маркеру на `localhost`,
+   [`panel/ADMIN-BROWSER-CHECK-REPORT.md`](../panel/ADMIN-BROWSER-CHECK-REPORT.md))
+   — Claude. **Не проверено в Chrome и Edge:** ADR-0026 требует Chrome;
+   повторить, когда у владельца будет Chrome (инструкция в
+   [`runbooks/admin-access.md`](runbooks/admin-access.md)).
    Тестовый поддомен владельца указывает на тестовый VPS.
 2. **Диск агента (R12, без решений владельца):** журналы команд, учёта
    и разрешений слиты. Остаются отключение питания (проверка fsync на

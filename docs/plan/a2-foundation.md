@@ -487,8 +487,8 @@ webhooks.
    `panel/UI-USERS-AUDIT-REPORT.md`, слит #97); 6г — Настройки, двумя PR:
    6г-1 — своя учётная запись (пароль, TOTP, коды восстановления, другое
    приложение) и учётные записи с ролями (`panel/UI-ACCOUNTS-REPORT.md`,
-   слит #98); 6г-2 — API-токены (`panel/UI-TOKENS-REPORT.md`). Экран резервных копий — после шагов 7–9. Ручная проверка
-   R22 и вход в настоящем браузере — после 6г и в 10д-2.
+   слит #98); 6г-2 — API-токены (`panel/UI-TOKENS-REPORT.md`, слит #99). Экран резервных копий — после шагов 7–9. Ручная проверка
+   R22 — отдельно; вход в настоящем браузере — 10д-2 (Firefox).
 
 7. **Резервная копия** (ADR-0002, ADR-0003; зависит от 1 и 2). `mimas-panel
    backup`: `pg_dump --format=custom` клиентом PostgreSQL 18, манифест
@@ -628,7 +628,9 @@ webhooks.
     сертификат Let's Encrypt, туннель, Firefox, восстановление по runbook
     (сделано, [`ADMIN-ACCESS-CHECK-REPORT.md`](../../panel/ADMIN-ACCESS-CHECK-REPORT.md)).
     10д-2 — после шага 6 (UI): сценарии 1 и 2 ADR-0026 (вход паролем и
-    TOTP в браузере, cookie и программа-маркер на `localhost`).
+    TOTP в браузере, cookie и программа-маркер на `localhost`; сделано в
+    Firefox, Chrome и Edge не проверены,
+    [`ADMIN-BROWSER-CHECK-REPORT.md`](../../panel/ADMIN-BROWSER-CHECK-REPORT.md)).
 
 11. **Runbook и restore на чистом VPS** (R5; зависит от 7–10). Runbook:
     создание age-ключей на компьютере администратора и их две копии,

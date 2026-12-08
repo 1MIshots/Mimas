@@ -2,10 +2,12 @@
 // for an Administrator, the accounts and roles (step 6г-1, account.tsx);
 // the audit log — read-only pages with filters (MIM-SEC-004: the UI never
 // changes the log) and its export for an Administrator after a fresh TOTP
-// confirmation (ADR-0025 §13). API tokens join in step 6г-2.
+// confirmation (ADR-0025 §13); API tokens for an Administrator (step 6г-2,
+// tokens.tsx).
 import { useState, type FormEvent } from "react";
 import { Accounts, MyAccount } from "./account";
 import { api, type AuditFilter, type Role, type WhoAmI } from "./api";
+import { Tokens } from "./tokens";
 import { useConfirmed } from "./confirm";
 import { Freshness } from "./dashboard";
 import { useLang, useT, type TextKey } from "./i18n";
@@ -17,7 +19,7 @@ export const EXPORT_PAGE = 500;
 // The audit's actor kinds (migration 22); an unknown kind is shown as is.
 const actorKinds = new Set(["admin", "api_token", "node", "system", "anonymous", "host"]);
 
-type Part = "account" | "accounts" | "audit";
+type Part = "account" | "accounts" | "tokens" | "audit";
 
 export function SettingsScreen({ me, onEnded }: { me: WhoAmI; onEnded: () => void }) {
   const t = useT();
@@ -25,6 +27,7 @@ export function SettingsScreen({ me, onEnded }: { me: WhoAmI; onEnded: () => voi
   const parts: [Part, string][] = [
     ["account", t("settings.part.account")],
     ...(can.manageAccounts(me.role) ? [["accounts", t("settings.part.accounts")] as [Part, string]] : []),
+    ...(can.manageTokens(me.role) ? [["tokens", t("tokens.title")] as [Part, string]] : []),
     ["audit", t("audit.title")],
   ];
   return (
@@ -43,6 +46,7 @@ export function SettingsScreen({ me, onEnded }: { me: WhoAmI; onEnded: () => voi
       </nav>
       {part === "account" && <MyAccount />}
       {part === "accounts" && can.manageAccounts(me.role) && <Accounts me={me} onEnded={onEnded} />}
+      {part === "tokens" && can.manageTokens(me.role) && <Tokens />}
       {part === "audit" && <AuditLog role={me.role} />}
     </>
   );

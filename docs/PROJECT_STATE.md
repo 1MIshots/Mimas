@@ -297,8 +297,10 @@ A2 закрыты ([`plan/a2-foundation.md`](plan/a2-foundation.md)).
    (#95); 6в (Пользователи и Журнал аудита,
    [`panel/UI-USERS-AUDIT-REPORT.md`](../panel/UI-USERS-AUDIT-REPORT.md)) слит
    (#97); 6г-1 (Моя учётная запись, Учётные записи и роли,
-   [`panel/UI-ACCOUNTS-REPORT.md`](../panel/UI-ACCOUNTS-REPORT.md)) —
-   Claude; дальше 6г-2 (API-токены).
+   [`panel/UI-ACCOUNTS-REPORT.md`](../panel/UI-ACCOUNTS-REPORT.md)) слит
+   (#98); 6г-2 (API-токены,
+   [`panel/UI-TOKENS-REPORT.md`](../panel/UI-TOKENS-REPORT.md)) — Claude;
+   шаг 6 на этом закончен, дальше 10д-2.
    Сценарии 1–2 (вход в браузере, cookie) — 10д-2 после шага 6.
    Тестовый поддомен владельца указывает на тестовый VPS.
 2. **Диск агента (R12, без решений владельца):** журналы команд, учёта

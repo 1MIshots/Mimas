@@ -11,6 +11,7 @@ export const can = {
   acknowledgeAlerts: (role: Role) => role === "administrator",
   exportAudit: (role: Role) => role === "administrator",
   manageAccounts: (role: Role) => role === "administrator",
+  manageTokens: (role: Role) => role === "administrator",
 };
 
 /** formatBytes: binary units (KiB = 1024 B), one decimal at most. */
@@ -159,6 +160,23 @@ export function ScreenTitle({ children }: { children: ReactNode }) {
     <h1 id="screen-title" ref={ref} tabIndex={-1}>
       {children}
     </h1>
+  );
+}
+
+/**
+ * FocusedHeading: the heading of a block that appears away from the button
+ * that opened it (below a long list, above a form); it takes the focus when
+ * it appears, so the block is seen and its name is heard.
+ */
+export function FocusedHeading({ id, children }: { id: string; children: ReactNode }) {
+  const ref = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    ref.current?.focus();
+  }, []);
+  return (
+    <h3 id={id} ref={ref} tabIndex={-1}>
+      {children}
+    </h3>
   );
 }
 

@@ -27,9 +27,9 @@
   `panel/UI-REPORT.md`) слит (#94); 6б (Дашборд и Ноды,
   `panel/UI-DASHBOARD-REPORT.md`) слит (#95); 6в (Пользователи и Журнал
   аудита, `panel/UI-USERS-AUDIT-REPORT.md`) слит (#97); 6г-1 (Моя учётная
-  запись, Учётные записи и роли, `panel/UI-ACCOUNTS-REPORT.md`) — ветка
-  `feat/a2-ui-accounts`, трогает только `web/`. Затем 6г-2 (API-токены) и
-  10д-2.
+  запись, Учётные записи и роли, `panel/UI-ACCOUNTS-REPORT.md`) слит
+  (#98); 6г-2 (API-токены, `panel/UI-TOKENS-REPORT.md`) — ветка
+  `feat/a2-ui-tokens`. Затем 10д-2.
   На тестовом VPS установка 10д (служба `mimas-panel`, пользователь
   `mimas`, база `mimas10d`, `/etc/mimas*`, certbot) — не удалять, она нужна
   для 10д-2.

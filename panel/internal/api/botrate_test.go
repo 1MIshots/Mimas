@@ -77,3 +77,54 @@ func TestTheIntegrationListenerLimitsEachToken(t *testing.T) {
 	// The administrator's listener has no token limit to share.
 	admin.expect(admin.do("GET", "/api/v1/whoami", session, nil), http.StatusOK, "the administrator")
 }
+
+// Issue #82: a request refused by the token limit records nothing; only an
+// accepted request moves the token's last use.
+func TestARefusedTokenRequestLeavesLastUseAlone(t *testing.T) {
+	base := newEnv(t)
+	h, err := newAPI(base.svc, base.pool, base.nodes, base.logger, Options{Class: ClassAdmin, WebOrigins: []string{testOrigin}}, confirmedForTests{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin := &env{t: t, url: httptestServer(t, AccessLog(base.logger, h)), svc: base.svc, pool: base.pool,
+		logs: base.logs, logger: base.logger, nodes: base.nodes, clock: base.clock, host: testHost}
+	h, err = newAPI(base.svc, base.pool, base.nodes, base.logger, Options{Class: ClassIntegration, IntegrationTokenPerMinute: 1}, confirmedForTests{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bot := &env{t: t, url: httptestServer(t, AccessLog(base.logger, h)), svc: base.svc, pool: base.pool,
+		logs: base.logs, logger: base.logger, nodes: base.nodes, clock: base.clock}
+	admin.setUp()
+	id, token := admin.apiToken(admin.login(), "users:read")
+	lastUse := func() string {
+		var at *string
+		if err := base.pool.QueryRow(testCtx(t), `SELECT last_used_at::text FROM mimas.api_tokens WHERE id = $1`, id).Scan(&at); err != nil {
+			t.Fatal(err)
+		}
+		if at == nil {
+			return "never"
+		}
+		return *at
+	}
+	if got := lastUse(); got != "never" {
+		t.Fatalf("a new token: %s", got)
+	}
+	bot.expect(bot.do("GET", "/api/v1/whoami", token, nil), http.StatusOK, "an accepted request")
+	if lastUse() == "never" {
+		t.Fatal("an accepted request did not record its use")
+	}
+	const marker = "2000-01-01T00:00:00Z"
+	if _, err := base.pool.Exec(testCtx(t), `UPDATE mimas.api_tokens SET last_used_at = $2::timestamptz WHERE id = $1`, id, marker); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		bot.expect(bot.do("GET", "/api/v1/whoami", token, nil), http.StatusTooManyRequests, "over the limit")
+	}
+	var kept bool
+	if err := base.pool.QueryRow(testCtx(t), `SELECT last_used_at = $2::timestamptz FROM mimas.api_tokens WHERE id = $1`, id, marker).Scan(&kept); err != nil {
+		t.Fatal(err)
+	}
+	if !kept {
+		t.Fatalf("a refused request moved the last use to %s", lastUse())
+	}
+}

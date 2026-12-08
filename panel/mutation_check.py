@@ -2003,6 +2003,26 @@ CASES = [
     ("A2 tokens: the list reads the integration", API, "../auth/service.go",
      "revoked_at, last_used_at, integration\n", "revoked_at, last_used_at, NULL::text\n",
      "TestTheTokenListNamesTheIntegration"),
+    # Issue #82: only an accepted request records the token's last use.
+    ("A2 token use: an accepted request is recorded", API, "routes.go",
+     "\t\tif p.Kind == auth.KindAPI {\n\t\t\tif err := h.svc.MarkTokenUsed", "\t\tif false {\n\t\t\tif err := h.svc.MarkTokenUsed",
+     "TestARefusedTokenRequestLeavesLastUseAlone"),
+    ("A2 token use: authentication only reads", API, "../auth/service.go",
+     "\t\terr = s.pool.QueryRow(ctx, `SELECT t.id, a.id, a.username, t.name, t.scopes, coalesce(t.integration, '')\n\t\t\tFROM mimas.api_tokens AS t JOIN",
+     "\t\t_, _ = s.pool.Exec(ctx, `UPDATE mimas.api_tokens SET last_used_at = now() WHERE token_hash = $1`, digest(token))\n"
+     "\t\terr = s.pool.QueryRow(ctx, `SELECT t.id, a.id, a.username, t.name, t.scopes, coalesce(t.integration, '')\n\t\t\tFROM mimas.api_tokens AS t JOIN",
+     "TestARefusedTokenRequestLeavesLastUseAlone"),
+    ("A2 token use: revocation is checked again", AUTH, "service.go",
+     "WHERE id = $1 AND revoked_at IS NULL AND expires_at > now()`, p.CredentialID)",
+     "WHERE id = $1 AND expires_at > now()`, p.CredentialID)",
+     "TestAPITokenUseIsRecordedOnlyWhenMarked"),
+    ("A2 token use: expiry is checked again", AUTH, "service.go",
+     "WHERE id = $1 AND revoked_at IS NULL AND expires_at > now()`, p.CredentialID)",
+     "WHERE id = $1 AND revoked_at IS NULL`, p.CredentialID)",
+     "TestAPITokenUseIsRecordedOnlyWhenMarked"),
+    ("A2 token use: a missing row is refused", AUTH, "service.go",
+     "\tif tag.RowsAffected() != 1 {\n\t\treturn ErrUnauthenticated", "\tif tag.RowsAffected() > 1 {\n\t\treturn ErrUnauthenticated",
+     "TestAPITokenUseIsRecordedOnlyWhenMarked"),
 ]
 
 

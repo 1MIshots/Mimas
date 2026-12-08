@@ -227,6 +227,13 @@ func (h *handler) guard(rt route) http.Handler {
 				return
 			}
 		}
+		// Only an accepted request records the token's use (issue #82).
+		if p.Kind == auth.KindAPI {
+			if err := h.svc.MarkTokenUsed(r.Context(), p); err != nil {
+				h.fail(w, "authenticate", err)
+				return
+			}
+		}
 		if !rt.stageAllowed(p) {
 			h.fail(w, "access", auth.StageError(p.Stage))
 			return

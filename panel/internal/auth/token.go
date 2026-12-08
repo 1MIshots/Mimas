@@ -14,6 +14,9 @@ const (
 	KindSetup   Kind = "mimas_setup_"
 	KindSession Kind = "mimas_ses_"
 	KindAPI     Kind = "mimas_api_"
+	// KindRecovery is a one-time token from the host that recovers an
+	// administrator's access (ADR-0026 п. 8); never a bearer credential.
+	KindRecovery Kind = "mimas_recovery_"
 	// KindCSRF is the CSRF token of a cookie session (ADR-0023): its own
 	// random value, never a credential (kindOf does not accept it).
 	KindCSRF    Kind = "mimas_csrf_"
@@ -31,8 +34,12 @@ func newToken(kind Kind) (string, error) {
 }
 
 // kindOf validates the exact shape before any database lookup.
+// TokenKind tells the kind of a well-formed token from its prefix, without
+// the database; a listener refuses the other kind before a lookup (ADR-0026).
+func TokenKind(token string) (Kind, bool) { return kindOf(token) }
+
 func kindOf(token string) (Kind, bool) {
-	for _, kind := range []Kind{KindSetup, KindSession, KindAPI} {
+	for _, kind := range []Kind{KindSetup, KindSession, KindAPI, KindRecovery} {
 		body, found := strings.CutPrefix(token, string(kind))
 		if !found || len(body) != encodedLength {
 			continue

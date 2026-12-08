@@ -1,6 +1,6 @@
 # Состояние проекта Mimas
 
-Снимок на **2026-12-03**. Обновляйте этот файл после каждого заметного шага:
+Снимок на **2026-12-08**. Обновляйте этот файл после каждого заметного шага:
 он короткий и ссылается на подробные документы, а не пересказывает их.
 Как продолжить работу — [`HANDOFF.md`](HANDOFF.md).
 
@@ -99,6 +99,7 @@ age v1.3.2 (ADR-0003, шаг 7 A2; в ветке `codex/a2-backup`).
 | Каталог | Что это |
 |---|---|
 | `panel/` | Mimas Panel: `cmd/mimas-panel` (команды `serve`, `migrate`, `init-ca`, `setup-token`, `init-keys`, `rotate-kek`, `rotate-dek`), `internal/*`, миграции `00001`–`00019`. Описание запуска и API — [`panel/README.md`](../panel/README.md) |
+| `web/` | Веб-интерфейс (ADR-0022, ADR-0031): React + TypeScript, сборка Vite, проверки `web/check.sh`; панель встраивает его пакетом `panel/internal/webui` с тегом сборки `webui`. Описание — [`web/README.md`](../web/README.md) |
 | `panel/internal/testagent` | Тестовый агент — только для тестов |
 | `panel/e2e` | Тесты настоящей программы; перезапускают PostgreSQL, идут отдельным шагом |
 | `agent/lease` | Срок AuthorizationLease (ADR-0013): часы загрузки и синхронизация на Linux, перепривязка после перезагрузки; хранилище на SQLite (нода, эпоха, экземпляр движка); без сервиса. Контракт — [agent/lease/README.md](../agent/lease/README.md), проверки — [LEASE-REPORT.md](../agent/LEASE-REPORT.md) |
@@ -269,9 +270,43 @@ A2 закрыты ([`plan/a2-foundation.md`](plan/a2-foundation.md)).
    административные listener, списки адресов, вход по `admin.<домен>` и
    HTTPS, отказ до TLS и ограничения частоты, восстановление доступа
    администратора. Затем шаг 6 (UI, ADR-0022). Небольшими PR, по этапам.
-   Порядок PR 10а–10д — в плане; 10а (пределы соединений) — Claude,
-   [`panel/FLOOD-REPORT.md`](../panel/FLOOD-REPORT.md). Тестовый поддомен
-   владельца указывает на тестовый VPS.
+   Порядок PR 10а–10д — в плане. 10а (пределы соединений,
+   [`panel/FLOOD-REPORT.md`](../panel/FLOOD-REPORT.md)) слит; 10б
+   (отдельный HTTPS-вход администратора,
+   [`panel/ADMIN-LISTENER-REPORT.md`](../panel/ADMIN-LISTENER-REPORT.md))
+   слит; 10в-1 (прямой HTTPS по списку адресов,
+   [`panel/DIRECT-ADMIN-REPORT.md`](../panel/DIRECT-ADMIN-REPORT.md))
+   слит; 10в-2 (адрес клиента за Nginx и список адресов бота,
+   [`panel/CLIENT-ADDRESS-REPORT.md`](../panel/CLIENT-ADDRESS-REPORT.md))
+   слит; 10в-3а (частота попыток входа,
+   [`panel/LOGIN-RATE-REPORT.md`](../panel/LOGIN-RATE-REPORT.md)) слит;
+   10в-3б (частота запросов бота,
+   [`panel/BOT-RATE-REPORT.md`](../panel/BOT-RATE-REPORT.md)) слит;
+   10г-1 (восстановление доступа с сервера, миграция 22,
+   [`panel/RECOVERY-REPORT.md`](../panel/RECOVERY-REPORT.md)) слит;
+   10г-2 (каталог «Требует внимания», событие восстановления, миграция 23,
+   [`panel/ATTENTION-REPORT.md`](../panel/ATTENTION-REPORT.md)) слит;
+   10д-1 (установка на тестовом VPS, сертификат Let's Encrypt тестового
+   поддомена, туннель, Firefox 161 без предупреждений, восстановление по
+   [`runbooks/admin-access.md`](runbooks/admin-access.md),
+   [`panel/ADMIN-ACCESS-CHECK-REPORT.md`](../panel/ADMIN-ACCESS-CHECK-REPORT.md))
+   слит (#93). Шаг 6 (UI) — этапами 6а–6г; 6а (основа `web/`, вход, TOTP,
+   [`panel/UI-REPORT.md`](../panel/UI-REPORT.md), ADR-0031) слит (#94);
+   6б (Дашборд и Ноды,
+   [`panel/UI-DASHBOARD-REPORT.md`](../panel/UI-DASHBOARD-REPORT.md)) слит
+   (#95); 6в (Пользователи и Журнал аудита,
+   [`panel/UI-USERS-AUDIT-REPORT.md`](../panel/UI-USERS-AUDIT-REPORT.md)) слит
+   (#97); 6г-1 (Моя учётная запись, Учётные записи и роли,
+   [`panel/UI-ACCOUNTS-REPORT.md`](../panel/UI-ACCOUNTS-REPORT.md)) слит
+   (#98); 6г-2 (API-токены,
+   [`panel/UI-TOKENS-REPORT.md`](../panel/UI-TOKENS-REPORT.md)) слит
+   (#99), шаг 6 закончен. 10д-2 (сценарии 1–2: вход в Firefox 161,
+   cookie не уходит программе-маркеру на `localhost`,
+   [`panel/ADMIN-BROWSER-CHECK-REPORT.md`](../panel/ADMIN-BROWSER-CHECK-REPORT.md))
+   — Claude. **Не проверено в Chrome и Edge:** ADR-0026 требует Chrome;
+   повторить, когда у владельца будет Chrome (инструкция в
+   [`runbooks/admin-access.md`](runbooks/admin-access.md)).
+   Тестовый поддомен владельца указывает на тестовый VPS.
 2. **Диск агента (R12):** журналы команд, учёта и разрешений прошли
    имитацию потери питания на ext4. Результаты —
    [POWER-LOSS-REPORT.md](../agent/POWER-LOSS-REPORT.md). Отдельно

@@ -8,10 +8,12 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/1mishots/mimas/panel/internal/accessstate"
+	"github.com/1mishots/mimas/panel/internal/alerts"
 	"github.com/1mishots/mimas/panel/internal/audit"
 	"github.com/1mishots/mimas/panel/internal/auth"
 	"github.com/1mishots/mimas/panel/internal/commands"
@@ -126,6 +128,19 @@ var (
 	codeHostNotAllowed = define("host_not_allowed", http.StatusForbidden,
 		"Запрос пришёл не на адрес админки.", "The request did not come to the admin address.",
 		"Откройте админку по её адресу.", "Open the admin by its address.")
+	codeAddressNotAllowed = define("address_not_allowed", http.StatusForbidden,
+		"Адрес клиента не входит в список разрешённых.", "The client address is not on the allowed list.",
+		"Проверьте integration.allowed_ips в настройках панели.", "Check integration.allowed_ips in the panel settings.")
+	codeForwardedFor = define("forwarded_for_invalid", http.StatusBadRequest,
+		"Запрос от доверенного прокси без верного X-Forwarded-For.", "A request from a trusted proxy without a valid X-Forwarded-For.",
+		"Настройте прокси так, чтобы он передавал адрес клиента в X-Forwarded-For.", "Make the proxy pass the client address in X-Forwarded-For.")
+	codeAlertChanged = define("alert_changed", http.StatusConflict,
+		"Событие повторилось после того, как вы его открыли.", "The alert occurred again after you opened it.",
+		"Обновите список «Требует внимания», посмотрите новое повторение и отметьте снова.",
+		"Reload the needs-attention list, look at the new occurrence and mark it again.")
+	codeRateLimited = define("rate_limited", http.StatusTooManyRequests,
+		"Слишком много запросов: превышен предел частоты.", "Too many requests: a rate limit is exceeded.",
+		"Подождите время из Retry-After и попробуйте снова.", "Wait for the Retry-After time and try again.")
 	codeAmbiguous = define("ambiguous_credentials", http.StatusBadRequest,
 		"В запросе сразу cookie сессии и заголовок Authorization.", "The request carries both a session cookie and an Authorization header.",
 		"Используйте один способ входа.", "Use one way of authentication.")
@@ -151,10 +166,21 @@ var (
 	// Errors of the request checks of this package.
 	errNeedsConfirmation = errors.New("the operation needs a fresh TOTP confirmation")
 	errWrongHost         = errors.New("the request did not come to an admin address")
+	errAddressNotAllowed = errors.New("the client address is not on integration.allowed_ips")
+	errForwardedFor      = errors.New("a request from a trusted proxy needs a valid X-Forwarded-For")
 	errBothCredentials   = errors.New("a session cookie and an Authorization header in one request")
 	errNoWebSessions     = errors.New("browser sessions are not configured")
 	errMethod            = errors.New("this endpoint does not accept the method")
 )
+
+// rateLimited: a request over a rate limit (ADR-0026 п. 12), with the time
+// until the next one is allowed and what was counted.
+type rateLimited struct {
+	wait time.Duration
+	what string
+}
+
+func (e rateLimited) Error() string { return "too many " + e.what + "; try again later" }
 
 type correlationKey struct{}
 
@@ -201,6 +227,7 @@ func correlationOf(w http.ResponseWriter) string {
 // input, never a secret); internal errors get no detail at all.
 func classify(w http.ResponseWriter, err error) (*apiError, string) {
 	var locked *auth.LockedError
+	var limited rateLimited
 	var tooLarge *http.MaxBytesError
 	switch {
 	case errors.As(err, &tooLarge):
@@ -208,12 +235,12 @@ func classify(w http.ResponseWriter, err error) (*apiError, string) {
 	case errors.Is(err, errBadJSON), errors.Is(err, page.ErrInvalid), errors.Is(err, auth.ErrInvalidPage), errors.Is(err, audit.ErrInvalid),
 		errors.Is(err, accessstate.ErrInvalid), errors.Is(err, auth.ErrInvalidRequest), errors.Is(err, auth.ErrWeakPassword),
 		errors.Is(err, auth.ErrInvalidUsername), errors.Is(err, entitlements.ErrInvalid), errors.Is(err, nodes.ErrInvalid),
-		errors.Is(err, commands.ErrInvalid):
+		errors.Is(err, commands.ErrInvalid), errors.Is(err, alerts.ErrInvalid):
 		return codeBadRequest, err.Error()
 	case errors.Is(err, auth.ErrUnauthenticated):
 		w.Header().Set("WWW-Authenticate", "Bearer")
 		return codeUnauthenticated, err.Error()
-	case errors.Is(err, auth.ErrInvalidCredentials), errors.Is(err, auth.ErrInvalidSetupToken):
+	case errors.Is(err, auth.ErrInvalidCredentials), errors.Is(err, auth.ErrInvalidSetupToken), errors.Is(err, auth.ErrInvalidRecoveryToken):
 		return codeInvalidCredentials, err.Error()
 	case errors.As(err, &locked):
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(locked.RetryAfter.Seconds()))))
@@ -241,6 +268,13 @@ func classify(w http.ResponseWriter, err error) (*apiError, string) {
 		return codeCSRF, err.Error()
 	case errors.Is(err, errWrongHost):
 		return codeHostNotAllowed, err.Error()
+	case errors.Is(err, errAddressNotAllowed):
+		return codeAddressNotAllowed, err.Error()
+	case errors.Is(err, errForwardedFor):
+		return codeForwardedFor, err.Error()
+	case errors.As(err, &limited):
+		w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(limited.wait.Seconds())))))
+		return codeRateLimited, limited.Error()
 	case errors.Is(err, errBothCredentials):
 		return codeAmbiguous, err.Error()
 	case errors.Is(err, errNoWebSessions):
@@ -252,8 +286,10 @@ func classify(w http.ResponseWriter, err error) (*apiError, string) {
 	case errors.Is(err, auth.ErrUsernameTaken):
 		return codeUsernameTaken, err.Error()
 	case errors.Is(err, auth.ErrNotFound), errors.Is(err, entitlements.ErrNotFound), errors.Is(err, nodes.ErrNotFound),
-		errors.Is(err, accessstate.ErrNotFound):
+		errors.Is(err, accessstate.ErrNotFound), errors.Is(err, alerts.ErrNotFound):
 		return codeNotFound, err.Error()
+	case errors.Is(err, alerts.ErrChanged):
+		return codeAlertChanged, err.Error()
 	case errors.Is(err, commands.ErrNotFound), errors.Is(err, commands.ErrForbidden):
 		// Another node's command is not found under this node.
 		return codeNotFound, commands.ErrNotFound.Error()
@@ -281,6 +317,9 @@ func classify(w http.ResponseWriter, err error) (*apiError, string) {
 // operation, SQLSTATE and correlation_id only, without details.
 func (h *handler) fail(w http.ResponseWriter, operation string, err error) {
 	e, detail := classify(w, err)
+	if e == codeRateLimited {
+		omitRateLimitAccessLog(w)
+	}
 	id := correlationOf(w)
 	if e == codeInternal {
 		var pg *pgconn.PgError

@@ -32,6 +32,9 @@ const (
 	ActorNode      = "node"
 	ActorSystem    = "system"
 	ActorAnonymous = "anonymous"
+	// ActorHost is whoever holds the host, its files and database: the
+	// recovery of an administrator's access (ADR-0026 п. 9).
+	ActorHost = "host"
 )
 
 var (
@@ -41,6 +44,19 @@ var (
 	// values of these are secrets or carry them.
 	secretKeys = []string{"password", "token", "secret", "csr", "private", "payload", "hash", "key"}
 )
+
+// NamesASecret reports whether a detail key names a secret under the same
+// rule as Record: other stores that keep short public details (alerts)
+// refuse such keys too.
+func NamesASecret(key string) bool {
+	lower := strings.ToLower(key)
+	for _, s := range secretKeys {
+		if strings.Contains(lower, s) {
+			return true
+		}
+	}
+	return false
+}
 
 // Actor is who made a change.
 type Actor struct {

@@ -1,12 +1,15 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 
 	"github.com/1mishots/mimas/panel/internal/auth"
+	"github.com/1mishots/mimas/panel/internal/server"
 )
 
 // Options configures the API.
@@ -14,8 +17,30 @@ type Options struct {
 	// WebOrigins are the exact origins of the admin UI, such as
 	// https://admin.example.com:8443 (ADR-0023 п.13, 15). Empty disables
 	// browser (cookie) sessions; Bearer sessions and API tokens still work.
-	// Separate listeners for the tunnel and the direct way are ADR-0026.
+	// The admin listener needs its origin; the integration listener has no
+	// browser sessions.
 	WebOrigins []string
+	// Class is the routes this handler serves (ADR-0026 п. 2): ClassAll on
+	// the single A1 listener, or one listener's class.
+	Class Class
+	// TrustedProxies name the proxies whose X-Forwarded-For gives the
+	// client's address (ADR-0026 п. 7); not on an admin listener, which has
+	// no proxy in front.
+	TrustedProxies []netip.Prefix
+	// AllowedIPs bound the client addresses of the integration listener
+	// (integration.allowed_ips, ADR-0026 п. 6); nil: not restricted.
+	AllowedIPs []netip.Prefix
+	// LoginPerMinute bounds setup, login and the TOTP code steps for each
+	// client address (ADR-0026 п. 12); 0 leaves them unlimited, which only
+	// tests use: serve always passes rate_limits.login_per_minute.
+	LoginPerMinute int
+	// IntegrationTokenPerMinute and IntegrationAddressPerMinute bound the
+	// requests to a non-admin listener for each API token and each client
+	// address (ADR-0026 п. 12); 0 leaves them unlimited (tests only).
+	IntegrationTokenPerMinute   int
+	IntegrationAddressPerMinute int
+	// Listener names this listener in the log of refused requests.
+	Listener string
 }
 
 // sessionCookieName: the __Host- prefix makes the browser keep the cookie
@@ -105,7 +130,11 @@ func (h *handler) credentials(r *http.Request) (auth.Principal, error) {
 		return auth.Principal{}, err
 	}
 	if !hasCookie {
-		return h.svc.Authenticate(r.Context(), bearer(r))
+		token := bearer(r)
+		if !h.accepts(token) {
+			return auth.Principal{}, auth.ErrUnauthenticated
+		}
+		return h.svc.Authenticate(r.Context(), token)
 	}
 	if !h.web.enabled() {
 		return auth.Principal{}, errNoWebSessions
@@ -121,6 +150,83 @@ func (h *handler) credentials(r *http.Request) (auth.Principal, error) {
 		return auth.Principal{}, errBothCredentials
 	}
 	return h.svc.AuthenticateCookie(r.Context(), token, r.Header.Get(csrfHeader), check)
+}
+
+// accepts: the admin listener takes administrator sessions only, the
+// integration listener API tokens only (ADR-0026 п. 3); the kind shows in
+// the token itself, so the other kind is refused without the database.
+func (h *handler) accepts(token string) bool {
+	kind, ok := auth.TokenKind(token)
+	switch h.class {
+	case ClassAdmin:
+		return ok && kind == auth.KindSession
+	case ClassIntegration:
+		return ok && kind == auth.KindAPI
+	}
+	return true
+}
+
+// adminHost refuses a request that does not come to the admin address before
+// anything else, a login too: the password check and the lockout counter
+// never see it (ADR-0026 scenario 5).
+func (h *handler) adminHost(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !h.web.hostAllowed(r) {
+			h.fail(w, "host", errWrongHost)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+type clientAddressKey struct{}
+
+// clientAddress finds who sends the request (through trusted proxies) and
+// checks the integration list before anything else: routing, the token and
+// the password never see a refused request (ADR-0026 п. 6–7). The address
+// stays in the request context for the rate limits of step 10в-3.
+func (h *handler) clientAddress(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		address, err := server.ClientAddress(r, h.proxies)
+		if err != nil {
+			h.fail(w, "address", errForwardedFor)
+			return
+		}
+		if h.allowed != nil && !contains(h.allowed, address) {
+			h.fail(w, "address", errAddressNotAllowed)
+			return
+		}
+		// Counted before any token is looked up: a flood with made-up
+		// tokens costs no database work past the limit.
+		if h.addressRequests != nil {
+			if wait := h.addressRequests.Take(server.AddressKey(address)); wait > 0 {
+				h.refused("address")
+				h.fail(w, "rate", rateLimited{wait, "requests from this address"})
+				return
+			}
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), clientAddressKey{}, address)))
+	})
+}
+
+// requestAddress is the client address of r: the one clientAddress found
+// behind the trusted proxies, otherwise the peer of the connection (an
+// admin listener has no proxy in front).
+func requestAddress(r *http.Request) netip.Addr {
+	if address, ok := r.Context().Value(clientAddressKey{}).(netip.Addr); ok {
+		return address
+	}
+	peer, _ := netip.ParseAddrPort(r.RemoteAddr)
+	return peer.Addr().Unmap()
+}
+
+func contains(prefixes []netip.Prefix, ip netip.Addr) bool {
+	for _, p := range prefixes {
+		if p.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 func setSessionCookie(w http.ResponseWriter, token string) {

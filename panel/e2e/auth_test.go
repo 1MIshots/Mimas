@@ -18,6 +18,7 @@ import (
 type client struct {
 	t    *testing.T
 	base string
+	hc   *http.Client // nil: http.DefaultClient
 }
 
 func (c client) call(method, path, bearer string, body any) (int, map[string]any) {
@@ -34,7 +35,11 @@ func (c client) call(method, path, bearer string, body any) (int, map[string]any
 	if bearer != "" {
 		req.Header.Set("Authorization", "Bearer "+bearer)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	hc := c.hc
+	if hc == nil {
+		hc = http.DefaultClient
+	}
+	resp, err := hc.Do(req)
 	if err != nil {
 		c.t.Fatal(err)
 	}
@@ -92,6 +97,9 @@ func TestAdministratorScenarioWithTheRealBinary(t *testing.T) {
 	first.ready(t, listen)
 	c := client{t: t, base: "http://" + listen}
 	c.must(201, "POST", "/api/v1/setup", "", map[string]string{"setup_token": setupToken, "username": "admin", "password": password})
+	// A1 has no separate admin listener: `listen` faces the internet and has
+	// no recovery (ADR-0026 п. 9, Codex review #87).
+	c.must(404, "POST", "/api/v1/recovery", "", map[string]string{"recovery_token": "mimas_recovery_x", "password": password})
 	if out, err := exec.Command(binary, "setup-token", "-config", cfg, "-out", tokenFile+".2").CombinedOutput(); err == nil ||
 		!strings.Contains(string(out), "already exists") {
 		t.Fatalf("setup-token after setup: %v %s", err, out)

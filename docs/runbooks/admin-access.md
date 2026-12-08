@@ -136,6 +136,38 @@ sudo mv -fT /etc/mimas-admin-tls/privkey.pem.next /etc/mimas-admin-tls/privkey.p
    Проверка этой инструкции на тестовом VPS —
    [`ADMIN-ACCESS-CHECK-REPORT.md`](../../panel/ADMIN-ACCESS-CHECK-REPORT.md).
 
+## Проверка: cookie не уходит другой программе (по желанию)
+
+Сценарий 2 ADR-0026 можно повторить на своём компьютере. Нужен Python 3.
+Программа-маркер изображает постороннюю программу на `localhost` и
+записывает имена cookie, без значений.
+
+1. В PowerShell, в каталоге с копией `panel/tools/cookie_marker.py`,
+   сделайте одноразовый сертификат. `openssl` есть в Git for Windows.
+
+   ```powershell
+   & 'C:\Program Files\Git\usr\bin\openssl.exe' req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost -keyout key.pem -out cert.pem
+   ```
+
+2. Запустите маркер и оставьте окно открытым.
+
+   ```powershell
+   python cookie_marker.py --log marker.ndjson --http 3000 --https 3443 --cert cert.pem --key key.pem
+   ```
+
+3. Войдите в админку и в том же браузере откройте `http://localhost:3000/`,
+   `http://127.0.0.1:3000/`, `http://admin.example.com:3000/` и
+   `https://admin.example.com:3443/`.
+4. Остановите маркер (`Ctrl+C`) и откройте `marker.ndjson`. В строках
+   `"event": "request"` поле `cookie_names` не должно содержать
+   `__Host-mimas_session`. Для адресов с именем админки ожидаются
+   `tls_on_http_port` (браузер с HSTS сам перешёл на TLS) и
+   `tls_handshake_failed` (сертификат не тот). Удалите журнал, ключ и
+   сертификат.
+
+Результаты прогона —
+[`ADMIN-BROWSER-CHECK-REPORT.md`](../../panel/ADMIN-BROWSER-CHECK-REPORT.md).
+
 ## Прямой HTTPS по желанию
 
 Оставьте `tunnel_listen`. Добавьте к блоку `admin` два поля, заменив

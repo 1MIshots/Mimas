@@ -58,9 +58,11 @@ VPS, сертификат Let's Encrypt тестового поддомена, �
 6г-1 (Моя учётная запись — пароль, TOTP, коды восстановления, другое
 приложение; Учётные записи и роли, `panel/UI-ACCOUNTS-REPORT.md`) — ветка
 `feat/a2-ui-accounts`) слит (#98); 6г-2 (API-токены, поле `integration`
-в списке токенов, `panel/UI-TOKENS-REPORT.md`) — ветка
-`feat/a2-ui-tokens`. Затем 10д-2
-(вход паролем и TOTP в браузере, cookie и маркер на `localhost`);
+в списке токенов, `panel/UI-TOKENS-REPORT.md`) слит (#99). 10д-2
+(сценарии 1 и 2 ADR-0026: вход паролем и TOTP в Firefox, cookie не уходит
+программе-маркеру `panel/tools/cookie_marker.py` на `localhost`,
+`panel/ADMIN-BROWSER-CHECK-REPORT.md`) — ветка
+`docs/a2-browser-login-check`; Chrome и Edge не проверены;
 владелец просит идти по этапам, небольшими PR. На тестовом VPS оставлена
 установка 10д (служба `mimas-panel`, база `mimas10d`, certbot).**
 Подробно и с таблицей веток — `docs/PROJECT_STATE.md`; как продолжить
@@ -187,6 +189,7 @@ go test -race -count=1 ./...    # все тесты (симуляция A0-06 п
 MIMAS_TEST_DATABASE_URL=postgres://… MIMAS_TEST_DATABASE_REQUIRED=1 go test -race $(go list ./panel/... | grep -v /panel/e2e$)  # с PostgreSQL 18; ./panel/e2e — отдельно (перезапускает PostgreSQL)
 python3 panel/mutation_check.py # мутации защит панели (с БД — и схемы/развёртывания); MIMAS_MUTATION_FILTER=<часть имени> — подмножество; MIMAS_MUTATION_BASE=<коммит> — только затронутые изменением
 bash web/check.sh               # UI: зависимости, типы, тесты, axe-core, мутации, сборка, go build -tags webui (Node — web/.node-version)
+python3 -m unittest discover -s panel/tools -p 'test_*.py'  # программа-маркер cookie (ADR-0026, сценарий 2); мутации: python3 panel/tools/marker_mutation_check.py
 python3 -m unittest discover -s .github/ci -p 'test_*.py'   # скрипты CI (схема — docs/runbooks/ci.md); мутации: python3 .github/ci/mutation_check.py
 mimas-panel migrate -config …   # миграции вручную; serve отказывает при несовпадении версии схемы
 mimas-panel setup-token -config … -out <новый файл>  # токен установки первого администратора (не печатается)

@@ -284,6 +284,9 @@ func (h *handler) hello(w http.ResponseWriter, r *http.Request, nodeID string) {
 		AgentVersion     string   `json:"agent_version"`
 		CommandKinds     []string `json:"command_kinds"`
 		ControlEpoch     int64    `json:"control_epoch"`
+		// Evidence for a restored panel (ADR-0024 п. 3); an older agent
+		// sends none.
+		Evidence *recovery.Evidence `json:"evidence"`
 	}
 	if err := decode(w, r, &in); err != nil {
 		h.fail(w, "hello", err)
@@ -306,7 +309,7 @@ func (h *handler) hello(w http.ResponseWriter, r *http.Request, nodeID string) {
 	// transaction; at another epoch than the panel's the hello is answered
 	// with a conflict, and every later request is refused until the epochs
 	// agree.
-	epoch, err := h.store.Hello(r.Context(), r.TLS.VerifiedChains[0][0], in.ControlEpoch, in.AgentVersion, chosen)
+	epoch, err := h.store.Hello(r.Context(), r.TLS.VerifiedChains[0][0], in.ControlEpoch, in.AgentVersion, chosen, in.Evidence)
 	if err != nil {
 		h.fail(w, "hello", err)
 		return

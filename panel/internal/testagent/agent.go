@@ -31,6 +31,7 @@ import (
 
 	"github.com/1mishots/mimas/panel/internal/access"
 	"github.com/1mishots/mimas/panel/internal/epochadvance"
+	"github.com/1mishots/mimas/panel/internal/recovery"
 )
 
 // Instance is the engine instance the agent reports (A1: one per node).
@@ -171,10 +172,29 @@ func (a *Agent) post(ctx context.Context, path string, body, out any) (int, erro
 	return resp.StatusCode, nil
 }
 
-// Hello declares the protocol and the command kinds.
+// Evidence is what the node knows, for a restored panel (ADR-0024 п. 3,
+// п. 5): the highest command number it accepted, its last usage batch and
+// the confirmed Access State of its engine instance.
+func (a *Agent) Evidence() recovery.Evidence {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	command := a.commands.hwm
+	for seq := range a.commands.done {
+		command = max(command, seq)
+	}
+	state := recovery.AccessEvidence{Instance: Instance, Version: a.seq}
+	if a.seq > 0 {
+		state.Hash = a.hash
+	}
+	return recovery.Evidence{CommandSeq: command, UsageCounterEpoch: a.journal.epoch, UsageSeq: a.journal.nextSeq,
+		AccessStates: []recovery.AccessEvidence{state}}
+}
+
+// Hello declares the protocol and the command kinds and reports the
+// node's evidence.
 func (a *Agent) Hello(ctx context.Context) error {
 	status, err := a.post(ctx, "/v1/hello", map[string]any{"control_epoch": a.Epoch(), "protocol_versions": []int{1}, "agent_version": "testagent",
-		"command_kinds": []string{"ping"}}, nil)
+		"command_kinds": []string{"ping"}, "evidence": a.Evidence()}, nil)
 	if err == nil && status != 200 {
 		err = fmt.Errorf("hello: %d", status)
 	}

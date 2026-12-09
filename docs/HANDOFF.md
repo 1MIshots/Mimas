@@ -58,8 +58,9 @@
   `usage.IngestCollected`, миграция 30) слит (#118). 9д-2в
   (`renumberAccess` в `recovery/evidence.go`) слит (#119). 9е
   (`entitlements/reconcile.go`, маршруты `/api/v1/reconciliation…`,
-  миграция 31) — ветка `feat/a2-bot-reconcile`. Следующее: 9е-2 (ручное
-  подтверждение администратором).
+  миграция 31) слит (#120). 9е-2 (`Pending`, `ConfirmByHand`, маршруты
+  `/api/v1/recovery-mode/rights…`, миграция 32) — ветка
+  `feat/a2-admin-reconcile`. Следующее: экран подтверждения в UI.
   10д-2 (вход в Firefox и программа-маркер cookie,
   `panel/ADMIN-BROWSER-CHECK-REPORT.md`) слит (#100); Chrome и Edge ещё не
   проверены.

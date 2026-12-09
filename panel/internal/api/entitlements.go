@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/1mishots/mimas/panel/internal/entitlements"
+	"github.com/1mishots/mimas/panel/internal/page"
 )
 
 // Only an integration's API token reaches these routes (the route table): a
@@ -174,4 +175,48 @@ func (h *handler) completeReconciliation(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	reply(w, http.StatusOK, map[string]any{"completed": true})
+}
+
+// pendingRights lists the rights of every integration left to reconcile in
+// the current restore (ADR-0024 п. 7а), for an Administrator to confirm by
+// hand when the bot cannot.
+func (h *handler) pendingRights(w http.ResponseWriter, r *http.Request) {
+	pg, err := page.Parse(r.URL.Query())
+	if err != nil {
+		h.fail(w, "unreconciled rights", err)
+		return
+	}
+	list, total, err := h.rights.Pending(r.Context(), pg.After, pg.Limit)
+	if err != nil {
+		h.fail(w, "unreconciled rights", err)
+		return
+	}
+	if list == nil {
+		list = []entitlements.PendingRight{}
+	}
+	last := ""
+	if len(list) > 0 {
+		last = list[len(list)-1].ID
+	}
+	reply(w, http.StatusOK, map[string]any{"rights": list, "unreconciled": total, "next_after": page.Next(len(list), pg.Limit, last)})
+}
+
+// confirmRightByHand: an Administrator confirms one right, at the version
+// seen, with a reason (ADR-0024 п. 7). There is no confirmation of all
+// rights at once.
+func (h *handler) confirmRightByHand(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Version int64  `json:"version"`
+		Reason  string `json:"reason"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		h.fail(w, "confirm a right by hand", err)
+		return
+	}
+	already, err := h.rights.ConfirmByHand(r.Context(), r.PathValue("id"), in.Version, in.Reason)
+	if err != nil {
+		h.fail(w, "confirm a right by hand", err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"confirmed": true, "already": already})
 }

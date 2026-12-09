@@ -342,6 +342,8 @@ func classify(w http.ResponseWriter, err error) (*apiError, string) {
 		return codeQueueFull, err.Error()
 	case errors.Is(err, commands.ErrConflict):
 		return codeConflict, err.Error()
+	case errors.Is(err, entitlements.ErrRightChanged):
+		return codeConflict, err.Error()
 	case errors.Is(err, entitlements.ErrNotInRecovery):
 		return codeNotInRecovery, err.Error()
 	case errors.Is(err, entitlements.ErrRestoreMismatch):

@@ -136,8 +136,8 @@ func TestHelloWaitsForAnEpochAdvanceInFlight(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.Exec(testCtx(t), `SELECT mimas.recovery_advance_epoch(restore_id, backup_sha256, 1, 5, repeat('c', 32),
-		now(), now() + interval '1 hour', 'test') FROM mimas.recovery_mode`); err != nil {
+	if _, err := tx.Exec(testCtx(t), `SELECT mimas.recovery_accept_advance(restore_id, backup_sha256, 1, 5, repeat('c', 32),
+		now(), now() + interval '1 hour', 'test', 'f') FROM mimas.recovery_mode`); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan int, 1)

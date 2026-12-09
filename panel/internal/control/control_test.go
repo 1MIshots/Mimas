@@ -68,6 +68,8 @@ type env struct {
 	owner string // the schema owner's URL: what only restore or migrate may do
 	// recovery is the recovery public key every enrolled node receives.
 	recovery ed25519.PublicKey
+	// recoveryPrivate signs EpochAdvances, as the owner's offline key would.
+	recoveryPrivate ed25519.PrivateKey
 }
 
 func testCtx(t *testing.T) context.Context {
@@ -111,7 +113,7 @@ func newEnvTiming(t *testing.T, timing Timing, adjust ...func(*http.Server)) *en
 	cmds := commands.New(pool)
 	logger := slog.New(slog.NewJSONHandler(logs, nil))
 	// The same wrapping as the panel: access log around the control handler.
-	recovery, _, err := ed25519.GenerateKey(rand.Reader)
+	recovery, recoveryPrivate, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +125,7 @@ func newEnvTiming(t *testing.T, timing Timing, adjust ...func(*http.Server)) *en
 	go func() { _ = srv.Serve(tls.NewListener(listener, cfg)) }()
 	t.Cleanup(func() { _ = srv.Close() })
 	return &env{t: t, addr: listener.Addr().String(), ca: ca, store: store, cmds: cmds, logs: logs, pool: pool, owner: database.OwnerURL,
-		recovery: recovery}
+		recovery: recovery, recoveryPrivate: recoveryPrivate}
 }
 
 // client trusts only the panel CA; cert, when set, is the node's identity.

@@ -28,6 +28,7 @@ import (
 //	                {"type":"floor","control_epoch","floor","needs_check":[{"command_id","seq"}]}  (when either changes)
 //	                {"type":"heartbeat_receipt","nonce","server_time"}
 //	                {"type":"blocked","seq","reason"}
+//	                {"type":"epoch_advance","epoch_advance"}  (phase 2 of recovery mode, before close epoch_behind)
 //	                {"type":"close","reason"}  (unauthorized, silent, bad_message, closed)
 //
 // The queue is the same as for polling; commands already sent on this
@@ -131,6 +132,18 @@ func (h *handler) stream(w http.ResponseWriter, r *http.Request, nodeID string) 
 	refused := func(operation string, err error) string {
 		if errors.Is(err, nodes.ErrUnauthorized) {
 			return "unauthorized"
+		}
+		if errors.Is(err, nodes.ErrEpochBehind) {
+			// In phase 2 of recovery mode the node gets the accepted
+			// EpochAdvance before the stream closes (A2 step 9д).
+			signed, perr := h.store.PendingAdvance(ctx)
+			if perr != nil {
+				h.logger.Error("stream epoch advance failed", "node_id", nodeID)
+				return "internal_error"
+			}
+			if signed != "" {
+				write(map[string]any{"type": "epoch_advance", "epoch_advance": signed})
+			}
 		}
 		if errors.Is(err, nodes.ErrEpochAhead) || errors.Is(err, nodes.ErrEpochBehind) {
 			return epochError(err)

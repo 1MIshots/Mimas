@@ -235,12 +235,22 @@ func (a *Agent) PollCommands(ctx context.Context) ([]CommandMsg, error) {
 		} `json:"commands"`
 		Floor      int64        `json:"floor"`
 		NeedsCheck []CommandRef `json:"needs_check"`
+		refusal
 	}
 	status, err := a.post(ctx, "/v1/commands/poll", map[string]any{}, &out)
 	if err != nil {
 		return nil, err
 	}
 	if status != http.StatusOK {
+		// At an old epoch the refusal may carry the restored panel's
+		// EpochAdvance (A2 step 9д): taken, the node says hello at the new
+		// epoch; the next poll gets commands again.
+		if took, err := a.adoptFrom(out.refusal); err != nil || took {
+			if err == nil {
+				err = a.Hello(ctx)
+			}
+			return nil, err
+		}
 		return nil, fmt.Errorf("poll: %d", status)
 	}
 	var acks []map[string]any

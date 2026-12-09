@@ -88,7 +88,10 @@ VPS, сертификат Let's Encrypt тестового поддомена, �
 `POST /api/v1/recovery-mode/epoch-advance`, функция владельца
 `mimas.recovery_advance_epoch`, миграция 28, `panel/EPOCH-UPLOAD-REPORT.md`) —
 слит (#114). 9г-2 (форма загрузки в баннере режима с готовой командой
-`mimas-recovery sign`) — ветка `feat/a2-epoch-upload-ui`;
+`mimas-recovery sign`) слит (#115). 9д-1 (нода на старой эпохе получает
+принятый `EpochAdvance` в `hello`, опросе и потоке и проверяет его сама;
+миграция 29, `panel/EPOCH-DELIVERY-REPORT.md`) — ветка
+`feat/a2-epoch-delivery`; дальше 9д-2 (сверка ноды);
 владелец просит идти по этапам, небольшими PR. На тестовом VPS оставлена
 установка 10д (служба `mimas-panel`, база `mimas10d`, certbot).**
 Подробно и с таблицей веток — `docs/PROJECT_STATE.md`; как продолжить
@@ -183,7 +186,7 @@ VPS, сертификат Let's Encrypt тестового поддомена, �
 
 ## Структура
 
-Миграции панели — `panel/migrations/00001`–`00028`: 13–15 — роли БД, срок
+Миграции панели — `panel/migrations/00001`–`00029`: 13–15 — роли БД, срок
 хранения аудита, ключ имени в счётчике входа; 16–17 — ключи и классы колонок
 (каждая новая колонка получает класс `COMMENT ON COLUMN` в той же миграции,
 ADR-0027); 18 — защита таблиц ключей от удаления; 19 — HMAC-счётчики входа;
@@ -194,8 +197,9 @@ ADR-0027); 18 — защита таблиц ключей от удаления; 
 читает); 25 — `restore_id` у команд, оставленных restore для проверки;
 26 — `restore_id` установки (`mimas.installation`) для курсора бота;
 27 — свидетельства нод в режиме восстановления (`mimas.node_evidence`);
-28 — приём `EpochAdvance` функцией владельца (`mimas.epoch_advances`).
-**Следующий свободный номер миграции — 29.** KEK
+28 — приём `EpochAdvance` функцией владельца (`mimas.epoch_advances`);
+29 — подписанный файл повышения для нод (`mimas.recovery_accept_advance`).
+**Следующий свободный номер миграции — 30.** KEK
 обязателен для `serve`;
 инструкции — `docs/runbooks/database-roles.md`,
 `docs/runbooks/encryption-keys.md`.

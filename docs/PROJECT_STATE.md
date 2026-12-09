@@ -351,7 +351,12 @@ A2 закрыты ([`plan/a2-foundation.md`](plan/a2-foundation.md)).
    (миграция 28,
    [`panel/EPOCH-UPLOAD-REPORT.md`](../panel/EPOCH-UPLOAD-REPORT.md)) —
    слит (#114); 9г-2 — форма загрузки в баннере режима — ветка
-   `feat/a2-epoch-upload-ui`, Claude. Дальше 9д.
+   `feat/a2-epoch-upload-ui` слит (#115). 9д-1 — доставка `EpochAdvance`
+   нодам, миграция 29
+   ([`panel/EPOCH-DELIVERY-REPORT.md`](../panel/EPOCH-DELIVERY-REPORT.md)) —
+   ветка `feat/a2-epoch-delivery`, Claude. Дальше 9д-2 (сверка ноды).
+   Вопрос владельцу: нода с эпохой выше эпохи копии не может принять
+   повышение (ADR-0024 требует `from_epoch`, равную эпохе ноды).
    От владельца: создать ключ по инструкции до обновления тестового VPS. Доставка
    копий в Telegram — ADR-0029 (принят 2026-12-08 с правками ревью). Код
    каждого шага —

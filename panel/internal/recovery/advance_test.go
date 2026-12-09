@@ -218,8 +218,18 @@ func TestTheDatabaseGuardsTheEpochAdvance(t *testing.T) {
 	for name, sql := range map[string]string{
 		"phase by hand":   `UPDATE mimas.recovery_mode SET phase = 2`,
 		"advance by hand": `INSERT INTO mimas.epoch_advances (nonce, restore_id, from_epoch, to_epoch, issued_at, not_after, reason) VALUES (repeat('a', 32), gen_random_uuid(), 1, 2, now(), now(), 'x')`,
-		"expired": `SELECT mimas.recovery_advance_epoch('` + markRestore + `', repeat('ab', 32), 1, 5, repeat('b', 32),
-			now() - interval '2 hours', now() - interval '1 second', 'late')`,
+		"expired": `SELECT mimas.recovery_accept_advance('` + markRestore + `', repeat('ab', 32), 1, 5, repeat('b', 32),
+			now() - interval '2 hours', now() - interval '1 second', 'late', 'f')`,
+		// The file a node will get is kept with the advance (A2 step 9д):
+		// the function of migration 28 alone is not the application's.
+		"without the file": `SELECT mimas.recovery_advance_epoch('` + markRestore + `', repeat('ab', 32), 1, 5, repeat('b', 32),
+			now(), now() + interval '1 hour', 'in time')`,
+		"no file": `SELECT mimas.recovery_accept_advance('` + markRestore + `', repeat('ab', 32), 1, 5, repeat('b', 32),
+			now(), now() + interval '1 hour', 'in time', NULL)`,
+		"an empty file": `SELECT mimas.recovery_accept_advance('` + markRestore + `', repeat('ab', 32), 1, 5, repeat('b', 32),
+			now(), now() + interval '1 hour', 'in time', '')`,
+		"a file too large": `SELECT mimas.recovery_accept_advance('` + markRestore + `', repeat('ab', 32), 1, 5, repeat('b', 32),
+			now(), now() + interval '1 hour', 'in time', repeat('f', 4097))`,
 	} {
 		if _, err := app.Exec(testCtx(t), sql); err == nil {
 			t.Errorf("%s accepted", name)
@@ -228,8 +238,30 @@ func TestTheDatabaseGuardsTheEpochAdvance(t *testing.T) {
 	if epoch, phase := state(t, app); epoch != 1 || phase != 1 {
 		t.Fatalf("the panel changed: epoch %d phase %d", epoch, phase)
 	}
-	if _, err := app.Exec(testCtx(t), `SELECT mimas.recovery_advance_epoch('`+markRestore+`', repeat('ab', 32), 1, 5, repeat('b', 32),
-		now(), now() + interval '1 hour', 'in time')`); err != nil {
+	if signed, err := recovery.PendingAdvance(testCtx(t), app); err != nil || signed != "" {
+		t.Fatalf("pending in phase 1: %q %v", signed, err)
+	}
+	if _, err := app.Exec(testCtx(t), `SELECT mimas.recovery_accept_advance('`+markRestore+`', repeat('ab', 32), 1, 5, repeat('b', 32),
+		now(), now() + interval '1 hour', 'in time', 'the signed file')`); err != nil {
 		t.Fatalf("a valid call: %v", err)
+	}
+	// In phase 2 the accepted file is what a node behind the panel gets;
+	// after the mode, nothing.
+	if signed, err := recovery.PendingAdvance(testCtx(t), app); err != nil || signed != "the signed file" {
+		t.Fatalf("pending in phase 2: %q %v", signed, err)
+	}
+	if _, err := owner.Exec(testCtx(t), `DELETE FROM mimas.recovery_mode`); err != nil {
+		t.Fatal(err)
+	}
+	if signed, err := recovery.PendingAdvance(testCtx(t), app); err != nil || signed != "" {
+		t.Fatalf("pending after the mode: %q %v", signed, err)
+	}
+	// A later restore does not hand out the advance of this one.
+	if _, err := owner.Exec(testCtx(t), `INSERT INTO mimas.recovery_mode (restore_id, backup_sha256, backup_created_at)
+		VALUES (gen_random_uuid(), repeat('ab', 32), now())`); err != nil {
+		t.Fatal(err)
+	}
+	if signed, err := recovery.PendingAdvance(testCtx(t), app); err != nil || signed != "" {
+		t.Fatalf("pending in a later restore: %q %v", signed, err)
 	}
 }

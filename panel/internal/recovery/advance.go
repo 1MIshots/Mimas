@@ -23,10 +23,11 @@ var ErrAdvanceRefused = errors.New("epoch advance refused")
 //
 // Here the panel checks what only it knows: the signature with the
 // recovery public key, the format, the validity at now and that panel_id
-// names this panel. The function mimas.recovery_advance_epoch of the
-// schema owner (migration 28) checks the rest in the same transaction as
-// the change: recovery mode in phase 1, this restore and copy, from_epoch,
-// to_epoch above every known epoch, not_after, a nonce never accepted.
+// names this panel. The function mimas.recovery_accept_advance of the
+// schema owner (migrations 28, 29) checks the rest in the same transaction
+// as the change: recovery mode in phase 1, this restore and copy,
+// from_epoch, to_epoch above every known epoch, not_after, a nonce never
+// accepted. It keeps the signed file for the nodes (A2 step 9д).
 // Accepted and refused advances are audited.
 func AdvanceEpoch(ctx context.Context, db audit.Beginner, key ed25519.PublicKey, panelID string, signed []byte,
 	now time.Time) (epochadvance.Advance, error) {
@@ -61,8 +62,8 @@ func accept(ctx context.Context, db audit.Beginner, key ed25519.PublicKey, panel
 	issued, _ := time.Parse(epochadvance.TimeLayout, a.IssuedAt)
 	notAfter, _ := time.Parse(epochadvance.TimeLayout, a.NotAfter)
 	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT mimas.recovery_advance_epoch($1, $2, $3, $4, $5, $6, $7, $8)`,
-			a.RestoreID, a.BackupSHA256, a.FromEpoch, a.ToEpoch, a.Nonce, issued, notAfter, a.Reason); err != nil {
+		if _, err := tx.Exec(ctx, `SELECT mimas.recovery_accept_advance($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+			a.RestoreID, a.BackupSHA256, a.FromEpoch, a.ToEpoch, a.Nonce, issued, notAfter, a.Reason, string(signed)); err != nil {
 			return refusal(err)
 		}
 		return audit.Record(ctx, tx, audit.Event{Action: "panel.epoch_advance", TargetKind: "panel", Outcome: "accepted",
@@ -70,6 +71,21 @@ func accept(ctx context.Context, db audit.Beginner, key ed25519.PublicKey, panel
 				"reason": a.Reason}})
 	})
 	return a, err
+}
+
+// PendingAdvance returns the signed file of the EpochAdvance accepted for
+// the current restore, or "" (A2 step 9д): a node still at the old epoch
+// gets it, and only it, and checks it itself. An advance is accepted in the
+// transaction that moves the restore to phase 2, so one exists exactly in
+// phase 2; an advance of an earlier restore is never handed out.
+func PendingAdvance(ctx context.Context, q Querier) (string, error) {
+	var signed string
+	err := q.QueryRow(ctx, `SELECT coalesce(a.signed, '') FROM mimas.recovery_mode m
+		JOIN mimas.epoch_advances a ON a.restore_id = m.restore_id`).Scan(&signed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return signed, err
 }
 
 // refusal turns the function's refusals into ErrAdvanceRefused; any other

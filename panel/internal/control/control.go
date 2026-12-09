@@ -260,6 +260,26 @@ func (h *handler) node(next func(http.ResponseWriter, *http.Request, string)) ht
 	}
 }
 
+// failNode answers a refused node request: a node behind the panel while it
+// is in phase 2 of recovery mode gets the accepted EpochAdvance with the
+// refusal (ADR-0024 п. 4, A2 step 9д). The panel only carries the file;
+// the node checks the signature with the key it pinned at enrollment.
+func (h *handler) failNode(w http.ResponseWriter, r *http.Request, operation string, err error) {
+	if errors.Is(err, nodes.ErrEpochBehind) {
+		signed, perr := h.store.PendingAdvance(r.Context())
+		if perr != nil {
+			h.fail(w, operation, perr)
+			return
+		}
+		if signed != "" {
+			h.logger.Warn("node at an old control epoch gets the epoch advance", "operation", operation)
+			reply(w, http.StatusConflict, map[string]string{"error": "epoch_behind", "epoch_advance": signed})
+			return
+		}
+	}
+	h.fail(w, operation, err)
+}
+
 // guard re-checks the request's certificate inside each transaction that
 // changes something on the node's behalf: the check above runs before the
 // change and cannot see a revocation that commits in between (Codex review
@@ -311,7 +331,7 @@ func (h *handler) hello(w http.ResponseWriter, r *http.Request, nodeID string) {
 	// agree.
 	epoch, err := h.store.Hello(r.Context(), r.TLS.VerifiedChains[0][0], in.ControlEpoch, in.AgentVersion, chosen, in.Evidence)
 	if err != nil {
-		h.fail(w, "hello", err)
+		h.failNode(w, r, "hello", err)
 		return
 	}
 	// Each hello replaces the declared kinds: an older agent that comes back
@@ -366,7 +386,7 @@ func (h *handler) poll(w http.ResponseWriter, r *http.Request, nodeID string) {
 	}
 	d, err := h.cmds.Deliver(r.Context(), h.guard(r), nodeID, nil)
 	if err != nil {
-		h.fail(w, "poll", err)
+		h.failNode(w, r, "poll", err)
 		return
 	}
 	out := make([]map[string]any, 0, len(d.Commands))

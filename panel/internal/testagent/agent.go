@@ -192,13 +192,23 @@ func (a *Agent) Evidence() recovery.Evidence {
 
 // Hello declares the protocol and the command kinds and reports the
 // node's evidence.
+//
+// A refusal at an old epoch may carry the EpochAdvance of a restored panel
+// (ADR-0024 п. 4, A2 step 9д): the node checks it, takes the new epoch and
+// says hello again at it.
 func (a *Agent) Hello(ctx context.Context) error {
-	status, err := a.post(ctx, "/v1/hello", map[string]any{"control_epoch": a.Epoch(), "protocol_versions": []int{1}, "agent_version": "testagent",
-		"command_kinds": []string{"ping"}, "evidence": a.Evidence()}, nil)
-	if err == nil && status != 200 {
-		err = fmt.Errorf("hello: %d", status)
+	for range 2 {
+		var out refusal
+		status, err := a.post(ctx, "/v1/hello", map[string]any{"control_epoch": a.Epoch(), "protocol_versions": []int{1}, "agent_version": "testagent",
+			"command_kinds": []string{"ping"}, "evidence": a.Evidence()}, &out)
+		if err != nil || status == 200 {
+			return err
+		}
+		if took, err := a.adoptFrom(out); err != nil || !took {
+			return errors.Join(fmt.Errorf("hello: %d", status), err)
+		}
 	}
-	return err
+	return errors.New("hello: refused after an epoch advance")
 }
 
 type pullReply struct {
@@ -448,6 +458,8 @@ func (a *Agent) Stream(ctx context.Context, interval time.Duration) (string, err
 			Epoch     int64     `json:"control_epoch"`
 			Deadline  time.Time `json:"deadline"`
 			Status    string    `json:"status"`
+			// EpochAdvance: the file of a restored panel (A2 step 9д).
+			EpochAdvance string `json:"epoch_advance"`
 		}
 		if err := json.Unmarshal(scanner.Bytes(), &m); err != nil {
 			return "", err
@@ -455,6 +467,12 @@ func (a *Agent) Stream(ctx context.Context, interval time.Duration) (string, err
 		switch m.Type {
 		case "close":
 			return m.Reason, nil
+		case "epoch_advance":
+			// Taken here; the panel closes the stream, and the node says
+			// hello at the new epoch before it comes back.
+			if err := a.AdoptAdvance(m.EpochAdvance); err != nil {
+				return "", err
+			}
 		case "access":
 			if err := a.Sync(ctx); err != nil && ctx.Err() == nil {
 				return "", err

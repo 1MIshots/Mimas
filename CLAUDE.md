@@ -82,8 +82,9 @@ VPS, сертификат Let's Encrypt тестового поддомена, �
 `recovery_public_key_file`, ключ и `panel_id` в ответе регистрации,
 `docs/runbooks/recovery-key.md`, `panel/RECOVERY-KEY-REPORT.md`) слит
 (#111). 9в (свидетельства нод в `hello`, миграция 27, сводка в
-`GET /api/v1/recovery-mode`, `panel/NODE-EVIDENCE-REPORT.md`) — ветка
-`feat/a2-node-evidence`;
+`GET /api/v1/recovery-mode`, `panel/NODE-EVIDENCE-REPORT.md`) слит
+(#112). 9в-2 (показ свидетельств в баннере режима и в карточке ноды,
+`web/src/recovery.tsx`) — ветка `feat/a2-evidence-ui`;
 владелец просит идти по этапам, небольшими PR. На тестовом VPS оставлена
 установка 10д (служба `mimas-panel`, база `mimas10d`, certbot).**
 Подробно и с таблицей веток — `docs/PROJECT_STATE.md`; как продолжить

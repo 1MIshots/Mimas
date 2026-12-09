@@ -346,7 +346,8 @@ A2 закрыты ([`plan/a2-foundation.md`](plan/a2-foundation.md)).
    слит (#111); 9в — свидетельства нод в `hello` (миграция 27) и сводка в
    `GET /api/v1/recovery-mode`
    ([`panel/NODE-EVIDENCE-REPORT.md`](../panel/NODE-EVIDENCE-REPORT.md)) —
-   ветка `feat/a2-node-evidence`, Claude. Дальше 9в-2 (показ в UI) и 9г.
+   слит (#112); 9в-2 — показ свидетельств в баннере режима и в карточке
+   ноды — ветка `feat/a2-evidence-ui`, Claude. Дальше 9г.
    От владельца: создать ключ по инструкции до обновления тестового VPS. Доставка
    копий в Telegram — ADR-0029 (принят 2026-12-08 с правками ревью). Код
    каждого шага —

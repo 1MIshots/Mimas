@@ -187,7 +187,27 @@ export type RecoveryMark = {
   phase: 1 | 2;
   started_at: string;
 };
-export type RecoveryMode = { recovery_mode: RecoveryMark | null };
+export type AccessEvidence = { instance: string; version: number; hash?: string };
+export type ReportedEvidence = {
+  control_epoch: number;
+  command_seq: number;
+  usage_counter_epoch: number;
+  usage_seq: number;
+  access_states: AccessEvidence[];
+  reported_at: string;
+};
+export type NodeEvidence = { node_id: string; name: string; evidence: ReportedEvidence | null };
+/** What the nodes reported after the restore (A2 step 9в); at most 1024 nodes are listed, the counts cover all. */
+export type EvidenceReport = {
+  restore_id: string;
+  panel_epoch: number;
+  max_epoch: number;
+  nodes_total: number;
+  nodes_reported: number;
+  nodes: NodeEvidence[];
+};
+/** evidence is absent from a panel before step 9в. */
+export type RecoveryMode = { recovery_mode: RecoveryMark | null; evidence?: EvidenceReport | null };
 
 export type User = { id: string; handle: string; display_name: string | null };
 export type UserPage = { users: User[]; next_after: string | null };

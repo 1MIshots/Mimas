@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A2 шаг 9е-2: Administrator подтверждает несверенные права вручную, по
+  одному, с видимой версией и причиной, с повторным подтверждением TOTP и
+  событием аудита (`GET /api/v1/recovery-mode/rights`,
+  `POST /api/v1/recovery-mode/rights/{id}/confirm`). Миграция 32.
+  [Отчёт](panel/BOT-RECONCILE-REPORT.md).
+
 - A2 шаг 9е: сверка прав с ботом после восстановления.
   `GET /api/v1/reconciliation`, `POST /api/v1/reconciliation/confirm` (до
   500 прав: `confirmed`, `update_required`, `conflict`) и

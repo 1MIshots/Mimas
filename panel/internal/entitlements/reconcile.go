@@ -263,3 +263,102 @@ func (s *Store) ReconcileStatus(ctx context.Context, integration string) (Status
 	})
 	return st, err
 }
+
+// ErrRightChanged refuses a hand confirmation of a right that is not as the
+// Administrator saw it: another version, or revoked meanwhile.
+var ErrRightChanged = errors.New("the right is not as it was seen")
+
+// maxHandReason is the longest reason of a hand confirmation, in characters.
+const maxHandReason = 500
+
+// PendingRight is an unreconciled right as an Administrator sees it.
+type PendingRight struct {
+	ID          string `json:"id"`
+	Integration string `json:"integration"`
+	ExternalID  string `json:"external_id"`
+	UserHandle  string `json:"user_handle"`
+	Version     int64  `json:"version"`
+	State       string `json:"state"`
+}
+
+const pendingWhere = `FROM mimas.entitlements e JOIN mimas.users u ON u.id = e.user_id
+	WHERE e.source = 'external' AND e.state IN ('active', 'suspended')
+	AND NOT EXISTS (SELECT 1 FROM mimas.reconciled_rights r WHERE r.restore_id = $1::uuid AND r.entitlement_id = e.id)`
+
+// Pending lists the unreconciled rights of every integration in the
+// current restore, by id after after, and how many there are in all.
+func (s *Store) Pending(ctx context.Context, after string, limit int) ([]PendingRight, int64, error) {
+	if after != "" && !uuidPattern.MatchString(after) {
+		return nil, 0, fmt.Errorf("%w: after must be the id of a right", ErrInvalid)
+	}
+	var list []PendingRight
+	var total int64
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		current, _, err := mode(ctx, tx, "")
+		if err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `SELECT count(*) `+pendingWhere, current).Scan(&total); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT e.id::text, e.integration, e.external_id, u.handle, e.version, e.state `+pendingWhere+`
+			AND ($2 = '' OR e.id > $2::uuid) ORDER BY e.id LIMIT $3`, current, after, limit)
+		if err != nil {
+			return err
+		}
+		list, err = pgx.CollectRows(rows, pgx.RowToStructByPos[PendingRight])
+		return err
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	return list, total, nil
+}
+
+// ConfirmByHand marks one right as reconciled in the current restore by an
+// Administrator who saw it at version and gives a reason. It reports
+// whether the right was reconciled already; then nothing changes.
+func (s *Store) ConfirmByHand(ctx context.Context, id string, version int64, reason string) (already bool, err error) {
+	switch {
+	case !uuidPattern.MatchString(id):
+		return false, fmt.Errorf("%w: id must be the id of a right", ErrInvalid)
+	case version < 1:
+		return false, fmt.Errorf("%w: version must be the version of the right as seen", ErrInvalid)
+	case reason == "" || len([]rune(reason)) > maxHandReason:
+		return false, fmt.Errorf("%w: reason must be 1-%d characters", ErrInvalid, maxHandReason)
+	}
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		current, _, err := mode(ctx, tx, "")
+		if err != nil {
+			return err
+		}
+		var integration, externalID, state string
+		var have int64
+		err = tx.QueryRow(ctx, `SELECT integration, external_id, version, state FROM mimas.entitlements
+			WHERE id = $1 AND source = 'external' FOR SHARE`, id).Scan(&integration, &externalID, &have, &state)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if have != version {
+			return fmt.Errorf("%w: the right is at version %d", ErrRightChanged, have)
+		}
+		if state == StateRevoked {
+			return fmt.Errorf("%w: the right is revoked and needs no reconciliation", ErrRightChanged)
+		}
+		tag, err := tx.Exec(ctx, `INSERT INTO mimas.reconciled_rights (restore_id, entitlement_id, how, version)
+			VALUES ($1, $2, 'admin', $3) ON CONFLICT (restore_id, entitlement_id) DO NOTHING`, current, id, version)
+		if err != nil {
+			return err
+		}
+		if already = tag.RowsAffected() == 0; already {
+			return nil
+		}
+		return audit.Record(ctx, tx, audit.Event{Action: "reconciliation.confirmed_by_hand", TargetKind: "entitlement", TargetID: id,
+			Details: map[string]any{"restore_id": current, "integration": integration, "external_id": externalID,
+				"version": version, "state": state, "reason": reason}})
+	})
+	return already, err
+}

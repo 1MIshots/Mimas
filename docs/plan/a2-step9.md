@@ -208,7 +208,8 @@ restore.
 
 ### 9е. Сверка прав с ботом
 
-Сделано (кроме 9е-2): ветка `feat/a2-bot-reconcile`, миграция 31,
+Сделано: ветка `feat/a2-bot-reconcile`, миграция 31; 9е-2 (API) — ветка
+`feat/a2-admin-reconcile`, миграция 32; экран в UI — следующий PR;
 [`panel/BOT-RECONCILE-REPORT.md`](../../panel/BOT-RECONCILE-REPORT.md).
 Добавлен `GET /api/v1/reconciliation`: по нему бот узнаёт `restore_id`.
 

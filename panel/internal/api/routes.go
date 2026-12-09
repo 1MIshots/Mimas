@@ -103,6 +103,8 @@ func (h *handler) routes() []route {
 		{"GET /api/v1/audit", ClassAdmin, access{roles: everyRole}, h.listAudit},
 		{"GET /api/v1/alerts", ClassAdmin, access{roles: everyRole}, h.listAlerts},
 		{"GET /api/v1/recovery-mode", ClassAdmin, access{roles: everyRole}, h.recoveryMode},
+		{"GET /api/v1/recovery-mode/rights", ClassAdmin, access{roles: everyRole}, h.pendingRights},
+		{"POST /api/v1/recovery-mode/rights/{id}/confirm", ClassAdmin, access{roles: administrators, confirm: true}, h.confirmRightByHand},
 		{"POST /api/v1/alerts/{id}/acknowledge", ClassAdmin, access{roles: administrators}, h.acknowledgeAlert},
 		{"POST /api/v1/recovery-mode/epoch-advance", ClassAdmin, access{roles: administrators, confirm: true}, h.control(h.advanceEpoch)},
 		{"POST /api/v1/audit/export", ClassAdmin, access{roles: administrators, confirm: true}, h.exportAudit},

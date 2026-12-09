@@ -10,6 +10,7 @@ export const can = {
   writeNodes: (role: Role) => role === "administrator" || role === "operator",
   acknowledgeAlerts: (role: Role) => role === "administrator",
   exportAudit: (role: Role) => role === "administrator",
+  advanceEpoch: (role: Role) => role === "administrator",
   manageAccounts: (role: Role) => role === "administrator",
   manageTokens: (role: Role) => role === "administrator",
 };

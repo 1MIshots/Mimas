@@ -87,7 +87,8 @@ VPS, сертификат Let's Encrypt тестового поддомена, �
 `web/src/recovery.tsx`) слит (#113). 9г (загрузка
 `POST /api/v1/recovery-mode/epoch-advance`, функция владельца
 `mimas.recovery_advance_epoch`, миграция 28, `panel/EPOCH-UPLOAD-REPORT.md`) —
-ветка `feat/a2-epoch-upload`;
+слит (#114). 9г-2 (форма загрузки в баннере режима с готовой командой
+`mimas-recovery sign`) — ветка `feat/a2-epoch-upload-ui`;
 владелец просит идти по этапам, небольшими PR. На тестовом VPS оставлена
 установка 10д (служба `mimas-panel`, база `mimas10d`, certbot).**
 Подробно и с таблицей веток — `docs/PROJECT_STATE.md`; как продолжить

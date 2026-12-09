@@ -288,6 +288,8 @@ export const api = {
   access: (id: string) => call<AccessPage>("GET", `/api/v1/nodes/${encodeURIComponent(id)}/access`),
   alerts: () => call<AlertPage>("GET", "/api/v1/alerts"),
   recoveryMode: () => call<RecoveryMode>("GET", "/api/v1/recovery-mode"),
+  advanceEpoch: (signed: string) =>
+    call<{ recovery_mode: RecoveryMark; control_epoch: number }>("POST", "/api/v1/recovery-mode/epoch-advance", { epoch_advance: signed }),
   acknowledgeAlert: (id: string, occurrences: number) =>
     call<void>("POST", `/api/v1/alerts/${encodeURIComponent(id)}/acknowledge`, { occurrences }),
   users: (limit: number, after: string | null) => call<UserPage>("GET", pagePath("/api/v1/users", limit, after)),

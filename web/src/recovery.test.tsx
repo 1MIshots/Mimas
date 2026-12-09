@@ -212,3 +212,104 @@ describe("node evidence after a restore", () => {
     expect(screen.queryByRole("region", { name: "Сведения после восстановления" })).toBeNull();
   });
 });
+
+// A2 step 9г-2: in phase 1 an Administrator uploads the EpochAdvance signed
+// with mimas-recovery (ADR-0024 п. 4). The banner gives the exact command
+// with this restore's values and an epoch above the highest known one; the
+// upload asks for a fresh TOTP confirmation, and the banner then shows
+// phase 2 at the new epoch. A refusal shows the panel's reason.
+const signedFile = '{"advance":"e30=","signature":"c2ln"}\n';
+const fingerprint = "f".repeat(64);
+const phase1 = withEvidence({ ...evidence, nodes_reported: 1, max_epoch: 4, panel_epoch: 1 });
+const phase2: Reply = {
+  status: 200,
+  body: { recovery_mode: { ...mark, phase: 2 }, evidence: { ...evidence, panel_epoch: 5, max_epoch: 5 } },
+};
+const confirmRequired: Reply = {
+  status: 403, body: errorBody("confirmation_required", "Нужно свежее подтверждение кодом TOTP.", "A fresh TOTP confirmation is required."),
+};
+const uploadRoutes = (upload: Reply[], modes: Reply[] = [phase1, phase2]) => ({
+  ...empty,
+  "GET /api/v1/nodes": [{ status: 200, body: { nodes: [], ca_fingerprint: fingerprint, next_after: null } }],
+  "GET /api/v1/recovery-mode": modes,
+  "POST /api/v1/recovery-mode/epoch-advance": upload,
+  "POST /api/v1/sessions/current/confirmation": [{ status: 200, body: { confirmed_until: "2099-01-01T09:05:00Z" } }],
+});
+function chooseFile(form: HTMLElement, text: string) {
+  fireEvent.change(within(form).getByLabelText("Файл EpochAdvance"), { target: { files: [new File([text], "advance.json")] } });
+}
+
+describe("epoch advance upload", () => {
+  it("gives the signing command, uploads the file after a confirmation and shows phase 2", async () => {
+    const panel = fakePanel(nodesPanel("administrator", uploadRoutes([confirmRequired, { status: 200, body: { recovery_mode: { ...mark, phase: 2 }, control_epoch: 5 } }])));
+    render(<App />);
+    await signIn();
+    const form = await screen.findByRole("region", { name: "Повышение эпохи" });
+    const command = await within(form).findByText(/mimas-recovery\.exe sign/);
+    for (const part of [`-panel-id ${fingerprint}`, `-restore-id ${mark.restore_id}`, `-backup-sha256 ${mark.backup_sha256}`,
+      "-from-epoch 1", "-to-epoch 5"]) {
+      expect(command.textContent).toContain(part);
+    }
+    const result = await axe.run(document.body, { rules: { "color-contrast": { enabled: false } } });
+    expect(result.violations.map((v) => v.id)).toEqual([]);
+
+    chooseFile(form, signedFile);
+    fireEvent.click(within(form).getByRole("button", { name: "Загрузить" }));
+    const box = await screen.findByRole("region", { name: "Подтвердите действие" });
+    fireEvent.change(within(box).getByLabelText(/Код из приложения-аутентификатора/), { target: { value: "123456" } });
+    fireEvent.click(within(box).getByRole("button", { name: "Подтвердить и продолжить" }));
+
+    const banner = screen.getByRole("region", { name: "Режим восстановления" });
+    await within(banner).findByText("Этап 2 из 2: новая эпоха принята, идёт сверка.");
+    within(banner).getByText("Новая эпоха панели: 5.");
+    expect(within(banner).queryByText(/Наибольшая известная эпоха/)).toBeNull();
+    expect(screen.queryByRole("region", { name: "Повышение эпохи" })).toBeNull();
+    expect(panel.last("POST", "/api/v1/recovery-mode/epoch-advance")?.body).toEqual({ epoch_advance: signedFile });
+  });
+
+  it("shows the panel's reason when the advance is refused, and keeps the form", async () => {
+    fakePanel(nodesPanel("administrator", uploadRoutes([{
+      status: 409, body: errorBody("epoch_advance_refused", "Панель не приняла EpochAdvance; эпоха и этап не изменились.",
+        "The panel refused the EpochAdvance; the epoch and the phase did not change."),
+    }], [phase1])));
+    render(<App />);
+    await signIn();
+    const form = await screen.findByRole("region", { name: "Повышение эпохи" });
+    chooseFile(form, signedFile);
+    fireEvent.click(within(form).getByRole("button", { name: "Загрузить" }));
+    await within(form).findByText("Панель не приняла EpochAdvance; эпоха и этап не изменились.");
+    expect(screen.getByRole("region", { name: "Повышение эпохи" })).toBeTruthy();
+  });
+
+  it("asks for a file and refuses one too large before sending anything", async () => {
+    const panel = fakePanel(nodesPanel("administrator", uploadRoutes([], [phase1])));
+    render(<App />);
+    await signIn();
+    const form = await screen.findByRole("region", { name: "Повышение эпохи" });
+    await within(form).findByText(/mimas-recovery\.exe sign/);
+    fireEvent.click(within(form).getByRole("button", { name: "Загрузить" }));
+    await within(form).findByText("Выберите файл, который записала mimas-recovery sign.");
+    chooseFile(form, "x".repeat(4097));
+    fireEvent.click(within(form).getByRole("button", { name: "Загрузить" }));
+    await within(form).findByText("Файл больше 4096 байт: это не EpochAdvance.");
+    expect(panel.last("POST", "/api/v1/recovery-mode/epoch-advance")).toBeUndefined();
+  });
+
+  it("is only for an Administrator, and only in phase 1", async () => {
+    for (const role of ["operator", "read_only"]) {
+      fakePanel(nodesPanel(role, uploadRoutes([], [phase1])));
+      render(<App />);
+      await signIn();
+      const banner = await screen.findByRole("region", { name: "Режим восстановления" });
+      await within(banner).findByText(/Сведения прислали/);
+      expect(screen.queryByRole("region", { name: "Повышение эпохи" })).toBeNull();
+      cleanup();
+    }
+    fakePanel(nodesPanel("administrator", uploadRoutes([], [phase2])));
+    render(<App />);
+    await signIn();
+    const banner = await screen.findByRole("region", { name: "Режим восстановления" });
+    await within(banner).findByText("Новая эпоха панели: 5.");
+    expect(screen.queryByRole("region", { name: "Повышение эпохи" })).toBeNull();
+  });
+});

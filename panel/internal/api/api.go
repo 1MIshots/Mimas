@@ -9,6 +9,7 @@ package api
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -63,6 +64,8 @@ type handler struct {
 	// ui serves the web interface on the admin listener only (ADR-0022
 	// п. 2); nil elsewhere.
 	ui http.Handler
+	// recoveryKey checks an uploaded EpochAdvance; nil: not configured.
+	recoveryKey ed25519.PublicKey
 }
 
 // New returns the /api/v1 handler. Every route is registered from the route
@@ -101,7 +104,7 @@ func newAPI(svc *auth.Service, pool *pgxpool.Pool, nodeStore *nodes.Store, logge
 	}
 	h := &handler{svc: svc, pool: pool, rights: entitlements.New(pool), nodes: nodeStore, cmds: commands.New(pool),
 		access: accessstate.New(pool), ledger: usage.New(pool), logger: logger, web: w, class: opts.Class,
-		proxies: opts.TrustedProxies, allowed: opts.AllowedIPs, confirm: confirm}
+		proxies: opts.TrustedProxies, allowed: opts.AllowedIPs, confirm: confirm, recoveryKey: opts.RecoveryKey}
 	if opts.Class == ClassAdmin {
 		h.ui = webui.Handler()
 	}

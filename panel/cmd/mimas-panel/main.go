@@ -416,7 +416,8 @@ func serve(ctx context.Context, cfg config.Config) error {
 	apiHandler, err := api.New(svc, pool, nodeStore, logger, api.Options{WebOrigins: origins, Class: listenClass,
 		TrustedProxies: cfg.TrustedProxies(), AllowedIPs: cfg.IntegrationAllowed(),
 		LoginPerMinute: cfg.LoginPerMinute, Listener: "listen",
-		IntegrationTokenPerMinute: cfg.IntegrationTokenPerMinute, IntegrationAddressPerMinute: cfg.IntegrationAddressPerMinute})
+		IntegrationTokenPerMinute: cfg.IntegrationTokenPerMinute, IntegrationAddressPerMinute: cfg.IntegrationAddressPerMinute,
+		RecoveryKey: cfg.RecoveryPublicKey})
 	if err != nil {
 		closeAll(controlListener)
 		return fmt.Errorf("settings: web_origins: %w", err)
@@ -497,7 +498,7 @@ func adminServers(cfg config.Config, svc *auth.Service, pool *pgxpool.Pool, node
 	// Each admin listener counts its own attempts (ADR-0026 п. 13).
 	handler := func(origin, listener string) (http.Handler, error) {
 		h, err := api.New(svc, pool, nodeStore, logger, api.Options{WebOrigins: []string{origin}, Class: api.ClassAdmin,
-			LoginPerMinute: cfg.LoginPerMinute, Listener: listener})
+			LoginPerMinute: cfg.LoginPerMinute, Listener: listener, RecoveryKey: cfg.RecoveryPublicKey})
 		if err != nil {
 			return nil, fmt.Errorf("settings: admin: %w", err)
 		}

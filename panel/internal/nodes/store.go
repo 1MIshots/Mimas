@@ -437,7 +437,10 @@ func (s *Store) Hello(ctx context.Context, cert *x509.Certificate, epoch int64, 
 		if err := s.certificateGuard(cert)(ctx, tx); err != nil {
 			return err
 		}
-		if err := tx.QueryRow(ctx, `SELECT epoch FROM mimas.control_epoch`).Scan(&panel); err != nil {
+		// FOR SHARE: an EpochAdvance (FOR UPDATE in its function) waits for
+		// this hello and reads its evidence; a later hello sees the new
+		// epoch (A2 step 9г).
+		if err := tx.QueryRow(ctx, `SELECT epoch FROM mimas.control_epoch FOR SHARE`).Scan(&panel); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE mimas.nodes SET control_epoch = $2, last_seen_at = now(), agent_version = $3,

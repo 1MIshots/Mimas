@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/hmac"
 	"crypto/sha1"
 	"encoding/base32"
@@ -39,7 +40,7 @@ func (confirmedForTests) Confirmed(context.Context, auth.Principal) (bool, error
 // (New, whose confirmer is the auth service).
 func mustAPI(t *testing.T, svc *auth.Service, pool *pgxpool.Pool, store *nodes.Store, logger *slog.Logger, confirm confirmer) http.Handler {
 	t.Helper()
-	opts := Options{WebOrigins: []string{testOrigin}}
+	opts := Options{WebOrigins: []string{testOrigin}, RecoveryKey: testRecoveryKey.Public().(ed25519.PublicKey)}
 	var h http.Handler
 	var err error
 	if confirm == nil {

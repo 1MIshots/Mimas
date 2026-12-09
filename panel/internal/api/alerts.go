@@ -1,7 +1,9 @@
 package api
 
 import (
+	"errors"
 	"net/http"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -9,6 +11,41 @@ import (
 	"github.com/1mishots/mimas/panel/internal/page"
 	"github.com/1mishots/mimas/panel/internal/recovery"
 )
+
+var errNoRecoveryKey = errors.New("no recovery public key is configured")
+
+// advanceEpoch takes the signed EpochAdvance an Administrator uploads, as
+// the text of the file mimas-recovery wrote (ADR-0024 п. 4, A2 step 9г).
+// The recovery package checks it and moves the panel to phase 2; a refusal
+// says why. The route needs a fresh confirmation (routes.go).
+func (h *handler) advanceEpoch(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		EpochAdvance string `json:"epoch_advance"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		h.fail(w, "epoch advance", err)
+		return
+	}
+	if h.recoveryKey == nil {
+		h.fail(w, "epoch advance", errNoRecoveryKey)
+		return
+	}
+	a, err := recovery.AdvanceEpoch(r.Context(), h.pool, h.recoveryKey, h.nodes.CAFingerprint(), []byte(in.EpochAdvance), time.Now())
+	if err != nil {
+		h.fail(w, "epoch advance", err)
+		return
+	}
+	mark, err := recovery.Current(r.Context(), h.pool)
+	if err != nil {
+		h.fail(w, "epoch advance", err)
+		return
+	}
+	if mark != nil {
+		mark.BackupCreatedAt, mark.StartedAt = mark.BackupCreatedAt.UTC(), mark.StartedAt.UTC()
+	}
+	h.logger.Info("epoch advanced", "from_epoch", a.FromEpoch, "to_epoch", a.ToEpoch, "restore_id", a.RestoreID, "by", principal(r).Username)
+	reply(w, http.StatusOK, map[string]any{"recovery_mode": mark, "control_epoch": a.ToEpoch})
+}
 
 // recoveryMode tells every role's session whether the panel is in recovery
 // mode after a restore (ADR-0024 п. 3), so the web interface shows it on

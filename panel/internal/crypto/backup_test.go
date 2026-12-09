@@ -63,3 +63,37 @@ func TestBackupValidatesKeysInTheExportedSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRestoredKeyFileIsNewPrivateAndExact(t *testing.T) {
+	dir := t.TempDir()
+	var raw [32]byte
+	for i := range raw {
+		raw[i] = byte(i + 1)
+	}
+	path := filepath.Join(dir, "kek")
+	if err := panelcrypto.WriteKeyFile(path, raw); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(path)
+		if err != nil || info.Mode().Perm() != 0400 {
+			t.Fatalf("restored KEK file must be 0400: %v, %v", info, err)
+		}
+	}
+	_, got, err := panelcrypto.LoadKeyFileForBackup(path)
+	if err != nil || !bytes.Equal(got, raw[:]) {
+		t.Fatalf("restored KEK differs from the backup bytes: %v", err)
+	}
+	clear(got)
+	// An existing file, even an unrelated one, is never overwritten.
+	other := filepath.Join(dir, "existing")
+	if err := os.WriteFile(other, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := panelcrypto.WriteKeyFile(other, raw); err == nil {
+		t.Fatal("an existing file was replaced by a restored KEK")
+	}
+	if data, _ := os.ReadFile(other); string(data) != "keep" {
+		t.Fatal("refused restore changed the existing file")
+	}
+}

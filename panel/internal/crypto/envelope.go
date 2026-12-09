@@ -62,11 +62,15 @@ func InitKeyFile(path string) error {
 		return err
 	}
 	defer clear(key.value[:])
+	return writeKeyFile(path, key.value[:])
+}
+
+func writeKeyFile(path string, value []byte) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0400)
 	if err != nil {
 		return errors.New("cannot create a new KEK file")
 	}
-	_, err = f.Write(key.value[:])
+	_, err = f.Write(value)
 	if err == nil {
 		err = f.Sync()
 	}

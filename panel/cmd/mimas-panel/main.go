@@ -79,9 +79,9 @@ func run(args []string) error {
 	configPath := flags.String("config", "/etc/mimas/panel.json", "settings file")
 	checkOnly := flags.Bool("check-config", false, "validate the settings file and exit (serve)")
 	out := flags.String("out", "", "new private file (setup-token, recovery-token, init-keys or backup)")
-	backupInput := flags.String("in", "", "encrypted archive (verify-backup or rehearse-backup)")
-	backupIdentity := flags.String("identity-file", "", "private off-panel age identity file (verify-backup or rehearse-backup)")
-	backupDigest := flags.String("sha256", "", "trusted external ciphertext digest (verify-backup or rehearse-backup)")
+	backupInput := flags.String("in", "", "encrypted archive (verify-backup, rehearse-backup or restore)")
+	backupIdentity := flags.String("identity-file", "", "private off-panel age identity file (verify-backup, rehearse-backup or restore)")
+	backupDigest := flags.String("sha256", "", "trusted external ciphertext digest (verify-backup, rehearse-backup or restore)")
 	ttl := flags.Duration("ttl", time.Hour, "token lifetime, at most 24h (setup-token, recovery-token)")
 	account := flags.String("account", "", "the account whose access is recovered (recovery-token)")
 	purpose := flags.String("purpose", "", "DEK purpose (rotate-dek)")
@@ -108,7 +108,7 @@ func run(args []string) error {
 		return checkBackupFile(ctx, command, *backupInput, *backupIdentity, *backupDigest)
 	}
 	load := config.Load
-	if command == "migrate" || command == "backup" {
+	if command == "migrate" || command == "backup" || command == "restore" {
 		load = config.LoadForMigrate
 	}
 	cfg, err := load(*configPath)
@@ -128,6 +128,8 @@ func run(args []string) error {
 		return migrate(ctx, cfg)
 	case "backup":
 		return createBackup(ctx, cfg, *out)
+	case "restore":
+		return restoreBackup(ctx, cfg, *backupInput, *backupIdentity, *backupDigest)
 	case "setup-token":
 		return setupToken(ctx, cfg, *out, *ttl)
 	case "recovery-token":
@@ -137,7 +139,7 @@ func run(args []string) error {
 	case "rotate-kek", "rotate-dek":
 		return rotateKeys(ctx, cfg, command, *newKEK, *purpose)
 	default:
-		return fmt.Errorf("unknown command %q (use serve, migrate, setup-token, recovery-token, init-ca, init-keys, rotate-kek, rotate-dek, backup, verify-backup, rehearse-backup or export-audit)", command)
+		return fmt.Errorf("unknown command %q (use serve, migrate, setup-token, recovery-token, init-ca, init-keys, rotate-kek, rotate-dek, backup, verify-backup, rehearse-backup, restore or export-audit)", command)
 	}
 }
 

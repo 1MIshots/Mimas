@@ -208,6 +208,16 @@ export type EvidenceReport = {
 };
 /** evidence is absent from a panel before step 9в. */
 export type RecoveryMode = { recovery_mode: RecoveryMark | null; evidence?: EvidenceReport | null };
+/** PendingRight: a right not yet reconciled in this restore (ADR-0024 п. 7а). */
+export type PendingRight = {
+  id: string;
+  integration: string;
+  external_id: string;
+  user_handle: string;
+  version: number;
+  state: "active" | "suspended";
+};
+export type PendingPage = { rights: PendingRight[]; unreconciled: number; next_after: string | null };
 
 export type User = { id: string; handle: string; display_name: string | null };
 export type UserPage = { users: User[]; next_after: string | null };
@@ -290,6 +300,11 @@ export const api = {
   recoveryMode: () => call<RecoveryMode>("GET", "/api/v1/recovery-mode"),
   advanceEpoch: (signed: string) =>
     call<{ recovery_mode: RecoveryMark; control_epoch: number }>("POST", "/api/v1/recovery-mode/epoch-advance", { epoch_advance: signed }),
+  pendingRights: (limit: number, after: string | null) =>
+    call<PendingPage>("GET", pagePath("/api/v1/recovery-mode/rights", limit, after)),
+  confirmRight: (id: string, version: number, reason: string) =>
+    call<{ confirmed: boolean; already: boolean }>("POST", `/api/v1/recovery-mode/rights/${encodeURIComponent(id)}/confirm`,
+      { version, reason }),
   acknowledgeAlert: (id: string, occurrences: number) =>
     call<void>("POST", `/api/v1/alerts/${encodeURIComponent(id)}/acknowledge`, { occurrences }),
   users: (limit: number, after: string | null) => call<UserPage>("GET", pagePath("/api/v1/users", limit, after)),

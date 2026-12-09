@@ -60,7 +60,9 @@
   (`entitlements/reconcile.go`, маршруты `/api/v1/reconciliation…`,
   миграция 31) слит (#120). 9е-2 (`Pending`, `ConfirmByHand`, маршруты
   `/api/v1/recovery-mode/rights…`, миграция 32) — ветка
-  `feat/a2-admin-reconcile`. Следующее: экран подтверждения в UI.
+  `feat/a2-admin-reconcile`) слит (#121). 9е-3 (`RightsToReconcile` в
+  `web/src/recovery.tsx`) — ветка `feat/a2-ui-hand-reconcile`. Следующее:
+  9ж (`DeclareUnreachable`).
   10д-2 (вход в Firefox и программа-маркер cookie,
   `panel/ADMIN-BROWSER-CHECK-REPORT.md`) слит (#100); Chrome и Edge ещё не
   проверены.

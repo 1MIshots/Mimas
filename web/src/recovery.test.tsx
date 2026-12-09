@@ -313,3 +313,123 @@ describe("epoch advance upload", () => {
     expect(screen.queryByRole("region", { name: "Повышение эпохи" })).toBeNull();
   });
 });
+
+// A2 step 9е-3: the owner's bot does not reconcile its rights, so an
+// Administrator does it here (ADR-0024 п. 7, п. 7а). The banner opens the
+// list of unreconciled rights; each right is confirmed on its own, at the
+// version shown and with a reason, after a fresh TOTP confirmation. Every
+// role sees the list; only an Administrator gets the buttons. There is no
+// "confirm all".
+const r1 = { id: "aaaaaaaa-0000-4000-8000-000000000001", integration: "billing", external_id: "R1", user_handle: "alice", version: 3, state: "active" };
+const r2 = { id: "aaaaaaaa-0000-4000-8000-000000000002", integration: "crm", external_id: "C1", user_handle: "bob", version: 1, state: "suspended" };
+const pending = (rights: unknown[], next: string | null = null): Reply =>
+  ({ status: 200, body: { rights, unreconciled: rights.length, next_after: next } });
+const handRoutes = (lists: Reply[], confirms: Reply[] = []) => ({
+  ...empty,
+  "GET /api/v1/recovery-mode": [phase2],
+  "GET /api/v1/recovery-mode/rights": lists,
+  [`POST /api/v1/recovery-mode/rights/${r1.id}/confirm`]: confirms,
+  "POST /api/v1/sessions/current/confirmation": [{ status: 200, body: { confirmed_until: "2099-01-01T09:05:00Z" } }],
+});
+async function openRights() {
+  const banner = await screen.findByRole("region", { name: "Режим восстановления" });
+  fireEvent.click(await within(banner).findByRole("button", { name: "Показать права для сверки" }));
+  return screen.findByRole("region", { name: "Сверка прав" });
+}
+
+describe("rights confirmed by hand", () => {
+  it("lists the unreconciled rights and confirms one with a reason after a confirmation", async () => {
+    const panel = fakePanel(nodesPanel("administrator", handRoutes([pending([r1, r2]), pending([r2])],
+      [confirmRequired, { status: 200, body: { confirmed: true, already: false } }])));
+    render(<App />);
+    await signIn();
+    const region = await openRights();
+    await within(region).findByText("Не сверено прав: 2.");
+    const table = within(region).getByRole("table", { name: "Несверенные права" });
+    within(table).getByText("billing");
+    within(table).getByText("Приостановлено");
+    expect(within(region).queryByRole("button", { name: /все/i })).toBeNull();
+    const result = await axe.run(document.body, { rules: { "color-contrast": { enabled: false } } });
+    expect(result.violations.map((v) => v.id)).toEqual([]);
+
+    fireEvent.click(within(table).getByRole("button", { name: "Подтвердить право billing/R1" }));
+    const form = await within(region).findByRole("form", { name: "Подтверждение права billing/R1" });
+    within(form).getByText(/версия 3, состояние «Действует»/);
+    fireEvent.click(within(form).getByRole("button", { name: "Подтвердить право" }));
+    await within(form).findByText("Укажите причину: почему право верное.");
+    expect(panel.last("POST", `/api/v1/recovery-mode/rights/${r1.id}/confirm`)).toBeUndefined();
+
+    fireEvent.change(within(form).getByLabelText("Причина"), { target: { value: "checked in the bot's panel" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Подтвердить право" }));
+    const box = await screen.findByRole("region", { name: "Подтвердите действие" });
+    fireEvent.change(within(box).getByLabelText(/Код из приложения-аутентификатора/), { target: { value: "123456" } });
+    fireEvent.click(within(box).getByRole("button", { name: "Подтвердить и продолжить" }));
+
+    await within(region).findByText("Право billing/R1 подтверждено.");
+    await within(region).findByText("Не сверено прав: 1.");
+    expect(within(region).queryByRole("form", { name: /Подтверждение права/ })).toBeNull();
+    expect(panel.last("POST", `/api/v1/recovery-mode/rights/${r1.id}/confirm`)?.body).toEqual({ version: 3, reason: "checked in the bot's panel" });
+  });
+
+  it("shows the panel's refusal and keeps the form", async () => {
+    fakePanel(nodesPanel("administrator", handRoutes([pending([r1])], [{
+      status: 409, body: errorBody("conflict", "Состояние изменилось или не позволяет это действие.", "The state changed or does not allow this action."),
+    }])));
+    render(<App />);
+    await signIn();
+    const region = await openRights();
+    fireEvent.click(await within(region).findByRole("button", { name: "Подтвердить право billing/R1" }));
+    const form = await within(region).findByRole("form", { name: "Подтверждение права billing/R1" });
+    fireEvent.change(within(form).getByLabelText("Причина"), { target: { value: "checked" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Подтвердить право" }));
+    await within(form).findByText("Состояние изменилось или не позволяет это действие.");
+    expect(within(region).queryByText(/подтверждено\./)).toBeNull();
+  });
+
+  it("refuses a reason over 500 characters before sending", async () => {
+    const panel = fakePanel(nodesPanel("administrator", handRoutes([pending([r1])])));
+    render(<App />);
+    await signIn();
+    const region = await openRights();
+    fireEvent.click(await within(region).findByRole("button", { name: "Подтвердить право billing/R1" }));
+    const form = await within(region).findByRole("form", { name: "Подтверждение права billing/R1" });
+    fireEvent.change(within(form).getByLabelText("Причина"), { target: { value: "x".repeat(501) } });
+    fireEvent.click(within(form).getByRole("button", { name: "Подтвердить право" }));
+    await within(form).findByText("Причина длиннее 500 символов.");
+    expect(panel.last("POST", `/api/v1/recovery-mode/rights/${r1.id}/confirm`)).toBeUndefined();
+  });
+
+  it("shows the list to every role, the buttons only to an Administrator", async () => {
+    for (const role of ["operator", "read_only"]) {
+      fakePanel(nodesPanel(role, handRoutes([pending([r1, r2])])));
+      render(<App />);
+      await signIn();
+      const region = await openRights();
+      await within(region).findByText("Не сверено прав: 2.");
+      expect(within(region).queryByRole("button", { name: /Подтвердить право/ })).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("reads the next page, and says when nothing is left", async () => {
+    const panel = fakePanel(nodesPanel("administrator", {
+      ...handRoutes([]),
+      "GET /api/v1/recovery-mode/rights?limit=100": [{ status: 200, body: { rights: [r1], unreconciled: 2, next_after: r1.id } }],
+      [`GET /api/v1/recovery-mode/rights?limit=100&after=${r1.id}`]: [pending([r2])],
+    }));
+    render(<App />);
+    await signIn();
+    const region = await openRights();
+    fireEvent.click(await within(region).findByRole("button", { name: "Показать ещё" }));
+    await within(region).findByText("crm");
+    expect(panel.last("GET", `/api/v1/recovery-mode/rights?limit=100&after=${r1.id}`)).toBeTruthy();
+    cleanup();
+
+    fakePanel(nodesPanel("administrator", handRoutes([pending([])])));
+    render(<App />);
+    await signIn();
+    const done = await openRights();
+    await within(done).findByText("Все неотозванные права сверены в этом восстановлении.");
+    expect(within(done).queryByRole("table")).toBeNull();
+  });
+});

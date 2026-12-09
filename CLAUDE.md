@@ -91,7 +91,10 @@ VPS, сертификат Let's Encrypt тестового поддомена, �
 `mimas-recovery sign`) слит (#115). 9д-1 (нода на старой эпохе получает
 принятый `EpochAdvance` в `hello`, опросе и потоке и проверяет его сама;
 миграция 29, `panel/EPOCH-DELIVERY-REPORT.md`) — ветка
-`feat/a2-epoch-delivery`; дальше 9д-2 (сверка ноды);
+`feat/a2-epoch-delivery`) слит (#116). 9д-2 разбит по счётчикам; 9д-2а
+(счётчик команд панели поднимается до номера из свидетельства ноды,
+`panel/NODE-RECONCILE-REPORT.md`) — ветка `feat/a2-node-reconcile`;
+дальше 9д-2б (учёт) и 9д-2в (Access State);
 владелец просит идти по этапам, небольшими PR. На тестовом VPS оставлена
 установка 10д (служба `mimas-panel`, база `mimas10d`, certbot).**
 Подробно и с таблицей веток — `docs/PROJECT_STATE.md`; как продолжить

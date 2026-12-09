@@ -354,7 +354,10 @@ A2 закрыты ([`plan/a2-foundation.md`](plan/a2-foundation.md)).
    `feat/a2-epoch-upload-ui` слит (#115). 9д-1 — доставка `EpochAdvance`
    нодам, миграция 29
    ([`panel/EPOCH-DELIVERY-REPORT.md`](../panel/EPOCH-DELIVERY-REPORT.md)) —
-   ветка `feat/a2-epoch-delivery`, Claude. Дальше 9д-2 (сверка ноды).
+   слит (#116). 9д-2а — счётчик команд выше номера ноды
+   ([`panel/NODE-RECONCILE-REPORT.md`](../panel/NODE-RECONCILE-REPORT.md)) —
+   ветка `feat/a2-node-reconcile`, Claude. Дальше 9д-2б (учёт) и 9д-2в
+   (Access State).
    Вопрос владельцу: нода с эпохой выше эпохи копии не может принять
    повышение (ADR-0024 требует `from_epoch`, равную эпохе ноды).
    От владельца: создать ключ по инструкции до обновления тестового VPS. Доставка

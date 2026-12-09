@@ -52,8 +52,9 @@
   `feat/a2-epoch-upload` слит (#114); 9г-2 (`UploadAdvance` в
   `web/src/recovery.tsx`) слит (#115). 9д-1 (доставка `EpochAdvance`:
   `failNode` в `panel/internal/control`, `testagent/advance.go`,
-  миграция 29) — ветка `feat/a2-epoch-delivery`. Следующее: 9д-2 (сверка
-  ноды: команды, учёт, Access State).
+  миграция 29) слит (#116). 9д-2а (`RecordEvidence` поднимает
+  `nodes.command_seq`) — ветка `feat/a2-node-reconcile`. Следующее: 9д-2б
+  (учёт после копии) и 9д-2в (Access State выше версии ноды).
   10д-2 (вход в Firefox и программа-маркер cookie,
   `panel/ADMIN-BROWSER-CHECK-REPORT.md`) слит (#100); Chrome и Edge ещё не
   проверены.

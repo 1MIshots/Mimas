@@ -13,6 +13,10 @@ import (
 // MaxInstances bounds the engine instances in one node's evidence.
 const MaxInstances = 16
 
+// MaxCounter bounds every counter in a node's evidence: the panel raises
+// its own counters to them (A2 step 9д-2) and must still count on.
+const MaxCounter = int64(1) << 62
+
 // MaxReportNodes bounds the nodes listed in a report.
 const MaxReportNodes = 1024
 
@@ -47,6 +51,9 @@ func (e Evidence) Validate() error {
 	if e.CommandSeq < 0 || e.UsageCounterEpoch < 0 || e.UsageSeq < 0 {
 		return fmt.Errorf("%w: counters must not be negative", ErrEvidence)
 	}
+	if e.CommandSeq > MaxCounter || e.UsageCounterEpoch > MaxCounter || e.UsageSeq > MaxCounter {
+		return fmt.Errorf("%w: counters must not exceed %d", ErrEvidence, MaxCounter)
+	}
 	if len(e.AccessStates) > MaxInstances {
 		return fmt.Errorf("%w: at most %d engine instances", ErrEvidence, MaxInstances)
 	}
@@ -55,8 +62,8 @@ func (e Evidence) Validate() error {
 		switch {
 		case !instanceName.MatchString(a.Instance) || seen[a.Instance]:
 			return fmt.Errorf("%w: engine instance names must be distinct lower-case names", ErrEvidence)
-		case a.Version < 0:
-			return fmt.Errorf("%w: an Access State version must not be negative", ErrEvidence)
+		case a.Version < 0 || a.Version > MaxCounter:
+			return fmt.Errorf("%w: an Access State version must be 0-%d", ErrEvidence, MaxCounter)
 		case a.Version == 0 && a.Hash != "":
 			return fmt.Errorf("%w: version 0 has no hash", ErrEvidence)
 		case a.Version > 0 && !stateHash.MatchString(a.Hash):
@@ -104,6 +111,14 @@ func RecordEvidence(ctx context.Context, tx pgx.Tx, nodeID string, epoch int64, 
 				THEN excluded.usage_seq ELSE n.usage_seq END,
 			reported_at = clock_timestamp()`,
 		nodeID, restore, epoch, e.CommandSeq, e.UsageCounterEpoch, e.UsageSeq); err != nil {
+		return err
+	}
+	// The panel's command counter rises above the node's highest number
+	// (ADR-0024 п. 5, A2 step 9д-2а): the copy numbers from an older
+	// counter, and the node takes a number it has run as a replay. The
+	// counter never falls.
+	if _, err := tx.Exec(ctx, `UPDATE mimas.nodes SET command_seq = $2 WHERE id = $1 AND command_seq < $2`,
+		nodeID, e.CommandSeq); err != nil {
 		return err
 	}
 	for _, a := range e.AccessStates {

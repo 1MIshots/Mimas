@@ -191,6 +191,11 @@ var (
 		"У панели не настроен публичный ключ восстановления.", "The panel has no recovery public key configured.",
 		"Укажите recovery_public_key_file в настройках и перезапустите панель.",
 		"Set recovery_public_key_file in the settings and restart the panel.")
+	codeEpochNotAdvanced = define("epoch_not_advanced", http.StatusConflict,
+		"Объявить ноду недоступной можно только после того, как панель примет EpochAdvance.",
+		"A node can be declared unreachable only after the panel accepts the EpochAdvance.",
+		"Загрузите подписанную EpochAdvance (этап 2), дождитесь нод, которые ещё могут ответить, и повторите.",
+		"Upload the signed EpochAdvance (phase 2), wait for the nodes that may still answer and try again.")
 	codeUsernameTaken = define("username_taken", http.StatusConflict,
 		"Учётная запись с таким именем уже есть.", "An account with this username already exists.",
 		"Выберите другое имя.", "Choose another username.")
@@ -272,7 +277,7 @@ func classify(w http.ResponseWriter, err error) (*apiError, string) {
 	case errors.Is(err, errBadJSON), errors.Is(err, page.ErrInvalid), errors.Is(err, auth.ErrInvalidPage), errors.Is(err, audit.ErrInvalid),
 		errors.Is(err, accessstate.ErrInvalid), errors.Is(err, auth.ErrInvalidRequest), errors.Is(err, auth.ErrWeakPassword),
 		errors.Is(err, auth.ErrInvalidUsername), errors.Is(err, entitlements.ErrInvalid), errors.Is(err, nodes.ErrInvalid),
-		errors.Is(err, commands.ErrInvalid), errors.Is(err, alerts.ErrInvalid):
+		errors.Is(err, commands.ErrInvalid), errors.Is(err, alerts.ErrInvalid), errors.Is(err, recovery.ErrInvalid):
 		return codeBadRequest, err.Error()
 	case errors.Is(err, auth.ErrUnauthenticated):
 		w.Header().Set("WWW-Authenticate", "Bearer")
@@ -323,7 +328,7 @@ func classify(w http.ResponseWriter, err error) (*apiError, string) {
 	case errors.Is(err, auth.ErrUsernameTaken):
 		return codeUsernameTaken, err.Error()
 	case errors.Is(err, auth.ErrNotFound), errors.Is(err, entitlements.ErrNotFound), errors.Is(err, nodes.ErrNotFound),
-		errors.Is(err, accessstate.ErrNotFound), errors.Is(err, alerts.ErrNotFound):
+		errors.Is(err, accessstate.ErrNotFound), errors.Is(err, alerts.ErrNotFound), errors.Is(err, recovery.ErrNoNode):
 		return codeNotFound, err.Error()
 	case errors.Is(err, alerts.ErrChanged):
 		return codeAlertChanged, err.Error()
@@ -344,8 +349,10 @@ func classify(w http.ResponseWriter, err error) (*apiError, string) {
 		return codeConflict, err.Error()
 	case errors.Is(err, entitlements.ErrRightChanged):
 		return codeConflict, err.Error()
-	case errors.Is(err, entitlements.ErrNotInRecovery):
+	case errors.Is(err, entitlements.ErrNotInRecovery), errors.Is(err, recovery.ErrNotActive):
 		return codeNotInRecovery, err.Error()
+	case errors.Is(err, recovery.ErrTooEarly):
+		return codeEpochNotAdvanced, err.Error()
 	case errors.Is(err, entitlements.ErrRestoreMismatch):
 		return codeRestoreMismatch, err.Error()
 	case errors.Is(err, entitlements.ErrTooEarly):

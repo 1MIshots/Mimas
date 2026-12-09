@@ -231,6 +231,9 @@ restore.
 
 ### 9ж. `DeclareUnreachable`
 
+Сделано: ветка `feat/a2-declare-unreachable`, миграция 33,
+[`panel/UNREACHABLE-REPORT.md`](../../panel/UNREACHABLE-REPORT.md).
+
 - Administrator с повторным подтверждением и причиной; только в фазе 2.
   Пишется аудит и запись «Требует внимания».
 - Неизвестный расход ноды — `uncertain`. Разрешения ноды считаются

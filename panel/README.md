@@ -383,6 +383,7 @@ TOTP обязателен для всех ролей. Подойдёт любо�
 | `GET /api/v1/recovery-mode` | любая роль | 200 `{"recovery_mode", "evidence"}` — отметка режима восстановления и сведения нод или `null` (ADR-0024) |
 | `GET /api/v1/recovery-mode/rights?after=&limit=` | любая роль | 200 `{"rights","unreconciled","next_after"}` — несверенные права в текущем восстановлении; 409 `not_in_recovery` |
 | `POST /api/v1/recovery-mode/rights/{id}/confirm` | Administrator, повторное подтверждение | `{version, reason}` → 200 `{"confirmed","already"}`; 409 `conflict` (другая версия или отозвано); 404 |
+| `POST /api/v1/nodes/{id}/declare-unreachable` | Administrator, повторное подтверждение | `{reason}` → 200 `{"declared","already","leases_until","uncertain_rights",…}` — молчащая нода объявлена недоступной (ADR-0024 п. 7); 409 `not_in_recovery` / `epoch_not_advanced`; 404 |
 | `POST /api/v1/recovery-mode/epoch-advance` | Administrator, повторное подтверждение | 200 `{"recovery_mode", "control_epoch"}`; 409 `epoch_advance_refused`; 503 `recovery_key_not_configured` |
 | `POST /api/v1/alerts/{id}/acknowledge` | Administrator | 204 — `{"occurrences"}`; 409 `alert_changed`; 404 |
 | `PUT /api/v1/entitlements/{external_id}` | токен интеграции, `entitlements:write` | 200; 409 `stale_version` / `event_id_reused` / `user_mismatch` |

@@ -54,6 +54,10 @@ const (
 	// CodePanelRestored: the panel was restored from a backup and is in
 	// recovery mode (ADR-0024 п. 3); the resource is the restore.
 	CodePanelRestored = "panel.restored"
+	// CodeNodeUnreachable: an Administrator declared a node that stays
+	// silent after a restore unreachable (ADR-0024 п. 7); the resource is the
+	// node.
+	CodeNodeUnreachable = "node.unreachable"
 )
 
 // Text is a message in Russian and English.
@@ -83,6 +87,13 @@ var catalog = map[string]kind{
 			EN: "The panel was restored from a backup and is in recovery mode: nothing is handed out to the nodes."},
 		next: Text{RU: "Проведите сверку с нодами и ботом по инструкции восстановления. Если восстановление делали не вы — проверьте, кто имеет доступ к серверу. Затем отметьте, что видели.",
 			EN: "Reconcile with the nodes and the bot as the recovery runbook says. If you did not restore the panel, check who has access to the host. Then mark it as seen."},
+	},
+	CodeNodeUnreachable: {
+		severity: SeverityCritical,
+		text: Text{RU: "Нода объявлена недоступной после восстановления: её неизвестный трафик помечен как неточный, а выданные ей сроки доступа действуют до leases_until.",
+			EN: "The node was declared unreachable after a restore: its unknown usage is marked uncertain, and the leases it holds stay valid until leases_until."},
+		next: Text{RU: "Проверьте сервер ноды. До leases_until пользователи ещё могут работать через неё. Когда нода вернётся, она пройдёт сверку сама. Затем отметьте, что видели.",
+			EN: "Check the node's server. Until leases_until its users may still work through it. When the node comes back, it reconciles by itself. Then mark it as seen."},
 	},
 }
 

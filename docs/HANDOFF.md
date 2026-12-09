@@ -61,8 +61,14 @@
   миграция 31) слит (#120). 9е-2 (`Pending`, `ConfirmByHand`, маршруты
   `/api/v1/recovery-mode/rights…`, миграция 32) — ветка
   `feat/a2-admin-reconcile`) слит (#121). 9е-3 (`RightsToReconcile` в
-  `web/src/recovery.tsx`) — ветка `feat/a2-ui-hand-reconcile`. Следующее:
-  9ж (`DeclareUnreachable`).
+  `web/src/recovery.tsx`) слит (#122). 9ж (`recovery/unreachable.go`,
+  `POST /api/v1/nodes/{id}/declare-unreachable`, миграция 33) — ветка
+  `feat/a2-declare-unreachable`. Следующее: 9ж-2 (кнопка в карточке ноды,
+  нужен Node — на VPS его нет) и 9з (выход из режима).
+  Проверки без WSL: копия `~/mimas-claude-9zh` на тестовом VPS; памяти
+  VPS (1 ГБ) не хватает на компиляцию SQLite, поэтому тесты пакета
+  `panel/internal/usage` и `go vet` всех пакетов там не идут, а `-race`
+  — только по частям.
   10д-2 (вход в Firefox и программа-маркер cookie,
   `panel/ADMIN-BROWSER-CHECK-REPORT.md`) слит (#100); Chrome и Edge ещё не
   проверены.

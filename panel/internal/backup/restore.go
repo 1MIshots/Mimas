@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"filippo.io/age"
+	"github.com/1mishots/mimas/panel/internal/alerts"
 	"github.com/1mishots/mimas/panel/internal/audit"
 	"github.com/1mishots/mimas/panel/internal/commands"
 	panelcrypto "github.com/1mishots/mimas/panel/internal/crypto"
@@ -321,6 +322,11 @@ func markRestore(ctx context.Context, pool *pgxpool.Pool, m Manifest, key [32]by
 		// Commands open in the copy may have run after it: never resend them.
 		checks, err := commands.MarkRestored(ctx, tx, id)
 		if err != nil {
+			return err
+		}
+		// Every role sees it in "needs attention" (ADR-0026 п. 9).
+		if err := alerts.Raise(ctx, tx, alerts.Alert{Code: alerts.CodePanelRestored, ResourceKind: "panel", ResourceID: id,
+			Details: map[string]string{"restore_id": id, "backup_created_at": m.CreatedAt.UTC().Format(time.RFC3339)}}); err != nil {
 			return err
 		}
 		return audit.Record(ctx, tx, audit.Event{Action: "panel.restore", TargetKind: "panel",

@@ -102,6 +102,7 @@ func (h *handler) routes() []route {
 		{"GET /api/v1/admin/integrations/{integration}/entitlements/{external_id}/usage", ClassAdmin, access{roles: everyRole}, h.adminEntitlementUsage},
 		{"GET /api/v1/audit", ClassAdmin, access{roles: everyRole}, h.listAudit},
 		{"GET /api/v1/alerts", ClassAdmin, access{roles: everyRole}, h.listAlerts},
+		{"GET /api/v1/recovery-mode", ClassAdmin, access{roles: everyRole}, h.recoveryMode},
 		{"POST /api/v1/alerts/{id}/acknowledge", ClassAdmin, access{roles: administrators}, h.acknowledgeAlert},
 		{"POST /api/v1/audit/export", ClassAdmin, access{roles: administrators, confirm: true}, h.exportAudit},
 		{"PUT /api/v1/entitlements/{external_id}", ClassIntegration, access{tokens: auth.ScopeEntitlementsWrite}, h.putEntitlement},

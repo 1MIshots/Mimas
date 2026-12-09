@@ -5,7 +5,23 @@ import (
 
 	"github.com/1mishots/mimas/panel/internal/alerts"
 	"github.com/1mishots/mimas/panel/internal/page"
+	"github.com/1mishots/mimas/panel/internal/recovery"
 )
+
+// recoveryMode tells every role's session whether the panel is in recovery
+// mode after a restore (ADR-0024 п. 3), so the web interface shows it on
+// every page: the mark, or null.
+func (h *handler) recoveryMode(w http.ResponseWriter, r *http.Request) {
+	mark, err := recovery.Current(r.Context(), h.pool)
+	if err != nil {
+		h.fail(w, "recovery mode", err)
+		return
+	}
+	if mark != nil {
+		mark.BackupCreatedAt, mark.StartedAt = mark.BackupCreatedAt.UTC(), mark.StartedAt.UTC()
+	}
+	reply(w, http.StatusOK, map[string]any{"recovery_mode": mark})
+}
 
 // listAlerts returns a page of the "needs attention" catalog (ТЗ §10.1;
 // ADR-0026 п. 9) to every role's session: the open alerts by default, or

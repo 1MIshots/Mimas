@@ -346,6 +346,7 @@ TOTP обязателен для всех ролей. Подойдёт любо�
 | `GET /api/v1/users` | любая роль; scope `users:read` | 200 |
 | `GET /api/v1/audit` | любая роль | 200 |
 | `GET /api/v1/alerts` | любая роль | 200 `{"alerts","next_after"}` — «Требует внимания» |
+| `GET /api/v1/recovery-mode` | любая роль | 200 `{"recovery_mode"}` — отметка режима восстановления или `null` (ADR-0024) |
 | `POST /api/v1/alerts/{id}/acknowledge` | Administrator | 204 — `{"occurrences"}`; 409 `alert_changed`; 404 |
 | `PUT /api/v1/entitlements/{external_id}` | токен интеграции, `entitlements:write` | 200; 409 `stale_version` / `event_id_reused` / `user_mismatch` |
 | `GET /api/v1/entitlements/{external_id}` | токен интеграции, `entitlements:read` | 200; 404 |

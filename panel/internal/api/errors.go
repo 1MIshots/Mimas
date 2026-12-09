@@ -161,6 +161,11 @@ var (
 		"Панель в режиме восстановления после restore: она ничего не выдаёт нодам до сверки.",
 		"The panel is in recovery mode after a restore: it hands nothing out to the nodes until the reconciliation.",
 		"Завершите сверку по инструкции восстановления, затем повторите.", "Finish the reconciliation as the recovery runbook says, then try again.")
+	codeCursorReset = define("cursor_reset", http.StatusGone,
+		"Курсор от другого восстановления панели: номера изменений начались заново.",
+		"The cursor belongs to another restore of the panel: the change numbers started again.",
+		"Прочитайте права с начала, без after, и сверьте их со своими.",
+		"Read the rights again from the start, without after, and compare them with yours.")
 	codeUsernameTaken = define("username_taken", http.StatusConflict,
 		"Учётная запись с таким именем уже есть.", "An account with this username already exists.",
 		"Выберите другое имя.", "Choose another username.")
@@ -237,6 +242,8 @@ func classify(w http.ResponseWriter, err error) (*apiError, string) {
 	switch {
 	case errors.As(err, &tooLarge):
 		return codeTooLarge, "request body is too large"
+	case errors.Is(err, entitlements.ErrCursorReset):
+		return codeCursorReset, err.Error()
 	case errors.Is(err, errBadJSON), errors.Is(err, page.ErrInvalid), errors.Is(err, auth.ErrInvalidPage), errors.Is(err, audit.ErrInvalid),
 		errors.Is(err, accessstate.ErrInvalid), errors.Is(err, auth.ErrInvalidRequest), errors.Is(err, auth.ErrWeakPassword),
 		errors.Is(err, auth.ErrInvalidUsername), errors.Is(err, entitlements.ErrInvalid), errors.Is(err, nodes.ErrInvalid),

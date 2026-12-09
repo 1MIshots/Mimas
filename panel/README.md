@@ -349,7 +349,7 @@ TOTP обязателен для всех ролей. Подойдёт любо�
 | `POST /api/v1/alerts/{id}/acknowledge` | Administrator | 204 — `{"occurrences"}`; 409 `alert_changed`; 404 |
 | `PUT /api/v1/entitlements/{external_id}` | токен интеграции, `entitlements:write` | 200; 409 `stale_version` / `event_id_reused` / `user_mismatch` |
 | `GET /api/v1/entitlements/{external_id}` | токен интеграции, `entitlements:read` | 200; 404 |
-| `GET /api/v1/entitlements?after=&limit=` | токен интеграции, `entitlements:read` | 200, `next_after` |
+| `GET /api/v1/entitlements?after=&limit=` | токен интеграции, `entitlements:read` | 200, `next_after` (строка с `restore_id`); курсор другого восстановления — 410 `cursor_reset` |
 
 Ошибка любого запроса — стабильный код из каталога (`internal/api/errors.go`):
 `{"error","message","text":{"ru","en"},"next":{"ru","en"},"correlation_id"}`.
@@ -415,6 +415,11 @@ PUT /api/v1/entitlements/sub-42
   порядке изменения; повторяйте, пока список не пуст. Номера изменений
   становятся видимыми строго по возрастанию, поэтому курсор не пропускает
   изменение, закоммиченное позже.
+- `next_after` — непрозрачная строка (`<restore_id>:<номер>`, ADR-0024
+  п. 5); передавайте её как есть. После восстановления панели из копии
+  номера начинаются заново, поэтому курсор другого восстановления и курсор
+  старого вида (число) получают 410 `cursor_reset`: прочитайте права с
+  начала, без `after`.
 
 ## Ноды и управляющий endpoint (ADR-0019)
 

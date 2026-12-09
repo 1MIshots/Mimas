@@ -540,8 +540,8 @@ webhooks.
    ([`panel/RECOVERY-MODE-REPORT.md`](../../panel/RECOVERY-MODE-REPORT.md)).
    8б — команда `restore`, которая ставит отметку вместе с данными
    ([`panel/RESTORE-REPORT.md`](../../panel/RESTORE-REPORT.md)), и
-   команды из копии в `needs_check` (8б-2, миграция 25); затем курсор
-   интеграции с `restore_id` и баннер режима.
+   команды из копии в `needs_check` (8б-2, миграция 25) и курсор
+   интеграции с `restore_id` (8б-3, миграция 26); затем баннер режима.
 
 9. **`EpochAdvance`, сверка и `DeclareUnreachable`** (ADR-0014, ADR-0024;
    зависит от 8). Отдельный инструмент администратора (не на панели):

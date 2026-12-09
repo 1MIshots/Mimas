@@ -35,6 +35,10 @@ var (
 	ErrInvalid     = errors.New("invalid entitlement event")
 	ErrEventReused = errors.New("event_id was already used for a different request")
 	ErrNotFound    = errors.New("entitlement not found")
+	// ErrCursorReset: the cursor belongs to another restore of the panel,
+	// or to none (the old integer form); read again from the start
+	// (ADR-0024 п. 5).
+	ErrCursorReset = errors.New("the cursor belongs to another restore of the panel: read the rights again from the start")
 )
 
 // Outcome of one event. It is decided when the event is first processed,
@@ -349,4 +353,44 @@ func replay(ctx context.Context, tx pgx.Tx, ev Event, digest []byte) (Result, er
 		return Result{}, err
 	}
 	return Result{Event: EventResult{EventID: ev.EventID, Version: ev.Version, Outcome: Outcome(*verdict), Replay: true}, Current: e}, nil
+}
+
+var (
+	restoredCursor = regexp.MustCompile(`^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):([0-9]{1,19})$`)
+	integerCursor  = regexp.MustCompile(`^[0-9]+$`)
+)
+
+// Changes is List for the bot, with an opaque cursor "<restore_id>:<change_seq>"
+// (ADR-0024 п. 5). An empty cursor reads from the start. A cursor of
+// another restore of the panel, or of the old integer form, is refused with
+// ErrCursorReset: a restore brings back change numbers lower than those the
+// bot has read, and the cursor would skip the changes made after it.
+// restore_id changes only by restore, with the panel stopped, so it is read
+// apart from the list.
+func (s *Store) Changes(ctx context.Context, integration, cursor string, limit int) ([]Entitlement, string, error) {
+	var current string
+	if err := s.pool.QueryRow(ctx, `SELECT restore_id::text FROM mimas.installation`).Scan(&current); err != nil {
+		return nil, cursor, err
+	}
+	var after int64
+	if cursor != "" {
+		m := restoredCursor.FindStringSubmatch(cursor)
+		switch {
+		case m == nil && integerCursor.MatchString(cursor):
+			return nil, cursor, ErrCursorReset
+		case m == nil:
+			return nil, cursor, fmt.Errorf("%w: after must be a next_after of this list", ErrInvalid)
+		case m[1] != current:
+			return nil, cursor, ErrCursorReset
+		}
+		var err error
+		if after, err = strconv.ParseInt(m[2], 10, 64); err != nil {
+			return nil, cursor, fmt.Errorf("%w: after must be a next_after of this list", ErrInvalid)
+		}
+	}
+	list, next, err := s.List(ctx, integration, after, limit)
+	if err != nil {
+		return nil, cursor, err
+	}
+	return list, current + ":" + strconv.FormatInt(next, 10), nil
 }

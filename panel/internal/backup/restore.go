@@ -313,6 +313,11 @@ func markRestore(ctx context.Context, pool *pgxpool.Pool, m Manifest, key [32]by
 			id, digest, m.CreatedAt); err != nil {
 			return err
 		}
+		// The bot's cursors name this restore, never the copy (ADR-0024 п. 5).
+		if _, err := tx.Exec(ctx, `INSERT INTO mimas.installation (restore_id) VALUES ($1)
+			ON CONFLICT (singleton) DO UPDATE SET restore_id = excluded.restore_id`, id); err != nil {
+			return err
+		}
 		// Commands open in the copy may have run after it: never resend them.
 		checks, err := commands.MarkRestored(ctx, tx, id)
 		if err != nil {

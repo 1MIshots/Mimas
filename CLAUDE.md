@@ -101,7 +101,9 @@ VPS, сертификат Let's Encrypt тестового поддомена, �
 по `restore_id`, миграция 31, `panel/BOT-RECONCILE-REPORT.md`) — ветка
 `feat/a2-bot-reconcile`) слит (#120). 9е-2 (ручное подтверждение
 администратором по одному праву, миграция 32) — ветка
-`feat/a2-admin-reconcile`; дальше экран подтверждения в UI;
+`feat/a2-admin-reconcile`) слит (#121). 9е-3 (экран «Сверка прав» в
+баннере режима) — ветка `feat/a2-ui-hand-reconcile`; дальше 9ж
+(`DeclareUnreachable`);
 владелец просит идти по этапам, небольшими PR. На тестовом VPS оставлена
 установка 10д (служба `mimas-panel`, база `mimas10d`, certbot).**
 Подробно и с таблицей веток — `docs/PROJECT_STATE.md`; как продолжить

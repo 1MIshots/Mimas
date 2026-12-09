@@ -3,16 +3,22 @@
 // page says so, with the copy it came from and the next step. A failed
 // check is shown as a failure, never taken for "not in recovery mode".
 import { useState, type FormEvent } from "react";
-import { api, type EvidenceReport, type RecoveryMark, type Role } from "./api";
+import { api, type EvidenceReport, type PendingRight, type RecoveryMark, type Role } from "./api";
 import { useConfirmed } from "./confirm";
 import { useLang, useT } from "./i18n";
-import { can, ErrorNote, formatTime, UiError, useLoad } from "./ui";
+import { can, ErrorNote, Field, formatTime, LoadedView, More, Notice, UiError, useLoad, usePaged } from "./ui";
 
 /** The largest signed EpochAdvance (epochadvance.MaxSize). */
 const MAX_ADVANCE_BYTES = 4096;
 
 /** The banner names at most this many silent nodes. */
 const SILENT_SHOWN = 10;
+
+/** Rights on one page of the reconciliation list. */
+const RIGHTS_PAGE = 100;
+
+/** The longest reason of a hand confirmation (entitlements.maxHandReason). */
+const MAX_REASON = 500;
 
 export function RecoveryBanner({ role }: { role: Role }) {
   const t = useT();
@@ -38,6 +44,7 @@ export function RecoveryBanner({ role }: { role: Role }) {
       {evidence && <Collected report={evidence} phase={mark.phase} />}
       <p>{t("recovery.next")}</p>
       {evidence && mark.phase === 1 && can.advanceEpoch(role) && <UploadAdvance mark={mark} report={evidence} onAccepted={reload} />}
+      <RightsToggle role={role} />
       <p className="muted">{t("recovery.id", { id: mark.restore_id })}</p>
       <p className="muted">{t("recovery.sha256", { sha: mark.backup_sha256 })}</p>
     </section>
@@ -169,5 +176,127 @@ export function NodeEvidence({ nodeId }: { nodeId: string }) {
         </>
       )}
     </section>
+  );
+}
+
+// RightsToggle opens the list of rights left to reconcile (ADR-0024 п. 7а,
+// A2 step 9е-3). It is read only when opened: the banner is on every page.
+function RightsToggle({ role }: { role: Role }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <p>
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {t(open ? "hand.hide" : "hand.show")}
+        </button>
+      </p>
+      {open && <RightsToReconcile role={role} />}
+    </>
+  );
+}
+
+// RightsToReconcile: the rights that are not revoked and have no applied
+// event, confirmation of the bot or hand confirmation in this restore.
+// The owner's bot cannot confirm them, so an Administrator confirms each
+// right on its own; there is no "confirm all".
+function RightsToReconcile({ role }: { role: Role }) {
+  const t = useT();
+  const [chosen, setChosen] = useState<PendingRight | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const list = usePaged((after) => api.pendingRights(RIGHTS_PAGE, after), (p) => p.rights, (p) => p.next_after, []);
+  const admin = can.confirmRights(role);
+  const name = (r: PendingRight) => `${r.integration}/${r.external_id}`;
+  return (
+    <section aria-labelledby="hand-title" className="block">
+      <h2 id="hand-title">{t("hand.title")}</h2>
+      <p>{t("hand.rule")}</p>
+      {done && <Notice>{t("hand.done", { name: done })}</Notice>}
+      <LoadedView state={list.state}>
+        {(page) =>
+          page.unreconciled === 0 ? (
+            <p>{t("hand.none")}</p>
+          ) : (
+            <>
+              <p>{t("hand.count", { n: page.unreconciled })}</p>
+              <table>
+                <caption>{t("hand.table")}</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">{t("hand.col.integration")}</th>
+                    <th scope="col">{t("rights.col.external")}</th>
+                    <th scope="col">{t("rights.col.user")}</th>
+                    <th scope="col">{t("rights.col.version")}</th>
+                    <th scope="col">{t("rights.col.effective")}</th>
+                    {admin && <th scope="col">{t("hand.col.action")}</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {list.items.map((r) => (
+                    <tr key={r.id}>
+                      <td>{r.integration}</td>
+                      <td>{r.external_id}</td>
+                      <td><code>{r.user_handle}</code></td>
+                      <td>{r.version}</td>
+                      <td>{t(`effective.${r.state}`)}</td>
+                      {admin && (
+                        <td>
+                          <button type="button" className="link" aria-label={t("hand.confirmRight", { name: name(r) })}
+                            onClick={() => { setChosen(r); setDone(null); }}>
+                            {t("hand.confirm")}
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <More shown={list.hasMore} onMore={list.more} error={list.moreError} />
+            </>
+          )
+        }
+      </LoadedView>
+      {admin && chosen && (
+        <ConfirmRight key={chosen.id} right={chosen} name={name(chosen)} onCancel={() => setChosen(null)}
+          onConfirmed={() => { setDone(name(chosen)); setChosen(null); list.reload(); }} />
+      )}
+    </section>
+  );
+}
+
+// ConfirmRight: one right, at the version shown, with a reason; the panel
+// asks for a fresh confirmation and refuses a right that changed meanwhile.
+function ConfirmRight({ right, name, onCancel, onConfirmed }:
+  { right: PendingRight; name: string; onCancel: () => void; onConfirmed: () => void }) {
+  const t = useT();
+  const [reason, setReason] = useState("");
+  const { attempt, box, error, busy } = useConfirmed();
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void attempt(async () => {
+      const why = reason.trim();
+      if (why === "") {
+        throw new UiError(t("hand.noReason"));
+      }
+      if ([...why].length > MAX_REASON) {
+        throw new UiError(t("hand.longReason", { n: MAX_REASON }));
+      }
+      await api.confirmRight(right.id, right.version, why);
+      onConfirmed();
+    });
+  };
+  return (
+    <div className="block">
+      <h3 id="hand-form-title">{t("hand.formTitle", { name })}</h3>
+      <form onSubmit={submit} aria-labelledby="hand-form-title" aria-busy={busy}>
+        <p>{t("hand.formHow", { version: right.version, state: t(`effective.${right.state}`) })}</p>
+        <Field id="hand-reason" label={t("hand.reason")} value={reason} onChange={setReason} autoComplete="off"
+          required={false} />
+        <ErrorNote error={error} />
+        <button type="submit" disabled={busy}>{t("hand.submit")}</button>{" "}
+        <button type="button" className="link" onClick={onCancel}>{t("confirm.cancel")}</button>
+      </form>
+      {box}
+    </div>
   );
 }

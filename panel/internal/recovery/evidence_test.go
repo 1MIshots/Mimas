@@ -249,3 +249,78 @@ func TestEvidenceSchema(t *testing.T) {
 		t.Fatalf("a valid row: %v", err)
 	}
 }
+
+func commandSeq(t *testing.T, app *pgxpool.Pool, node string) int64 {
+	t.Helper()
+	var seq int64
+	if err := app.QueryRow(testCtx(t), `SELECT command_seq FROM mimas.nodes WHERE id = $1`, node).Scan(&seq); err != nil {
+		t.Fatal(err)
+	}
+	return seq
+}
+
+// The panel's command counter of a node rises above the highest number the
+// node reports (ADR-0024 п. 5, A2 step 9д-2а): a restored copy numbers its
+// next commands from an older counter, and the node would take a command
+// with a number it has already run as a replay and never run it. The
+// counter never falls, and outside recovery mode the evidence changes
+// nothing.
+func TestEvidenceRaisesTheCommandCounter(t *testing.T) {
+	owner, app := pools(t)
+	node := addNode(t, owner, "eu-1")
+	other := addNode(t, owner, "eu-2")
+	if err := record(t, app, node, 1, evidence(9, 0, 0, 0, "")); err != nil {
+		t.Fatal(err)
+	}
+	if seq := commandSeq(t, app, node); seq != 0 {
+		t.Fatalf("outside recovery mode: %d", seq)
+	}
+	if _, err := owner.Exec(testCtx(t), mark); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Exec(testCtx(t), `UPDATE mimas.nodes SET command_seq = 4`); err != nil {
+		t.Fatal(err)
+	}
+	if err := record(t, app, node, 1, evidence(9, 0, 0, 0, "")); err != nil {
+		t.Fatal(err)
+	}
+	if seq := commandSeq(t, app, node); seq != 9 {
+		t.Fatalf("after the evidence: %d", seq)
+	}
+	if seq := commandSeq(t, app, other); seq != 4 {
+		t.Fatalf("another node: %d", seq)
+	}
+	// Less than the panel's counter lowers nothing.
+	if err := record(t, app, other, 1, evidence(2, 0, 0, 0, "")); err != nil {
+		t.Fatal(err)
+	}
+	if seq := commandSeq(t, app, other); seq != 4 {
+		t.Fatalf("a lower number: %d", seq)
+	}
+}
+
+// A number beyond what the counter can still count from is refused: the
+// next command would overflow it.
+func TestEvidenceBoundsTheCounters(t *testing.T) {
+	owner, app := pools(t)
+	node := addNode(t, owner, "eu-1")
+	if _, err := owner.Exec(testCtx(t), mark); err != nil {
+		t.Fatal(err)
+	}
+	for name, e := range map[string]recovery.Evidence{
+		"command":       evidence(recovery.MaxCounter+1, 0, 0, 0, ""),
+		"usage":         evidence(0, 0, recovery.MaxCounter+1, 0, ""),
+		"counter epoch": evidence(0, recovery.MaxCounter+1, 0, 0, ""),
+		"version":       evidence(0, 0, 0, recovery.MaxCounter+1, hash("a")),
+	} {
+		if err := record(t, app, node, 1, e); !errors.Is(err, recovery.ErrEvidence) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if err := record(t, app, node, 1, evidence(recovery.MaxCounter, recovery.MaxCounter, recovery.MaxCounter, recovery.MaxCounter, hash("a"))); err != nil {
+		t.Fatal(err)
+	}
+	if seq := commandSeq(t, app, node); seq != recovery.MaxCounter {
+		t.Fatalf("at the bound: %d", seq)
+	}
+}

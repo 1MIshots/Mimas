@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/url"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"filippo.io/age"
+	"github.com/1mishots/mimas/panel/internal/commands"
 	panelcrypto "github.com/1mishots/mimas/panel/internal/crypto"
 	"github.com/1mishots/mimas/panel/internal/db"
 	"github.com/1mishots/mimas/panel/internal/dbtest"
@@ -66,13 +68,33 @@ func restoreFixture(t *testing.T) restoreSource {
 	if err := ca.WriteFiles(keyPath, certPath); err != nil {
 		t.Fatal(err)
 	}
-	for _, sql := range []string{
-		`INSERT INTO mimas.nodes(name) VALUES('restore-node')`,
-		`INSERT INTO mimas.recovery_mode(restore_id, backup_sha256, backup_created_at) VALUES ('00000000-0000-4000-8000-000000000001', repeat('a', 64), now())`,
-	} {
-		if _, err := owner.Exec(t.Context(), sql); err != nil {
+	var nodeID string
+	if err := owner.QueryRow(t.Context(), `INSERT INTO mimas.nodes(name) VALUES('restore-node') RETURNING id`).Scan(&nodeID); err != nil {
+		t.Fatal(err)
+	}
+	// In the copy: one command applied, one delivered, one still queued.
+	queue := commands.New(app)
+	if err := queue.SetKinds(t.Context(), nodeID, []string{commands.KindPing}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 3; i++ {
+		c, err := queue.Enqueue(t.Context(), nodeID, commands.KindPing, json.RawMessage(`{}`), time.Hour)
+		if err != nil {
 			t.Fatal(err)
 		}
+		if i < 3 {
+			if _, _, err := queue.Poll(t.Context(), nodeID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if i == 1 {
+			if err := queue.Ack(t.Context(), nodeID, commands.Ack{CommandID: c.ID, Seq: c.Seq, State: commands.StateApplied}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := owner.Exec(t.Context(), `INSERT INTO mimas.recovery_mode(restore_id, backup_sha256, backup_created_at) VALUES ('00000000-0000-4000-8000-000000000001', repeat('a', 64), now())`); err != nil {
+		t.Fatal(err)
 	}
 	first, err := age.GenerateX25519Identity()
 	if err != nil {
@@ -224,10 +246,22 @@ func TestRestoreLoadsVerifiedBackupInRecoveryMode(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM mimas.nodes WHERE name = 'restore-node'`).Scan(&nodes); err != nil || nodes != 1 {
 		t.Fatalf("restored data: %d, %v", nodes, err)
 	}
-	var actor, restoreID, digest string
-	if err := pool.QueryRow(ctx, `SELECT actor_kind, details->>'restore_id', details->>'backup_sha256' FROM mimas.audit_events WHERE action = 'panel.restore'`).Scan(&actor, &restoreID, &digest); err != nil ||
-		actor != "host" || restoreID != restored.RestoreID || digest != src.result.SHA256 {
-		t.Fatalf("restore audit event: %q %q %q %v", actor, restoreID, digest, err)
+	var actor, restoreID, digest, checks string
+	if err := pool.QueryRow(ctx, `SELECT actor_kind, details->>'restore_id', details->>'backup_sha256', details->>'needs_check_commands'
+		FROM mimas.audit_events WHERE action = 'panel.restore'`).Scan(&actor, &restoreID, &digest, &checks); err != nil ||
+		actor != "host" || restoreID != restored.RestoreID || digest != src.result.SHA256 || checks != "2" {
+		t.Fatalf("restore audit event: %q %q %q %q %v", actor, restoreID, digest, checks, err)
+	}
+	// The delivered and the queued command of the copy wait for a check
+	// with this restore; the applied one is unchanged (ADR-0024 п. 3).
+	var states string
+	if err := pool.QueryRow(ctx, `SELECT string_agg(seq || ':' || state || ':' || coalesce(restore_id::text, '-') || ':' || (delivered_at IS NOT NULL), ',' ORDER BY seq)
+		FROM mimas.commands`).Scan(&states); err != nil {
+		t.Fatal(err)
+	}
+	want := "1:applied:-:true,2:needs_check:" + restored.RestoreID + ":true,3:needs_check:" + restored.RestoreID + ":false"
+	if states != want {
+		t.Fatalf("commands after restore:\n got %s\nwant %s", states, want)
 	}
 
 	// KEK -> DEK -> values open with the restored file; the CA is a pair.

@@ -539,9 +539,9 @@ webhooks.
    разрешения, доставка и постановка команд, регистрация нод
    ([`panel/RECOVERY-MODE-REPORT.md`](../../panel/RECOVERY-MODE-REPORT.md)).
    8б — команда `restore`, которая ставит отметку вместе с данными
-   ([`panel/RESTORE-REPORT.md`](../../panel/RESTORE-REPORT.md)); затем
-   команды из копии в `needs_check`, курсор интеграции с `restore_id` и
-   баннер режима.
+   ([`panel/RESTORE-REPORT.md`](../../panel/RESTORE-REPORT.md)), и
+   команды из копии в `needs_check` (8б-2, миграция 25); затем курсор
+   интеграции с `restore_id` и баннер режима.
 
 9. **`EpochAdvance`, сверка и `DeclareUnreachable`** (ADR-0014, ADR-0024;
    зависит от 8). Отдельный инструмент администратора (не на панели):

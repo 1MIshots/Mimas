@@ -31,10 +31,10 @@
   (#98); 6г-2 (API-токены, `panel/UI-TOKENS-REPORT.md`) слит (#99).
   Шаг 8 (ADR-0024) — небольшими PR: 8а (отметка режима восстановления,
   миграция 24, запрет выдачи, `panel/RECOVERY-MODE-REPORT.md`) слит
-  (#103); 8б (команда `restore`, `panel/RESTORE-REPORT.md`) — ветка
-  `feat/a2-restore`, трогает `panel/internal/backup/restore.go`,
-  `crypto.WriteKeyFile`, `cmd/mimas-panel/backup.go`. Следующее: команды
-  из копии в `needs_check`, затем курсор с `restore_id`.
+  (#103); 8б (команда `restore`, `panel/RESTORE-REPORT.md`) слит (#104);
+  8б-2 (команды из копии в `needs_check`, миграция 25,
+  `commands.MarkRestored`) — ветка `feat/a2-restore-needs-check`.
+  Следующее: курсор интеграции с `restore_id`.
   10д-2 (вход в Firefox и программа-маркер cookie,
   `panel/ADMIN-BROWSER-CHECK-REPORT.md`) слит (#100); Chrome и Edge ещё не
   проверены.

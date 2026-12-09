@@ -32,6 +32,7 @@ ALERTS = "panel/internal/alerts"
 WEBUI = "panel/internal/webui"
 RECOVERY = "panel/internal/recovery"
 MIGRATION24 = "../../migrations/00024_recovery_mode.sql"
+MIGRATION25 = "../../migrations/00025_restored_commands.sql"
 MIGRATION16 = "../../migrations/00016_encryption_keys.sql"
 MIGRATION18 = "../../migrations/00018_protect_key_registry.sql"
 MIGRATION19 = "../../migrations/00019_login_throttle_hmac.sql"
@@ -2138,6 +2139,28 @@ CASES = [
     ("A2 restore: the command needs the trusted checksum", "panel/cmd/mimas-panel", "backup.go",
      'digest == "" {\n\t\treturn errors.New("restore needs', 'digest == "" && false {\n\t\treturn errors.New("restore needs',
      "TestRestoreCommandNeedsTrustedChecksumBeforeConnecting"),
+    # A2 step 8b-2: commands open in the copy wait for a check (ADR-0024 п. 3).
+    ("A2 restore commands: every open command", CMD, "store.go",
+     "restore_id = $1, reason = $2, blocked_reason = NULL WHERE finished_at IS NULL`",
+     "restore_id = $1, reason = $2, blocked_reason = NULL WHERE finished_at IS NULL AND state = 'delivered'`",
+     "TestARestoreLeavesEveryOpenCommandForACheck"),
+    ("A2 restore commands: marked with the restore", CMD, "store.go",
+     "restore_id = $1, reason = $2, blocked_reason = NULL",
+     "restore_id = nullif($1::uuid, $1::uuid), reason = $2, blocked_reason = NULL",
+     "TestARestoreLeavesEveryOpenCommandForACheck"),
+    ("A2 restore commands: restore leaves them for a check", BACKUP, "restore.go",
+     "checks, err := commands.MarkRestored(ctx, tx, id)",
+     "_ = commands.MarkRestored\n\t\tchecks, err := int64(0), error(nil)",
+     "TestRestoreLoadsVerifiedBackupInRecoveryMode"),
+    ("A2 restore commands schema: no undelivered outcome without a restore", CMD, MIGRATION25,
+     "OR delivered_at IS NOT NULL OR restore_id IS NOT NULL);", "OR true);",
+     "TestOnlyARestoreFinishesAnUndeliveredCommandWithoutDelivery"),
+    ("A2 restore commands schema: a restored command stays finished", CMD, MIGRATION25,
+     "CHECK (restore_id IS NULL OR state IN ('needs_check', 'applied', 'failed'));", "CHECK (true);",
+     "TestOnlyARestoreFinishesAnUndeliveredCommandWithoutDelivery"),
+    ("A2 restore commands schema: restore_id has a class", CRYPTO, MIGRATION25,
+     "COMMENT ON COLUMN mimas.commands.restore_id IS 'mimas:class=public';", "",
+     "TestColumnRegistryRejectsMissingWrongAndUnguardedClasses"),
 ]
 
 

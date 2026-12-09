@@ -110,6 +110,9 @@ type Command struct {
 	BlockedReason string
 	// Resolution of a needs_check command, nil until it is reconciled.
 	Resolution *Resolved
+	// RestoreID names the restore that left this command for a check
+	// (ADR-0024 п. 3); empty for every other command.
+	RestoreID string
 }
 
 // Resolved is how a needs_check command got its outcome: confirmed by the
@@ -152,7 +155,7 @@ func interval(d time.Duration) string { return fmt.Sprintf("%d milliseconds", d.
 const columns = `id, node_id, seq, kind, payload, encode(checksum, 'hex'), created_at, deadline, state,
 	delivered_at, delivery_count, finished_at, coalesce(reason, ''), coalesce(blocked_reason, ''),
 	resolved_at, coalesce(resolved_by_kind, ''), coalesce(resolved_by, ''), coalesce(resolution_basis, ''),
-	coalesce(resolution_reason, '')`
+	coalesce(resolution_reason, ''), coalesce(restore_id::text, '')`
 
 func scan(row pgx.Row) (Command, error) {
 	var c Command
@@ -161,7 +164,7 @@ func scan(row pgx.Row) (Command, error) {
 	var resolvedAt *time.Time
 	err := row.Scan(&c.ID, &c.NodeID, &c.Seq, &c.Kind, &payload, &c.Checksum, &c.CreatedAt, &c.Deadline, &c.State,
 		&c.DeliveredAt, &c.DeliveryCount, &c.FinishedAt, &c.Reason, &c.BlockedReason,
-		&resolvedAt, &r.ByKind, &r.By, &r.Basis, &r.Reason)
+		&resolvedAt, &r.ByKind, &r.By, &r.Basis, &r.Reason, &c.RestoreID)
 	c.Payload = json.RawMessage(payload)
 	if resolvedAt != nil {
 		r.At = *resolvedAt
@@ -770,4 +773,22 @@ func (s *Store) resolve(ctx context.Context, guard Guard, nodeID, byKind, by, ac
 		return audit.Record(ctx, tx, audit.Event{Action: action, TargetKind: "command", TargetID: r.CommandID, Outcome: r.State,
 			Details: map[string]any{"node_id": nodeID, "seq": seq, "basis": r.Basis, "reason": r.Reason, "resolved_by_kind": byKind}})
 	})
+}
+
+// RestoredReason is the reason of a command a restore left for a check.
+const RestoredReason = "restored from a backup: it may have been delivered and run after the copy was made"
+
+// MarkRestored finishes every open command of a restored copy as
+// needs_check with the restore's id, in tx, the transaction that sets the
+// recovery mark (ADR-0024 п. 3). A queued command keeps delivered_at empty:
+// the restored panel never delivered it. Nothing is sent again; the node
+// reconciles each from its journal or an administrator closes it by hand.
+// It returns how many commands it finished.
+func MarkRestored(ctx context.Context, tx pgx.Tx, restoreID string) (int64, error) {
+	tag, err := tx.Exec(ctx, `UPDATE mimas.commands SET state = 'needs_check', finished_at = clock_timestamp(),
+		restore_id = $1, reason = $2, blocked_reason = NULL WHERE finished_at IS NULL`, restoreID, RestoredReason)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
 }

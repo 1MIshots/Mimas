@@ -119,6 +119,11 @@ func run(args []string) error {
 	defer stop()
 	switch command {
 	case "serve":
+		// Decision В9-1-а: without the recovery key a restored panel could
+		// never move its nodes to a new epoch (ADR-0024 п. 4).
+		if cfg.RecoveryPublicKey == nil {
+			return errors.New("settings: recovery_public_key_file is required for serve (ADR-0024; create the key with mimas-recovery keygen)")
+		}
 		if *checkOnly {
 			fmt.Println("settings are valid")
 			return nil
@@ -373,7 +378,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 		}
 		controlListener = tls.NewListener(limited, tlsConfig)
 		controlServer = server.New(api.AccessLog(logger, control.Handler(control.Stores{Nodes: nodeStore, Commands: commands.New(pool), Access: accessstate.New(pool),
-			Usage: usage.New(pool), Leases: leases.New(pool, cfg.AuthorizationLeaseTTL)}, logger)))
+			Usage: usage.New(pool), Leases: leases.New(pool, cfg.AuthorizationLeaseTTL), RecoveryKey: cfg.RecoveryPublicKey}, logger)))
 		slog.Info("node control endpoint listening", "address", plain.Addr().String(), "ca_fingerprint", ca.Fingerprint())
 	}
 	// ADR-0021 (R19): old finished commands are removed in the background.

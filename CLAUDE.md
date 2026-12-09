@@ -78,7 +78,10 @@ VPS, сертификат Let's Encrypt тестового поддомена, �
 ответил В9-1-а (ключ обязателен), В9-2-б (выход кнопкой), В9-3-а
 (ключ на его Windows-ПК). 9а (формат `EpochAdvance`, пакет
 `panel/internal/epochadvance`, программа `panel/cmd/mimas-recovery`,
-`panel/EPOCH-ADVANCE-REPORT.md`) — ветка `feat/a2-epoch-advance-tool`;
+`panel/EPOCH-ADVANCE-REPORT.md`) слит (#110). 9б (обязательная настройка
+`recovery_public_key_file`, ключ и `panel_id` в ответе регистрации,
+`docs/runbooks/recovery-key.md`, `panel/RECOVERY-KEY-REPORT.md`) — ветка
+`feat/a2-recovery-key`;
 владелец просит идти по этапам, небольшими PR. На тестовом VPS оставлена
 установка 10д (служба `mimas-panel`, база `mimas10d`, certbot).**
 Подробно и с таблицей веток — `docs/PROJECT_STATE.md`; как продолжить

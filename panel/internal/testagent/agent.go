@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/tls"
@@ -24,10 +25,12 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"regexp"
 	"sync"
 	"time"
 
 	"github.com/1mishots/mimas/panel/internal/access"
+	"github.com/1mishots/mimas/panel/internal/epochadvance"
 )
 
 // Instance is the engine instance the agent reports (A1: one per node).
@@ -63,6 +66,12 @@ type Agent struct {
 	// Commands run at most once (ADR-0021 У3).
 	commands commandJournal
 
+	// Pinned at enrollment (ADR-0024 п. 4): the panel this node belongs to
+	// and the key that alone may raise its control epoch. No later reply
+	// of the panel changes them.
+	panelID     string
+	recoveryKey ed25519.PublicKey
+
 	// Control epoch and leases (step 8).
 	epoch  int64
 	leases map[string]lease
@@ -87,6 +96,8 @@ func Enroll(ctx context.Context, addr string, roots *x509.CertPool, token string
 		NodeID      string `json:"node_id"`
 		Epoch       int64  `json:"control_epoch"`
 		Certificate string `json:"certificate"`
+		PanelID     string `json:"panel_id"`
+		RecoveryKey string `json:"recovery_public_key"`
 	}
 	if status, err := a.post(ctx, "/v1/enroll", map[string]string{"token": token, "csr": base64.StdEncoding.EncodeToString(csr)}, &out); err != nil || status != 200 {
 		return nil, fmt.Errorf("enroll: %d %v", status, err)
@@ -100,9 +111,27 @@ func Enroll(ctx context.Context, addr string, roots *x509.CertPool, token string
 		return nil, errors.New("enroll: no control epoch in the reply")
 	}
 	a.epoch = out.Epoch
+	// Without the recovery key the node could never accept a new epoch
+	// after a restore (decision В9-1-а): such an enrollment is refused.
+	recoveryKey, err := epochadvance.ParsePublicKey(out.RecoveryKey)
+	if err != nil {
+		return nil, fmt.Errorf("enroll: %w", err)
+	}
+	if !panelIDForm.MatchString(out.PanelID) {
+		return nil, errors.New("enroll: panel_id must be 64 lower-case hex digits")
+	}
+	a.panelID, a.recoveryKey = out.PanelID, recoveryKey
 	a.client = a.newClient(&tls.Certificate{Certificate: [][]byte{block.Bytes}, PrivateKey: key})
 	return a, nil
 }
+
+var panelIDForm = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// PanelID is the panel_id pinned at enrollment.
+func (a *Agent) PanelID() string { return a.panelID }
+
+// RecoveryKey is the recovery public key pinned at enrollment.
+func (a *Agent) RecoveryKey() ed25519.PublicKey { return a.recoveryKey }
 
 func (a *Agent) newClient(cert *tls.Certificate) *http.Client {
 	cfg := &tls.Config{RootCAs: a.roots, MinVersion: tls.VersionTLS13}

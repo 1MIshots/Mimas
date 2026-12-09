@@ -8,6 +8,7 @@ package control
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
@@ -25,6 +26,7 @@ import (
 	"github.com/1mishots/mimas/panel/internal/accessstate"
 	"github.com/1mishots/mimas/panel/internal/audit"
 	"github.com/1mishots/mimas/panel/internal/commands"
+	"github.com/1mishots/mimas/panel/internal/epochadvance"
 	"github.com/1mishots/mimas/panel/internal/leases"
 	"github.com/1mishots/mimas/panel/internal/nodes"
 	"github.com/1mishots/mimas/panel/internal/pki"
@@ -77,6 +79,8 @@ type handler struct {
 	leases *leases.Store
 	logger *slog.Logger
 	timing Timing
+	// recovery is the text form of the recovery public key.
+	recovery string
 }
 
 // maxAcks bounds the acknowledgements in one request.
@@ -101,6 +105,8 @@ type Stores struct {
 	Access   *accessstate.Store
 	Usage    *usage.Store
 	Leases   *leases.Store
+	// RecoveryKey is given to every node when it enrolls (ADR-0024 п. 4).
+	RecoveryKey ed25519.PublicKey
 }
 
 func Handler(s Stores, logger *slog.Logger) http.Handler {
@@ -112,7 +118,13 @@ func NewHandler(s Stores, logger *slog.Logger, timing Timing) http.Handler {
 	if timing.StreamWrite <= 0 {
 		timing.StreamWrite = writeTimeout
 	}
-	h := &handler{store: s.Nodes, cmds: s.Commands, access: s.Access, usage: s.Usage, leases: s.Leases, logger: logger, timing: timing}
+	// Decision В9-1-а: no node enrolls without the recovery key; serve
+	// refuses to start without one, so this is a programming error.
+	if len(s.RecoveryKey) != ed25519.PublicKeySize {
+		panic("control: the recovery public key is required")
+	}
+	h := &handler{store: s.Nodes, cmds: s.Commands, access: s.Access, usage: s.Usage, leases: s.Leases, logger: logger, timing: timing,
+		recovery: epochadvance.FormatPublicKey(s.RecoveryKey)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/stream", h.node(h.stream))
 	mux.HandleFunc("POST /v1/enroll", h.enroll)
@@ -223,7 +235,10 @@ func (h *handler) enroll(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "enroll", err)
 		return
 	}
+	// panel_id is the CA fingerprint (plan of step 9, Т1): a restore keeps
+	// the CA, so an EpochAdvance names the panel the node enrolled with.
 	reply(w, http.StatusOK, map[string]any{"node_id": nodeID, "control_epoch": epoch, "ca_fingerprint": h.store.CAFingerprint(),
+		"panel_id": h.store.CAFingerprint(), "recovery_public_key": h.recovery,
 		"certificate": string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw})), "not_after": cert.NotAfter.UTC()})
 }
 

@@ -32,6 +32,7 @@ ALERTS = "panel/internal/alerts"
 WEBUI = "panel/internal/webui"
 RECOVERY = "panel/internal/recovery"
 EPOCH, RECOVERYTOOL = "panel/internal/epochadvance", "panel/cmd/mimas-recovery"
+PANELCMD = "panel/cmd/mimas-panel"
 MIGRATION24 = "../../migrations/00024_recovery_mode.sql"
 MIGRATION25 = "../../migrations/00025_restored_commands.sql"
 MIGRATION26 = "../../migrations/00026_installation.sql"
@@ -2382,6 +2383,54 @@ CASES = [
      "return func() { _ = unix.IoctlSetTermios(fd, unix.TCSETS, old) }, nil",
      "return func() {}, nil",
      "TestPasswordIsNotEchoed"),
+    ("A2 recovery key: the settings file is read", CFG, "config.go",
+     "if s.RecoveryPublicKeyFile != nil {",
+     "if false {",
+     "TestRecoveryPublicKeyFile"),
+    ("A2 recovery key: not writable by others", CFG, "config.go",
+     "info.Mode().Perm()&0o022 != 0",
+     "info.Mode().Perm()&0o020 != 0",
+     "TestRecoveryPublicKeyFile"),
+    ("A2 recovery key: not writable by group", CFG, "config.go",
+     "info.Mode().Perm()&0o022 != 0",
+     "info.Mode().Perm()&0o002 != 0",
+     "TestRecoveryPublicKeyFile"),
+    ("A2 recovery key: a regular file", CFG, "config.go",
+     "\tif !info.Mode().IsRegular() {\n\t\treturn nil, errors.New(\"not a regular file\")",
+     "\tif false {\n\t\treturn nil, errors.New(\"not a regular file\")",
+     "TestRecoveryPublicKeyFile"),
+    ("A2 recovery key: file size bound", CFG, "config.go",
+     "if info.Size() > maxRecoveryKeyBytes {",
+     "if false {",
+     "TestRecoveryPublicKeyFile"),
+    ("A2 recovery key: serve requires it", PANELCMD, "main.go",
+     "if cfg.RecoveryPublicKey == nil {",
+     "if false {",
+     "TestServeRequiresRecoveryPublicKey"),
+    ("A2 recovery key: the control endpoint requires it", CONTROL, "control.go",
+     "if len(s.RecoveryKey) != ed25519.PublicKeySize {",
+     "if false {",
+     "TestHandlerNeedsRecoveryKey"),
+    ("A2 recovery key: enrollment gives the key", CONTROL, "control.go",
+     "\"recovery_public_key\": h.recovery,",
+     "\"recovery_public_key\": \"\",",
+     "TestEnrollmentCarriesRecoveryKeyAndPanelID"),
+    ("A2 recovery key: enrollment gives panel_id", CONTROL, "control.go",
+     "\"panel_id\": h.store.CAFingerprint(),",
+     "\"panel_id\": \"\",",
+     "TestEnrollmentCarriesRecoveryKeyAndPanelID"),
+    ("A2 recovery key: the agent needs the key", AGENT, "agent.go",
+     "recoveryKey, err := epochadvance.ParsePublicKey(out.RecoveryKey)\n\tif err != nil {",
+     "recoveryKey, err := epochadvance.ParsePublicKey(out.RecoveryKey)\n\tif err != nil && false {",
+     "TestEnrollPinsRecoveryKeyAndPanelID"),
+    ("A2 recovery key: the agent checks panel_id", AGENT, "agent.go",
+     "if !panelIDForm.MatchString(out.PanelID) {",
+     "if false {",
+     "TestEnrollPinsRecoveryKeyAndPanelID"),
+    ("A2 recovery key: the agent pins the key", AGENT, "agent.go",
+     "a.panelID, a.recoveryKey = out.PanelID, recoveryKey",
+     "a.panelID, a.recoveryKey = out.PanelID, recoveryKey[:0]",
+     "TestEnrollPinsRecoveryKeyAndPanelID"),
 ]
 
 

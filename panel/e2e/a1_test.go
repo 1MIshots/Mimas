@@ -2,7 +2,9 @@ package e2e
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
@@ -16,6 +18,7 @@ import (
 	"time"
 
 	"github.com/1mishots/mimas/panel/internal/dbtest"
+	"github.com/1mishots/mimas/panel/internal/epochadvance"
 	"github.com/1mishots/mimas/panel/internal/leases"
 	"github.com/1mishots/mimas/panel/internal/testagent"
 )
@@ -39,8 +42,8 @@ func TestA1FromARightToItsRevocation(t *testing.T) {
 	secret, migrateSecret := databaseFiles(t, dir, database)
 	keyFile, certFile := filepath.Join(dir, "node-ca.key"), filepath.Join(dir, "node-ca.crt")
 	cfg := filepath.Join(dir, "panel.json")
-	body := fmt.Sprintf(`{"listen":%q,"database_url_file":%q,"migrate_database_url_file":%q,"kek_file":%q,"authorization_lease_ttl":"45m","shutdown_timeout":"5s",
-		"control":{"listen":%q,"ca_key_file":%q,"ca_cert_file":%q,"server_names":["127.0.0.1"]}}`, listen, secret, migrateSecret, filepath.Join(dir, "kek"), controlListen, keyFile, certFile)
+	body := fmt.Sprintf(`{"listen":%q,"database_url_file":%q,"migrate_database_url_file":%q,"kek_file":%q,"recovery_public_key_file":%q,"authorization_lease_ttl":"45m","shutdown_timeout":"5s",
+		"control":{"listen":%q,"ca_key_file":%q,"ca_cert_file":%q,"server_names":["127.0.0.1"]}}`, listen, secret, migrateSecret, filepath.Join(dir, "kek"), recoveryKeyFile(t, dir), controlListen, keyFile, certFile)
 	if err := os.WriteFile(cfg, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -104,6 +107,17 @@ func TestA1FromARightToItsRevocation(t *testing.T) {
 	}
 	if _, err := testagent.Enroll(ctx, controlListen, roots, enrollToken); err == nil {
 		t.Fatal("an enrollment token was accepted twice")
+	}
+	// The node pinned the recovery key of the settings file and the CA
+	// fingerprint as panel_id (ADR-0024 п. 4).
+	recoveryText, err := os.ReadFile(filepath.Join(dir, "recovery.pub"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	caBlock, _ := pem.Decode(certPEM)
+	caSum := sha256.Sum256(caBlock.Bytes)
+	if epochadvance.FormatPublicKey(agent.RecoveryKey())+"\n" != string(recoveryText) || agent.PanelID() != hex.EncodeToString(caSum[:]) {
+		t.Fatalf("pinned recovery key %x, panel_id %s", agent.RecoveryKey(), agent.PanelID())
 	}
 	if err := agent.Hello(ctx); err != nil || agent.Epoch() != 1 {
 		t.Fatalf("hello: epoch %d, %v", agent.Epoch(), err)

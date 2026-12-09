@@ -13,6 +13,7 @@ package config
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,6 +25,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/1mishots/mimas/panel/internal/epochadvance"
 )
 
 const (
@@ -66,7 +69,11 @@ type Connections struct {
 
 // Config is the validated panel configuration.
 type Config struct {
-	KEKFile               string
+	KEKFile string
+	// RecoveryPublicKey verifies EpochAdvance after a restore (ADR-0024
+	// п. 4); every node receives it when it enrolls. nil when the setting is
+	// absent: serve refuses to start then (decision В9-1-а).
+	RecoveryPublicKey     ed25519.PublicKey
 	Listen                string
 	AuthorizationLeaseTTL time.Duration
 	ShutdownTimeout       time.Duration
@@ -262,6 +269,7 @@ func (c Config) GoString() string {
 
 type settings struct {
 	KEKFile               string        `json:"kek_file"`
+	RecoveryPublicKeyFile *string       `json:"recovery_public_key_file"`
 	Listen                string        `json:"listen"`
 	DatabaseURLFile       string        `json:"database_url_file"`
 	MigrateURLFile        string        `json:"migrate_database_url_file"`
@@ -451,6 +459,13 @@ func parseSettings(path string) (Config, settings, error) {
 		}
 		cfg.integrationAllowed = allowed
 	}
+	if s.RecoveryPublicKeyFile != nil {
+		key, err := readRecoveryKey(*s.RecoveryPublicKeyFile)
+		if err != nil {
+			return Config{}, settings{}, fmt.Errorf("settings: recovery_public_key_file: %w", err)
+		}
+		cfg.RecoveryPublicKey = key
+	}
 	if s.Backup != nil {
 		if s.Backup.RetentionDays == 0 {
 			s.Backup.RetentionDays = 7
@@ -633,6 +648,36 @@ func validHostname(name string) bool {
 	}
 	return true
 }
+
+// readRecoveryKey reads the recovery public key. The key is not a secret,
+// but whoever can replace the file can raise the control epoch with a key of
+// their own, so the file must not be writable by group or others.
+func readRecoveryKey(path string) (ed25519.PublicKey, error) {
+	if path == "" {
+		return nil, errors.New("path is required")
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("not a regular file")
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0o022 != 0 {
+		return nil, errors.New("must not be writable by group or others (chmod 644)")
+	}
+	if info.Size() > maxRecoveryKeyBytes {
+		return nil, errors.New("file is too large for a recovery public key")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return epochadvance.ParsePublicKey(string(data))
+}
+
+// maxRecoveryKeyBytes bounds the recovery public key file.
+const maxRecoveryKeyBytes = 256
 
 // readPrivate reads a one-line secret file that only its owner may read.
 func readPrivate(path string) (string, error) {

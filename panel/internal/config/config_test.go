@@ -1,6 +1,8 @@
 package config
 
 import (
+	"bytes"
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -10,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/1mishots/mimas/panel/internal/epochadvance"
 )
 
 const dsn = "postgres://mimas:s3cret-value@127.0.0.1:5432/mimas?sslmode=disable"
@@ -206,5 +210,69 @@ func TestControlSettingsAreOptionalButComplete(t *testing.T) {
 		if _, err := load(control); err == nil {
 			t.Fatalf("%s accepted", name)
 		}
+	}
+}
+
+// testRecoveryKey is the text form of a fixed recovery public key.
+var testRecoveryKey = epochadvance.FormatPublicKey(ed25519.NewKeyFromSeed(bytes.Repeat([]byte{5}, ed25519.SeedSize)).Public().(ed25519.PublicKey))
+
+func withRecoveryKey(t *testing.T, keyFile string) string {
+	t.Helper()
+	dir := t.TempDir()
+	secret := write(t, dir, "database-url", dsn+"\n", 0o600)
+	body := fmt.Sprintf(`{"listen":"127.0.0.1:8080","database_url_file":%q,"authorization_lease_ttl":"1h","recovery_public_key_file":%q}`, secret, keyFile)
+	return write(t, dir, "panel.json", body, 0o600)
+}
+
+// The recovery public key (ADR-0024 п. 4) is read from its own file; serve
+// requires it (decision В9-1-а), the other commands read it when it is set.
+func TestRecoveryPublicKeyFile(t *testing.T) {
+	dir := t.TempDir()
+	good := write(t, dir, "recovery.pub", testRecoveryKey+"\n", 0o644)
+	cfg, err := Load(withRecoveryKey(t, good))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if epochadvance.FormatPublicKey(cfg.RecoveryPublicKey) != testRecoveryKey {
+		t.Fatalf("recovery key %x", cfg.RecoveryPublicKey)
+	}
+	// Not set: the settings load, the key is absent (serve refuses later).
+	path, _ := valid(t, "1h")
+	if cfg, err := Load(path); err != nil || cfg.RecoveryPublicKey != nil {
+		t.Fatalf("without the setting: %v %x", err, cfg.RecoveryPublicKey)
+	}
+	bad := map[string]string{
+		"missing file":    filepath.Join(dir, "none.pub"),
+		"not a key":       write(t, dir, "garbage.pub", "hello\n", 0o644),
+		"release key":     write(t, dir, "release.pub", "MCowBQYDK2VwAyEA"+strings.Repeat("A", 43)+"=\n", 0o644),
+		"two keys":        write(t, dir, "two.pub", testRecoveryKey+"\n"+testRecoveryKey+"\n", 0o644),
+		"too large":       write(t, dir, "large.pub", strings.Repeat("x", 4096), 0o644),
+		"directory":       dir,
+		"empty file name": "",
+	}
+	if runtime.GOOS != "windows" {
+		// Whoever can rewrite the key can raise the epoch with their own key.
+		bad["writable by others"] = write(t, dir, "open.pub", testRecoveryKey+"\n", 0o646)
+		bad["writable by group"] = write(t, dir, "group.pub", testRecoveryKey+"\n", 0o664)
+	}
+	for name, file := range bad {
+		path := withRecoveryKey(t, file)
+		if name == "empty file name" {
+			path = withRecoveryKey(t, "")
+		}
+		_, err := Load(path)
+		if err == nil || !strings.Contains(err.Error(), "recovery_public_key_file") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// Two refusals come before the file is read: its size and its kind.
+	for file, want := range map[string]string{bad["too large"]: "too large", bad["directory"]: "not a regular file"} {
+		if _, err := Load(withRecoveryKey(t, file)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", want, err)
+		}
+	}
+	// Migrate reads the same settings and the same check applies.
+	if _, err := LoadForMigrate(withRecoveryKey(t, bad["not a key"])); err == nil {
+		t.Error("migrate accepted a bad recovery key file")
 	}
 }

@@ -34,6 +34,7 @@ go build -tags webui -o mimas-panel ./panel/cmd/mimas-panel
   "database_url_file": "/etc/mimas/database-url",
   "migrate_database_url_file": "/etc/mimas/migrate-database-url",
   "authorization_lease_ttl": "<значение после измерений восстановления>",
+  "recovery_public_key_file": "/etc/mimas/recovery.pub",
   "audit_retention_days": 365,
   "max_connections": 512,
   "admin": {
@@ -50,6 +51,11 @@ go build -tags webui -o mimas-panel ./panel/cmd/mimas-panel
 }
 ```
 
+- `recovery_public_key_file` обязателен для `serve` (ADR-0024, решение
+  В9-1-а). Это публичный ключ восстановления из `mimas-recovery keygen`;
+  файл не должен быть доступен на запись группе и другим. Каждая нода
+  получает ключ при регистрации. Инструкция —
+  [`docs/runbooks/recovery-key.md`](../docs/runbooks/recovery-key.md).
 - `authorization_lease_ttl` обязателен и не имеет значения по умолчанию:
   значение для выпуска выбирается после измерений M1–M7 (ADR-0013).
   Допустимо от `1m` до `168h`.

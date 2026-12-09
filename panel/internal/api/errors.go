@@ -166,6 +166,22 @@ var (
 		"The cursor belongs to another restore of the panel: the change numbers started again.",
 		"Прочитайте права с начала, без after, и сверьте их со своими.",
 		"Read the rights again from the start, without after, and compare them with yours.")
+	codeNotInRecovery = define("not_in_recovery", http.StatusConflict,
+		"Панель не в режиме восстановления: сверять нечего.", "The panel is not in recovery mode: there is nothing to reconcile.",
+		"Ничего не делайте: права читаются и пишутся как обычно.", "Do nothing: rights are read and written as usual.")
+	codeRestoreMismatch = define("restore_mismatch", http.StatusConflict,
+		"restore_id не совпадает с текущим восстановлением панели.", "restore_id is not the panel's current restore.",
+		"Узнайте текущий restore_id (GET /api/v1/reconciliation), прочитайте права с начала и сверьте их заново.",
+		"Get the current restore_id (GET /api/v1/reconciliation), read the rights again from the start and reconcile them again.")
+	codeReconcileTooEarly = define("reconciliation_too_early", http.StatusConflict,
+		"Сверку можно завершить только после того, как администратор загрузит EpochAdvance.",
+		"The reconciliation can be completed only after the administrator uploads the EpochAdvance.",
+		"Продолжайте сверку и повторите позже: phase в GET /api/v1/reconciliation станет 2.",
+		"Keep reconciling and try again later: phase in GET /api/v1/reconciliation becomes 2.")
+	codeReconcileIncomplete = define("reconciliation_incomplete", http.StatusConflict,
+		"Не все неотозванные права сверены в этом восстановлении.", "Not every right that is not revoked is reconciled in this restore.",
+		"Для каждого права из rights пришлите новое состояние (PUT) или подтвердите его (POST /api/v1/reconciliation/confirm), затем повторите.",
+		"For each right in rights send its new state (PUT) or confirm it (POST /api/v1/reconciliation/confirm), then try again.")
 	codeAdvanceRefused = define("epoch_advance_refused", http.StatusConflict,
 		"Панель не приняла EpochAdvance; эпоха и этап не изменились.",
 		"The panel refused the EpochAdvance; the epoch and the phase did not change.",
@@ -326,6 +342,12 @@ func classify(w http.ResponseWriter, err error) (*apiError, string) {
 		return codeQueueFull, err.Error()
 	case errors.Is(err, commands.ErrConflict):
 		return codeConflict, err.Error()
+	case errors.Is(err, entitlements.ErrNotInRecovery):
+		return codeNotInRecovery, err.Error()
+	case errors.Is(err, entitlements.ErrRestoreMismatch):
+		return codeRestoreMismatch, err.Error()
+	case errors.Is(err, entitlements.ErrTooEarly):
+		return codeReconcileTooEarly, err.Error()
 	case errors.Is(err, recovery.ErrAdvanceRefused):
 		return codeAdvanceRefused, err.Error()
 	case errors.Is(err, errNoRecoveryKey):

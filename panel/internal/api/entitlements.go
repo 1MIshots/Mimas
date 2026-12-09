@@ -118,3 +118,60 @@ func (h *handler) entitlementUsage(w http.ResponseWriter, r *http.Request) {
 	}
 	reply(w, http.StatusOK, map[string]any{"external_id": e.ExternalID, "usage": u})
 }
+
+// reconciliationStatus tells the bot whether the panel is in recovery mode,
+// the restore_id its confirmations name, the phase and how many of its
+// rights are left to reconcile (ADR-0024 п. 7а).
+func (h *handler) reconciliationStatus(w http.ResponseWriter, r *http.Request) {
+	st, err := h.rights.ReconcileStatus(r.Context(), principal(r).Integration)
+	if err != nil {
+		h.fail(w, "reconciliation status", err)
+		return
+	}
+	reply(w, http.StatusOK, st)
+}
+
+// confirmRights answers each right the bot confirms: confirmed,
+// update_required or conflict (ADR-0024 п. 7а).
+func (h *handler) confirmRights(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		RestoreID string               `json:"restore_id"`
+		Rights    []entitlements.Claim `json:"rights"`
+	}
+	if err := decodeUpTo(w, r, &in, maxConfirmBytes); err != nil {
+		h.fail(w, "confirm rights", err)
+		return
+	}
+	verdicts, err := h.rights.Confirm(r.Context(), principal(r).Integration, in.RestoreID, in.Rights)
+	if err != nil {
+		h.fail(w, "confirm rights", err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"results": verdicts})
+}
+
+// completeReconciliation accepts the bot's "reconciliation complete" in
+// phase 2 when every right of its integration that is not revoked is
+// reconciled; otherwise 409 reconciliation_incomplete with their number
+// and the first of them.
+func (h *handler) completeReconciliation(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		RestoreID string `json:"restore_id"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		h.fail(w, "complete reconciliation", err)
+		return
+	}
+	err := h.rights.Complete(r.Context(), principal(r).Integration, in.RestoreID)
+	var incomplete *entitlements.IncompleteError
+	if errors.As(err, &incomplete) {
+		reply(w, codeReconcileIncomplete.Status, catalogued(w, map[string]any{"unreconciled": incomplete.Count, "rights": incomplete.First},
+			codeReconcileIncomplete, incomplete.Error()))
+		return
+	}
+	if err != nil {
+		h.fail(w, "complete reconciliation", err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"completed": true})
+}

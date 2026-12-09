@@ -301,6 +301,11 @@ func (s *Store) apply(ctx context.Context, tx pgx.Tx, ev Event) (Result, error) 
 		if err := accessstate.Changed(ctx, tx, id); err != nil {
 			return Result{}, err
 		}
+		// ADR-0024 п. 7а: an event applied in recovery mode reconciles the
+		// right in this restore.
+		if err := markApplied(ctx, tx, id, ev.Version); err != nil {
+			return Result{}, err
+		}
 	}
 	if _, err := tx.Exec(ctx, `UPDATE mimas.entitlement_events SET outcome = $3, entitlement_id = $4,
 		applied_seq = CASE WHEN $3 = 'applied' THEN (SELECT change_seq FROM mimas.entitlements WHERE id = $4) END

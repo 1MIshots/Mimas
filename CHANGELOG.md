@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- A2 шаг 9е: сверка прав с ботом после восстановления.
+  `GET /api/v1/reconciliation`, `POST /api/v1/reconciliation/confirm` (до
+  500 прав: `confirmed`, `update_required`, `conflict`) и
+  `POST /api/v1/reconciliation/complete` (только в этапе 2, 409
+  `reconciliation_incomplete`, пока не сверено каждое неотозванное право).
+  Применённый `PUT` в режиме — тоже отметка; `stale` — нет. Миграция 31.
+  [Отчёт](panel/BOT-RECONCILE-REPORT.md).
+
 - A2 шаг 9д-2в: если после восстановления версия Access State на ноде
   выше версии копии (или та же, но с другим набором), панель
   перенумеровывает свой набор выше версии ноды без дельт. После режима

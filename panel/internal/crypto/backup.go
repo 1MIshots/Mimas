@@ -30,3 +30,10 @@ func ValidateBackupKeyBytes(ctx context.Context, tx pgx.Tx, raw [32]byte) error 
 	defer clear(raw[:])
 	return ValidateBackupKey(ctx, tx, Key{value: raw})
 }
+
+// WriteKeyFile puts the KEK from a verified backup into a new private file;
+// like InitKeyFile it never opens or changes an existing one.
+func WriteKeyFile(path string, raw [32]byte) error {
+	defer clear(raw[:])
+	return writeKeyFile(path, raw[:])
+}

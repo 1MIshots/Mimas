@@ -325,9 +325,12 @@ A2 закрыты ([`plan/a2-foundation.md`](plan/a2-foundation.md)).
    разбит на небольшие PR: 8а — отметка режима восстановления и запрет
    выдачи (миграция 24,
    [`panel/RECOVERY-MODE-REPORT.md`](../panel/RECOVERY-MODE-REPORT.md)) —
-   Claude; 8б — команда `restore` (ставит отметку, новый `restore_id`,
-   команды из копии в `needs_check`); затем курсор с `restore_id` и
-   баннер режима. Доставка
+   слит (#103); 8б — команда `restore` (пустая база, KEK и CA новыми
+   файлами, отметка с новым `restore_id`, аудит;
+   [`panel/RESTORE-REPORT.md`](../panel/RESTORE-REPORT.md)) — ветка
+   `feat/a2-restore`, Claude. Дальше: команды из копии в `needs_check`
+   (решить, что делать с командами, которые в копии стояли в очереди),
+   курсор с `restore_id` и баннер режима. Доставка
    копий в Telegram — ADR-0029 (принят 2026-12-08 с правками ревью). Код
    каждого шага —
    только после принятия его ADR. Протокол бота

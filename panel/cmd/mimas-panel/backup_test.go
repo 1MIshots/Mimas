@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -60,5 +62,35 @@ func TestBackupCommandChecksRecipientsBeforeConnecting(t *testing.T) {
 	}
 	if err := run([]string{"backup", "-config", settings, "-out", filepath.Join(dir, "new.age")}); err != backup.ErrRecipients {
 		t.Fatalf("backup tried to connect before checking recipients: %v", err)
+	}
+}
+
+func TestRestoreCommandNeedsTrustedChecksumBeforeConnecting(t *testing.T) {
+	dir := t.TempDir()
+	urlFile := filepath.Join(dir, "owner-url")
+	settings := filepath.Join(dir, "panel.json")
+	if err := os.WriteFile(urlFile, []byte("postgres://mimas_owner:synthetic@127.0.0.1:1/mimas?sslmode=disable"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(settings, []byte(fmt.Sprintf(`{"listen":"127.0.0.1:8080","database_url_file":"missing-app-url","migrate_database_url_file":%q,"authorization_lease_ttl":"1h","kek_file":%q}`, urlFile, filepath.Join(dir, "kek"))), 0600); err != nil {
+		t.Fatal(err)
+	}
+	identity, _ := age.GenerateX25519Identity()
+	identityFile := filepath.Join(dir, "identity")
+	if err := os.WriteFile(identityFile, []byte(identity.String()+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	err := run([]string{"restore", "-config", settings, "-in", filepath.Join(dir, "copy.age"), "-identity-file", identityFile})
+	if err == nil || !strings.Contains(err.Error(), "-sha256") {
+		t.Fatalf("restore went on without a trusted checksum: %v", err)
+	}
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(identityFile, 0644); err != nil {
+			t.Fatal(err)
+		}
+		err := run([]string{"restore", "-config", settings, "-in", filepath.Join(dir, "copy.age"), "-identity-file", identityFile, "-sha256", strings.Repeat("0", 64)})
+		if err == nil || !strings.Contains(err.Error(), "chmod 600") {
+			t.Fatalf("restore accepted a readable age identity: %v", err)
+		}
 	}
 }

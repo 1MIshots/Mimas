@@ -123,7 +123,8 @@ func Fresh(t testing.TB) Database {
 	exec(t, ctx, conn, "create the owner role", "CREATE ROLE "+owner+" LOGIN PASSWORD '"+ownerPassword+"'")
 	exec(t, ctx, conn, "create the application role", "CREATE ROLE "+app+" LOGIN PASSWORD '"+appPassword+"' IN ROLE "+AppGroup)
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		// DROP DATABASE forces a checkpoint; under WSL2 its fsync once took 36 s.
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		conn, err := pgx.Connect(ctx, admin)
 		if err != nil {

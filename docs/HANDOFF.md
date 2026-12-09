@@ -1,6 +1,6 @@
 # Передача работы: как продолжить Mimas в новой сессии
 
-Обновлено **2026-12-08**. Что сделано и что дальше —
+Обновлено **2026-12-09**. Что сделано и что дальше —
 [`PROJECT_STATE.md`](PROJECT_STATE.md). Здесь — как работать, чтобы не
 наступить на уже найденные грабли. История прежних передач —
 [`runbooks/development-handoff.md`](runbooks/development-handoff.md).
@@ -30,10 +30,11 @@
   запись, Учётные записи и роли, `panel/UI-ACCOUNTS-REPORT.md`) слит
   (#98); 6г-2 (API-токены, `panel/UI-TOKENS-REPORT.md`) слит (#99).
   Шаг 8 (ADR-0024) — небольшими PR: 8а (отметка режима восстановления,
-  миграция 24, запрет выдачи, `panel/RECOVERY-MODE-REPORT.md`) — ветка
-  `feat/a2-recovery-mode`; следующий — 8б, команда `restore`. Трогает
-  `panel/internal/recovery`, хранилища выдачи (`accessstate`, `leases`,
-  `commands`, `nodes`), `control`, `api/errors.go`.
+  миграция 24, запрет выдачи, `panel/RECOVERY-MODE-REPORT.md`) слит
+  (#103); 8б (команда `restore`, `panel/RESTORE-REPORT.md`) — ветка
+  `feat/a2-restore`, трогает `panel/internal/backup/restore.go`,
+  `crypto.WriteKeyFile`, `cmd/mimas-panel/backup.go`. Следующее: команды
+  из копии в `needs_check`, затем курсор с `restore_id`.
   10д-2 (вход в Firefox и программа-маркер cookie,
   `panel/ADMIN-BROWSER-CHECK-REPORT.md`) слит (#100); Chrome и Edge ещё не
   проверены.

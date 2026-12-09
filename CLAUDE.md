@@ -96,8 +96,11 @@ VPS, сертификат Let's Encrypt тестового поддомена, �
 `panel/NODE-RECONCILE-REPORT.md`) слит (#117). 9д-2б (пропуск пакетов
 учёта, удалённых нодой после копии, с пометкой `uncertain` и новой точкой
 отсчёта цепочек; миграция 30) слит (#118). 9д-2в (Access State панели
-перенумеровывается выше версии ноды, после режима — снимок) — ветка
-`feat/a2-access-reconcile`; дальше 9е (сверка прав с ботом);
+перенумеровывается выше версии ноды, после режима — снимок) слит (#119).
+9е (сверка прав с ботом: `reconciliation/confirm`, `complete`, отметки
+по `restore_id`, миграция 31, `panel/BOT-RECONCILE-REPORT.md`) — ветка
+`feat/a2-bot-reconcile`; дальше 9е-2 (ручное подтверждение
+администратором);
 владелец просит идти по этапам, небольшими PR. На тестовом VPS оставлена
 установка 10д (служба `mimas-panel`, база `mimas10d`, certbot).**
 Подробно и с таблицей веток — `docs/PROJECT_STATE.md`; как продолжить
@@ -205,8 +208,10 @@ ADR-0027); 18 — защита таблиц ключей от удаления; 
 27 — свидетельства нод в режиме восстановления (`mimas.node_evidence`);
 28 — приём `EpochAdvance` функцией владельца (`mimas.epoch_advances`);
 29 — подписанный файл повышения для нод (`mimas.recovery_accept_advance`);
-30 — пропуск учёта после копии (`rebase_seq`, `usage_chains.last_seq`).
-**Следующий свободный номер миграции — 31.** KEK
+30 — пропуск учёта после копии (`rebase_seq`, `usage_chains.last_seq`);
+31 — отметки сверки прав с ботом (`mimas.reconciled_rights`,
+`mimas.reconciliation_completions`).
+**Следующий свободный номер миграции — 32.** KEK
 обязателен для `serve`;
 инструкции — `docs/runbooks/database-roles.md`,
 `docs/runbooks/encryption-keys.md`.

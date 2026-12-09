@@ -39,6 +39,10 @@ import (
 
 const maxBodyBytes = 16 << 10
 
+// maxConfirmBytes bounds a confirmation of rights: 500 rights with the
+// longest external_id fit (ADR-0024 п. 7а).
+const maxConfirmBytes = 128 << 10
+
 type handler struct {
 	svc     *auth.Service
 	pool    *pgxpool.Pool
@@ -167,7 +171,12 @@ func bearer(r *http.Request) string {
 
 // decode reads one bounded JSON object without unknown fields.
 func decode(w http.ResponseWriter, r *http.Request, into any) error {
-	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+	return decodeUpTo(w, r, into, maxBodyBytes)
+}
+
+// decodeUpTo is decode with its own bound.
+func decodeUpTo(w http.ResponseWriter, r *http.Request, into any, limit int64) error {
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	data, err := io.ReadAll(r.Body)
 	if err != nil {
 		return err

@@ -204,9 +204,13 @@ restore.
     учёт (сделано: ветка `feat/a2-usage-reconcile`, миграция 30, тот же
     отчёт), 9д-2в — Access State (сделано: ветка
     `feat/a2-access-reconcile`, тот же отчёт). Признак «нода сверена»
-    вычисляется в 9и.
+    вычисляется в 9з.
 
 ### 9е. Сверка прав с ботом
+
+Сделано (кроме 9е-2): ветка `feat/a2-bot-reconcile`, миграция 31,
+[`panel/BOT-RECONCILE-REPORT.md`](../../panel/BOT-RECONCILE-REPORT.md).
+Добавлен `GET /api/v1/reconciliation`: по нему бот узнаёт `restore_id`.
 
 - `POST /api/v1/reconciliation/confirm` (до 500 прав, scope интеграции),
   ответы по праву: `confirmed`, `update_required`, `conflict`.

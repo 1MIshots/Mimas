@@ -386,6 +386,9 @@ TOTP обязателен для всех ролей. Подойдёт любо�
 | `PUT /api/v1/entitlements/{external_id}` | токен интеграции, `entitlements:write` | 200; 409 `stale_version` / `event_id_reused` / `user_mismatch` |
 | `GET /api/v1/entitlements/{external_id}` | токен интеграции, `entitlements:read` | 200; 404 |
 | `GET /api/v1/entitlements?after=&limit=` | токен интеграции, `entitlements:read` | 200, `next_after` (строка с `restore_id`); курсор другого восстановления — 410 `cursor_reset` |
+| `GET /api/v1/reconciliation` | токен интеграции, `entitlements:read` | 200 `{"recovery_mode"}`; в режиме ещё `restore_id`, `phase`, `unreconciled`, `completed` (ADR-0024 п. 7а) |
+| `POST /api/v1/reconciliation/confirm` | токен интеграции, `entitlements:write` | 200 `{"results"}`: по праву `confirmed` / `update_required` / `conflict`; 409 `not_in_recovery` / `restore_mismatch` |
+| `POST /api/v1/reconciliation/complete` | токен интеграции, `entitlements:write` | 200 `{"completed": true}`; 409 `reconciliation_too_early` / `reconciliation_incomplete` (`unreconciled`, `rights`) / `not_in_recovery` / `restore_mismatch` |
 
 Ошибка любого запроса — стабильный код из каталога (`internal/api/errors.go`):
 `{"error","message","text":{"ru","en"},"next":{"ru","en"},"correlation_id"}`.

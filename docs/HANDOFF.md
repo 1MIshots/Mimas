@@ -56,8 +56,10 @@
   `nodes.command_seq`) слит (#117). 9д-2б (`usage_acked_seq` в
   свидетельстве, `skipDroppedUsage`, новая точка цепочки в
   `usage.IngestCollected`, миграция 30) слит (#118). 9д-2в
-  (`renumberAccess` в `recovery/evidence.go`) — ветка
-  `feat/a2-access-reconcile`. Следующее: 9е (сверка прав с ботом).
+  (`renumberAccess` в `recovery/evidence.go`) слит (#119). 9е
+  (`entitlements/reconcile.go`, маршруты `/api/v1/reconciliation…`,
+  миграция 31) — ветка `feat/a2-bot-reconcile`. Следующее: 9е-2 (ручное
+  подтверждение администратором).
   10д-2 (вход в Firefox и программа-маркер cookie,
   `panel/ADMIN-BROWSER-CHECK-REPORT.md`) слит (#100); Chrome и Edge ещё не
   проверены.

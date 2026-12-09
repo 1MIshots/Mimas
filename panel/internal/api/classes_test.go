@@ -18,6 +18,9 @@ var integrationRoutes = map[string]bool{
 	"GET /api/v1/entitlements/{external_id}":       true,
 	"GET /api/v1/entitlements":                     true,
 	"GET /api/v1/entitlements/{external_id}/usage": true,
+	"GET /api/v1/reconciliation":                   true,
+	"POST /api/v1/reconciliation/confirm":          true,
+	"POST /api/v1/reconciliation/complete":         true,
 	"GET /api/v1/whoami":                           true,
 	"GET /api/v1/users":                            true,
 }

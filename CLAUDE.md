@@ -76,7 +76,9 @@ VPS, сертификат Let's Encrypt тестового поддомена, �
 сверка при restore и репетиции) слит (#108). Шаг 8 закончен. Шаг 9
 (выход из режима) разбит на PR 9а–9и в `docs/plan/a2-step9.md`; владелец
 ответил В9-1-а (ключ обязателен), В9-2-б (выход кнопкой), В9-3-а
-(ключ на его Windows-ПК);
+(ключ на его Windows-ПК). 9а (формат `EpochAdvance`, пакет
+`panel/internal/epochadvance`, программа `panel/cmd/mimas-recovery`,
+`panel/EPOCH-ADVANCE-REPORT.md`) — ветка `feat/a2-epoch-advance-tool`;
 владелец просит идти по этапам, небольшими PR. На тестовом VPS оставлена
 установка 10д (служба `mimas-panel`, база `mimas10d`, certbot).**
 Подробно и с таблицей веток — `docs/PROJECT_STATE.md`; как продолжить
@@ -216,6 +218,7 @@ mimas-panel setup-token -config … -out <новый файл>  # токен у�
 mimas-panel init-keys -out <новый файл>  # KEK; rotate-kek / rotate-dek -purpose … — docs/runbooks/encryption-keys.md
 mimas-panel backup -config …   # владелец схемы, два публичных age-получателя; docs/runbooks/backups.md
 mimas-panel verify-backup -in … -identity-file … -sha256 …  # вне панели, без БД; не restore
+mimas-recovery keygen|public-key|sign|verify …  # офлайн-ключ восстановления и подпись EpochAdvance (ADR-0024); не на сервере панели
 go test -run '^$' -fuzz FuzzOverrides -fuzztime 30s ./spikes/a0-05-compiler/
 python3 -m unittest discover -v -s spikes/a0-01-engine -p 'test_*.py'
 bash -n <script.sh>             # синтаксис shell; в CI ещё shellcheck -S error

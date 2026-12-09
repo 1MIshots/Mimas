@@ -38,8 +38,10 @@
   слит (#106); 8в (баннер режима `web/src/recovery.tsx`,
   `GET /api/v1/recovery-mode`, код `panel.restored` в «Требует внимания») —
   слит (#107); 8г (`restore_id` в манифесте, `backup.FormatVersion` 2) —
-  слит (#108). Следующее: шаг 9 по плану `docs/plan/a2-step9.md`
-  (9а — формат `EpochAdvance` и `mimas-recovery`).
+  слит (#108). Шаг 9 — по плану `docs/plan/a2-step9.md`: 9а (пакет
+  `panel/internal/epochadvance`, программа `panel/cmd/mimas-recovery`,
+  `panel/EPOCH-ADVANCE-REPORT.md`) — ветка `feat/a2-epoch-advance-tool`.
+  Следующее: 9б — обязательный ключ восстановления у панели и у ноды.
   10д-2 (вход в Firefox и программа-маркер cookie,
   `panel/ADMIN-BROWSER-CHECK-REPORT.md`) слит (#100); Chrome и Edge ещё не
   проверены.

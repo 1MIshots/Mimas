@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/tls"
@@ -65,6 +66,8 @@ type env struct {
 	logs  *logBuffer
 	pool  *pgxpool.Pool
 	owner string // the schema owner's URL: what only restore or migrate may do
+	// recovery is the recovery public key every enrolled node receives.
+	recovery ed25519.PublicKey
 }
 
 func testCtx(t *testing.T) context.Context {
@@ -108,14 +111,19 @@ func newEnvTiming(t *testing.T, timing Timing, adjust ...func(*http.Server)) *en
 	cmds := commands.New(pool)
 	logger := slog.New(slog.NewJSONHandler(logs, nil))
 	// The same wrapping as the panel: access log around the control handler.
+	recovery, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
 	srv := server.New(api.AccessLog(logger, NewHandler(Stores{Nodes: store, Commands: cmds, Access: accessstate.New(pool), Usage: usage.New(pool),
-		Leases: leases.New(pool, time.Hour)}, logger, timing)))
+		Leases: leases.New(pool, time.Hour), RecoveryKey: recovery}, logger, timing)))
 	for _, f := range adjust {
 		f(srv)
 	}
 	go func() { _ = srv.Serve(tls.NewListener(listener, cfg)) }()
 	t.Cleanup(func() { _ = srv.Close() })
-	return &env{t: t, addr: listener.Addr().String(), ca: ca, store: store, cmds: cmds, logs: logs, pool: pool, owner: database.OwnerURL}
+	return &env{t: t, addr: listener.Addr().String(), ca: ca, store: store, cmds: cmds, logs: logs, pool: pool, owner: database.OwnerURL,
+		recovery: recovery}
 }
 
 // client trusts only the panel CA; cert, when set, is the node's identity.

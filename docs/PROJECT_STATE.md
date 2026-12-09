@@ -339,7 +339,12 @@ A2 закрыты ([`plan/a2-foundation.md`](plan/a2-foundation.md)).
    В9-2-б, В9-3-а. 9а — формат `EpochAdvance` и программа
    `mimas-recovery`
    ([`panel/EPOCH-ADVANCE-REPORT.md`](../panel/EPOCH-ADVANCE-REPORT.md)) —
-   ветка `feat/a2-epoch-advance-tool`, Claude. Доставка
+   слит (#110); 9б — обязательный ключ восстановления в настройках и при
+   регистрации нод
+   ([`panel/RECOVERY-KEY-REPORT.md`](../panel/RECOVERY-KEY-REPORT.md),
+   инструкция [`runbooks/recovery-key.md`](runbooks/recovery-key.md)) —
+   ветка `feat/a2-recovery-key`, Claude. От владельца: создать ключ по
+   инструкции до обновления тестового VPS. Доставка
    копий в Telegram — ADR-0029 (принят 2026-12-08 с правками ревью). Код
    каждого шага —
    только после принятия его ADR. Протокол бота

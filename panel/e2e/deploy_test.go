@@ -11,6 +11,7 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"fmt"
 	"math/rand/v2"
 	"net"
@@ -29,6 +30,7 @@ import (
 
 	panelcrypto "github.com/1mishots/mimas/panel/internal/crypto"
 	"github.com/1mishots/mimas/panel/internal/dbtest"
+	"github.com/1mishots/mimas/panel/internal/epochadvance"
 )
 
 func build(t *testing.T) string {
@@ -98,6 +100,21 @@ func databaseFiles(t *testing.T, dir string, database dbtest.Database) (app, own
 	return app, owner
 }
 
+// recoveryKeyFile writes a recovery public key that serve requires
+// (ADR-0024 п. 4, decision В9-1-а); its private half is not needed here.
+func recoveryKeyFile(t *testing.T, dir string) string {
+	t.Helper()
+	public, _, err := ed25519.GenerateKey(nil) // nil: crypto/rand
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "recovery.pub")
+	if err := os.WriteFile(path, []byte(epochadvance.FormatPublicKey(public)+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 func settings(t *testing.T, database dbtest.Database, listen string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -105,8 +122,8 @@ func settings(t *testing.T, database dbtest.Database, listen string) string {
 	kekFile := filepath.Join(dir, "kek")
 	path := filepath.Join(dir, "panel.json")
 	// The TTL value is a test parameter only; the release value is chosen later (ADR-0013).
-	body := fmt.Sprintf(`{"listen":%q,"database_url_file":%q,"migrate_database_url_file":%q,"kek_file":%q,"authorization_lease_ttl":"1h","shutdown_timeout":"5s"}`,
-		listen, secret, migrateSecret, kekFile)
+	body := fmt.Sprintf(`{"listen":%q,"database_url_file":%q,"migrate_database_url_file":%q,"kek_file":%q,"recovery_public_key_file":%q,"authorization_lease_ttl":"1h","shutdown_timeout":"5s"}`,
+		listen, secret, migrateSecret, kekFile, recoveryKeyFile(t, dir))
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}

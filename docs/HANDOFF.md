@@ -40,8 +40,10 @@
   слит (#107); 8г (`restore_id` в манифесте, `backup.FormatVersion` 2) —
   слит (#108). Шаг 9 — по плану `docs/plan/a2-step9.md`: 9а (пакет
   `panel/internal/epochadvance`, программа `panel/cmd/mimas-recovery`,
-  `panel/EPOCH-ADVANCE-REPORT.md`) — ветка `feat/a2-epoch-advance-tool`.
-  Следующее: 9б — обязательный ключ восстановления у панели и у ноды.
+  `panel/EPOCH-ADVANCE-REPORT.md`) слит (#110); 9б (`recovery_public_key_file`
+  обязателен для `serve`, ключ и `panel_id` в ответе регистрации,
+  `panel/RECOVERY-KEY-REPORT.md`) — ветка `feat/a2-recovery-key`.
+  Следующее: 9в — свидетельства нод.
   10д-2 (вход в Firefox и программа-маркер cookie,
   `panel/ADMIN-BROWSER-CHECK-REPORT.md`) слит (#100); Chrome и Edge ещё не
   проверены.

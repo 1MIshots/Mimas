@@ -148,9 +148,9 @@ func TestServeSplitsTheAdminAndIntegrationListeners(t *testing.T) {
 	secret, migrateSecret := databaseFiles(t, dir, database)
 	certFile, keyFile := filepath.Join(dir, "admin.crt"), filepath.Join(dir, "admin.key")
 	cfg := filepath.Join(dir, "panel.json")
-	body := fmt.Sprintf(`{"listen":%q,"database_url_file":%q,"migrate_database_url_file":%q,"kek_file":%q,"authorization_lease_ttl":"1h","shutdown_timeout":"5s",
+	body := fmt.Sprintf(`{"listen":%q,"database_url_file":%q,"migrate_database_url_file":%q,"kek_file":%q,"recovery_public_key_file":%q,"authorization_lease_ttl":"1h","shutdown_timeout":"5s",
 		"admin":{"hostname":%q,"tunnel_listen":%q,"tls_cert_file":%q,"tls_key_file":%q,"max_connections":16}}`,
-		listen, secret, migrateSecret, filepath.Join(dir, "kek"), adminHostname, adminAddress, certFile, keyFile)
+		listen, secret, migrateSecret, filepath.Join(dir, "kek"), recoveryKeyFile(t, dir), adminHostname, adminAddress, certFile, keyFile)
 	if err := os.WriteFile(cfg, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}

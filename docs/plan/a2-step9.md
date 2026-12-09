@@ -151,6 +151,12 @@ restore.
 
 ### 9г. Загрузка `EpochAdvance`, фаза 2
 
+Сделано: ветка `feat/a2-epoch-upload`, миграция 28, отчёт
+[`panel/EPOCH-UPLOAD-REPORT.md`](../../panel/EPOCH-UPLOAD-REPORT.md).
+Подпись, формат, срок и `panel_id` проверяет панель; остальное — функция
+владельца схемы `mimas.recovery_advance_epoch` в одной транзакции со
+сменой эпохи.
+
 - `POST /api/v1/recovery-mode/epoch-advance`: только Administrator, с
   повторным подтверждением TOTP (ADR-0023) и событием аудита.
 - Проверки:

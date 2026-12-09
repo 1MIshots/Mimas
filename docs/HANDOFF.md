@@ -46,7 +46,11 @@
   `hello`, `recovery.RecordEvidence`/`EvidenceReport`, миграция 27,
   `panel/NODE-EVIDENCE-REPORT.md`) слит (#112); 9в-2 (`Collected` в
   баннере и `NodeEvidence` в карточке ноды, `web/src/recovery.tsx`) —
-  ветка `feat/a2-evidence-ui`. Следующее: 9г (загрузка `EpochAdvance`).
+  слит (#113); 9г (`recovery.AdvanceEpoch`, функция
+  `mimas.recovery_advance_epoch`, миграция 28, `hello` читает эпоху
+  `FOR SHARE`, `panel/EPOCH-UPLOAD-REPORT.md`) — ветка
+  `feat/a2-epoch-upload`. Следующее: 9г-2 (форма загрузки) и 9д (доставка
+  нодам).
   10д-2 (вход в Firefox и программа-маркер cookie,
   `panel/ADMIN-BROWSER-CHECK-REPORT.md`) слит (#100); Chrome и Edge ещё не
   проверены.

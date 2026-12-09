@@ -166,6 +166,15 @@ var (
 		"The cursor belongs to another restore of the panel: the change numbers started again.",
 		"Прочитайте права с начала, без after, и сверьте их со своими.",
 		"Read the rights again from the start, without after, and compare them with yours.")
+	codeAdvanceRefused = define("epoch_advance_refused", http.StatusConflict,
+		"Панель не приняла EpochAdvance; эпоха и этап не изменились.",
+		"The panel refused the EpochAdvance; the epoch and the phase did not change.",
+		"Прочитайте причину в detail. Подпишите новую EpochAdvance программой mimas-recovery для этого восстановления, с эпохой выше наибольшей известной, и загрузите её.",
+		"Read the reason in detail. Sign a new EpochAdvance with mimas-recovery for this restore, with an epoch above the highest known one, and upload it.")
+	codeNoRecoveryKey = define("recovery_key_not_configured", http.StatusServiceUnavailable,
+		"У панели не настроен публичный ключ восстановления.", "The panel has no recovery public key configured.",
+		"Укажите recovery_public_key_file в настройках и перезапустите панель.",
+		"Set recovery_public_key_file in the settings and restart the panel.")
 	codeUsernameTaken = define("username_taken", http.StatusConflict,
 		"Учётная запись с таким именем уже есть.", "An account with this username already exists.",
 		"Выберите другое имя.", "Choose another username.")
@@ -317,6 +326,10 @@ func classify(w http.ResponseWriter, err error) (*apiError, string) {
 		return codeQueueFull, err.Error()
 	case errors.Is(err, commands.ErrConflict):
 		return codeConflict, err.Error()
+	case errors.Is(err, recovery.ErrAdvanceRefused):
+		return codeAdvanceRefused, err.Error()
+	case errors.Is(err, errNoRecoveryKey):
+		return codeNoRecoveryKey, err.Error()
 	case errors.Is(err, recovery.ErrActive):
 		return codeRecoveryMode, err.Error()
 	case errors.Is(err, errControlOff):

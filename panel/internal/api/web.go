@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/ed25519"
 	"fmt"
 	"net/http"
 	"net/netip"
@@ -41,6 +42,10 @@ type Options struct {
 	IntegrationAddressPerMinute int
 	// Listener names this listener in the log of refused requests.
 	Listener string
+	// RecoveryKey checks an uploaded EpochAdvance (ADR-0024 п. 4); serve
+	// always passes recovery_public_key_file. Without it the upload answers
+	// recovery_key_not_configured.
+	RecoveryKey ed25519.PublicKey
 }
 
 // sessionCookieName: the __Host- prefix makes the browser keep the cookie

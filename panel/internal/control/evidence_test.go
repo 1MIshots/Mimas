@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/1mishots/mimas/panel/internal/recovery"
 	"github.com/1mishots/mimas/panel/internal/testagent"
 )
@@ -113,5 +115,47 @@ func TestHelloAtAnotherEpochIsEvidence(t *testing.T) {
 	}
 	if _, again := e.evidenceOf(id); again.CommandSeq != 40 || again.ControlEpoch != 6 {
 		t.Fatalf("evidence changed: %+v", again)
+	}
+}
+
+// An EpochAdvance takes the epoch only after every hello in flight: hello
+// reads the panel's epoch FOR SHARE, the owner's function takes it FOR
+// UPDATE. A hello that started before waits for the advance to finish; it
+// is never recorded at the old epoch while the new one is being chosen
+// (ADR-0024 п. 4: the new epoch must be above every known one).
+func TestHelloWaitsForAnEpochAdvanceInFlight(t *testing.T) {
+	e := newEnvTiming(t, fastTiming)
+	_, cert := e.streamingNode("eu-1")
+	e.asOwner(enterRecovery)
+	conn, err := pgx.Connect(testCtx(t), e.owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(testCtx(t))
+	tx, err := conn.Begin(testCtx(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(testCtx(t), `SELECT mimas.recovery_advance_epoch(restore_id, backup_sha256, 1, 5, repeat('c', 32),
+		now(), now() + interval '1 hour', 'test') FROM mimas.recovery_mode`); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan int, 1)
+	go func() {
+		status, _ := e.post(e.client(&cert, 0), "/v1/hello", map[string]any{"control_epoch": 1, "protocol_versions": []int{1},
+			"agent_version": "0.1.0", "command_kinds": []string{"ping"}})
+		done <- status
+	}()
+	select {
+	case status := <-done:
+		t.Fatalf("hello answered %d while the epoch advance was in flight", status)
+	case <-time.After(700 * time.Millisecond):
+	}
+	if err := tx.Commit(testCtx(t)); err != nil {
+		t.Fatal(err)
+	}
+	// After the advance the node at the old epoch is behind the panel.
+	if status := <-done; status != 409 {
+		t.Fatalf("hello after the advance: %d", status)
 	}
 }

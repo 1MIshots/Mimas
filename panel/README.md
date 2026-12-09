@@ -171,8 +171,13 @@ SHA-256 зашифрованного файла. `restore -config … -in … -i
   24 часов;
 - `verify` проверяет подписанный файл.
 
-Формат — пакет `internal/epochadvance`. Панель пока повышение не
-принимает: это шаг 9г.
+Формат — пакет `internal/epochadvance`. Подписанный файл загружает
+Administrator с повторным подтверждением:
+`POST /api/v1/recovery-mode/epoch-advance` с телом
+`{"epoch_advance": "<текст файла>"}`. Панель проверяет подпись, а функция
+базы — восстановление и эпохи. После этого режим переходит в фазу 2
+([отчёт](EPOCH-UPLOAD-REPORT.md)). Ноды повышение пока не получают (шаг
+9д).
 
 В режиме восстановления ноды присылают в `hello` свидетельства: номер
 последней команды, учёт, версию Access State. Панель хранит наибольшие
@@ -372,7 +377,8 @@ TOTP обязателен для всех ролей. Подойдёт любо�
 | `GET /api/v1/users` | любая роль; scope `users:read` | 200 |
 | `GET /api/v1/audit` | любая роль | 200 |
 | `GET /api/v1/alerts` | любая роль | 200 `{"alerts","next_after"}` — «Требует внимания» |
-| `GET /api/v1/recovery-mode` | любая роль | 200 `{"recovery_mode"}` — отметка режима восстановления или `null` (ADR-0024) |
+| `GET /api/v1/recovery-mode` | любая роль | 200 `{"recovery_mode", "evidence"}` — отметка режима восстановления и сведения нод или `null` (ADR-0024) |
+| `POST /api/v1/recovery-mode/epoch-advance` | Administrator, повторное подтверждение | 200 `{"recovery_mode", "control_epoch"}`; 409 `epoch_advance_refused`; 503 `recovery_key_not_configured` |
 | `POST /api/v1/alerts/{id}/acknowledge` | Administrator | 204 — `{"occurrences"}`; 409 `alert_changed`; 404 |
 | `PUT /api/v1/entitlements/{external_id}` | токен интеграции, `entitlements:write` | 200; 409 `stale_version` / `event_id_reused` / `user_mismatch` |
 | `GET /api/v1/entitlements/{external_id}` | токен интеграции, `entitlements:read` | 200; 404 |

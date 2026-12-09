@@ -347,7 +347,10 @@ A2 закрыты ([`plan/a2-foundation.md`](plan/a2-foundation.md)).
    `GET /api/v1/recovery-mode`
    ([`panel/NODE-EVIDENCE-REPORT.md`](../panel/NODE-EVIDENCE-REPORT.md)) —
    слит (#112); 9в-2 — показ свидетельств в баннере режима и в карточке
-   ноды — ветка `feat/a2-evidence-ui`, Claude. Дальше 9г.
+   ноды — слит (#113); 9г — загрузка `EpochAdvance` и переход в фазу 2
+   (миграция 28,
+   [`panel/EPOCH-UPLOAD-REPORT.md`](../panel/EPOCH-UPLOAD-REPORT.md)) —
+   ветка `feat/a2-epoch-upload`, Claude. Дальше 9г-2 (форма в UI) и 9д.
    От владельца: создать ключ по инструкции до обновления тестового VPS. Доставка
    копий в Telegram — ADR-0029 (принят 2026-12-08 с правками ревью). Код
    каждого шага —

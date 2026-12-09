@@ -17,6 +17,7 @@ import (
 
 	"filippo.io/age"
 	"github.com/1mishots/mimas/panel/internal/audit"
+	"github.com/1mishots/mimas/panel/internal/commands"
 	panelcrypto "github.com/1mishots/mimas/panel/internal/crypto"
 	"github.com/1mishots/mimas/panel/internal/pki"
 	"github.com/1mishots/mimas/panel/internal/schema"
@@ -292,7 +293,8 @@ func readRestoreCA(tr *tar.Reader) (*pki.CA, error) {
 }
 
 // markRestore checks the loaded data against the manifest and the KEK, then
-// replaces any mark from the copy with this restore's, and audits it.
+// replaces any mark from the copy with this restore's, leaves the commands
+// open in the copy for a check and audits it.
 func markRestore(ctx context.Context, pool *pgxpool.Pool, m Manifest, key [32]byte, digest, id string) error {
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		var got Manifest
@@ -311,10 +313,16 @@ func markRestore(ctx context.Context, pool *pgxpool.Pool, m Manifest, key [32]by
 			id, digest, m.CreatedAt); err != nil {
 			return err
 		}
+		// Commands open in the copy may have run after it: never resend them.
+		checks, err := commands.MarkRestored(ctx, tx, id)
+		if err != nil {
+			return err
+		}
 		return audit.Record(ctx, tx, audit.Event{Action: "panel.restore", TargetKind: "panel",
 			Details: map[string]any{
 				"restore_id": id, "backup_sha256": digest, "backup_created_at": m.CreatedAt.UTC().Format(time.RFC3339Nano),
 				"schema_version": m.SchemaVersion, "control_epoch": m.ControlEpoch, "nodes": len(m.Nodes),
+				"needs_check_commands": checks,
 			},
 			Actor: &audit.Actor{Kind: audit.ActorHost}})
 	})

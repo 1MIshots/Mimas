@@ -123,6 +123,7 @@ func (h *handler) routes() []route {
 		{"GET /api/v1/nodes/{id}/commands", ClassAdmin, access{roles: everyRole}, h.control(h.listCommands)},
 		{"POST /api/v1/nodes/{id}/commands/{command_id}/resolve", ClassAdmin, access{roles: administrators, confirm: true}, h.control(h.resolveCommand)},
 		{"GET /api/v1/nodes/{id}/access", ClassAdmin, access{roles: everyRole}, h.control(h.nodeAccess)},
+		{"POST /api/v1/nodes/{id}/declare-unreachable", ClassAdmin, access{roles: administrators, confirm: true}, h.declareUnreachable},
 	}
 }
 

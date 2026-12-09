@@ -264,6 +264,9 @@ type NodeEvidence struct {
 	NodeID   string            `json:"node_id"`
 	Name     string            `json:"name"`
 	Evidence *ReportedEvidence `json:"evidence"`
+	// Unreachable is the node's declaration in this restore (A2 step 9ж), nil
+	// when it was not declared unreachable.
+	Unreachable *Unreachable `json:"unreachable"`
 }
 
 // ReportedEvidence is the highest evidence a node reported.
@@ -288,8 +291,10 @@ func EvidenceReport(ctx context.Context, q Reader) (*Report, error) {
 		GROUP BY e.epoch`, mark.RestoreID).Scan(&r.PanelEpoch, &r.MaxEpoch, &r.Total, &r.Reported); err != nil {
 		return nil, err
 	}
-	rows, err := q.Query(ctx, `SELECT n.id::text, n.name, v.control_epoch, v.command_seq, v.usage_counter_epoch, v.usage_seq, v.reported_at
+	rows, err := q.Query(ctx, `SELECT n.id::text, n.name, v.control_epoch, v.command_seq, v.usage_counter_epoch, v.usage_seq, v.reported_at,
+			u.reason, u.declared_by::text, u.declared_at, u.leases_until, u.uncertain_rights
 		FROM mimas.nodes n LEFT JOIN mimas.node_evidence v ON v.node_id = n.id AND v.restore_id = $1
+			LEFT JOIN mimas.unreachable_nodes u ON u.node_id = n.id AND u.restore_id = $1
 		ORDER BY n.name LIMIT $2`, mark.RestoreID, MaxReportNodes)
 	if err != nil {
 		return nil, err
@@ -298,10 +303,20 @@ func EvidenceReport(ctx context.Context, q Reader) (*Report, error) {
 	for rows.Next() {
 		var n NodeEvidence
 		var epoch, command, usageEpoch, usageSeq *int64
-		var at *time.Time
-		if err := rows.Scan(&n.NodeID, &n.Name, &epoch, &command, &usageEpoch, &usageSeq, &at); err != nil {
+		var at, declaredAt, leasesUntil *time.Time
+		var reason, declaredBy *string
+		var uncertain *int
+		if err := rows.Scan(&n.NodeID, &n.Name, &epoch, &command, &usageEpoch, &usageSeq, &at,
+			&reason, &declaredBy, &declaredAt, &leasesUntil, &uncertain); err != nil {
 			rows.Close()
 			return nil, err
+		}
+		if reason != nil {
+			n.Unreachable = &Unreachable{Reason: *reason, DeclaredBy: *declaredBy, DeclaredAt: declaredAt.UTC(), UncertainRights: *uncertain}
+			if leasesUntil != nil {
+				t := leasesUntil.UTC()
+				n.Unreachable.LeasesUntil = &t
+			}
 		}
 		if epoch != nil {
 			n.Evidence = &ReportedEvidence{ControlEpoch: *epoch, ReportedAt: at.UTC(),

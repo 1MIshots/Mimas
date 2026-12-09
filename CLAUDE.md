@@ -102,8 +102,12 @@ VPS, сертификат Let's Encrypt тестового поддомена, �
 `feat/a2-bot-reconcile`) слит (#120). 9е-2 (ручное подтверждение
 администратором по одному праву, миграция 32) — ветка
 `feat/a2-admin-reconcile`) слит (#121). 9е-3 (экран «Сверка прав» в
-баннере режима) — ветка `feat/a2-ui-hand-reconcile`; дальше 9ж
-(`DeclareUnreachable`);
+баннере режима) — ветка `feat/a2-ui-hand-reconcile`) слит (#122). 9ж
+(`DeclareUnreachable`: Administrator объявляет молчащую ноду недоступной в
+этапе 2, её права — `uncertain`, срок её разрешений показывается,
+миграция 33, `panel/UNREACHABLE-REPORT.md`) — ветка
+`feat/a2-declare-unreachable`; дальше 9ж-2 (кнопка в карточке ноды) и 9з
+(выход из режима);
 владелец просит идти по этапам, небольшими PR. На тестовом VPS оставлена
 установка 10д (служба `mimas-panel`, база `mimas10d`, certbot).**
 Подробно и с таблицей веток — `docs/PROJECT_STATE.md`; как продолжить
@@ -213,8 +217,9 @@ ADR-0027); 18 — защита таблиц ключей от удаления; 
 29 — подписанный файл повышения для нод (`mimas.recovery_accept_advance`);
 30 — пропуск учёта после копии (`rebase_seq`, `usage_chains.last_seq`);
 31 — отметки сверки прав с ботом (`mimas.reconciled_rights`,
-`mimas.reconciliation_completions`); 32 — отметка администратора `admin`.
-**Следующий свободный номер миграции — 33.** KEK
+`mimas.reconciliation_completions`); 32 — отметка администратора `admin`;
+33 — ноды, объявленные недоступными (`mimas.unreachable_nodes`).
+**Следующий свободный номер миграции — 34.** KEK
 обязателен для `serve`;
 инструкции — `docs/runbooks/database-roles.md`,
 `docs/runbooks/encryption-keys.md`.

@@ -47,6 +47,32 @@ func (h *handler) advanceEpoch(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"recovery_mode": mark, "control_epoch": a.ToEpoch})
 }
 
+// declareUnreachable lets an Administrator declare a node that stays
+// silent after a restore unreachable, with a reason (ADR-0024 п. 7, A2 step
+// 9ж). The route needs a fresh confirmation (routes.go); the recovery
+// package refuses it outside phase 2.
+func (h *handler) declareUnreachable(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Reason string `json:"reason"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		h.fail(w, "declare a node unreachable", err)
+		return
+	}
+	d, err := recovery.DeclareUnreachable(r.Context(), h.pool, r.PathValue("id"), principal(r).AdminID, in.Reason)
+	if err != nil {
+		h.fail(w, "declare a node unreachable", err)
+		return
+	}
+	if !d.Already {
+		h.logger.Info("node declared unreachable", "node_id", d.NodeID, "restore_id", d.RestoreID, "by", principal(r).Username)
+	}
+	reply(w, http.StatusOK, struct {
+		Declared bool `json:"declared"`
+		recovery.Declaration
+	}{true, d})
+}
+
 // recoveryMode tells every role's session whether the panel is in recovery
 // mode after a restore (ADR-0024 п. 3), so the web interface shows it on
 // every page: the mark, or null, and the evidence of the nodes (step 9в).

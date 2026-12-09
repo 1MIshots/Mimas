@@ -58,8 +58,10 @@ func TestTheApplicationRoleHasDataRightsOnly(t *testing.T) {
 			t.Fatal(err)
 		}
 		tables++
-		// ADR-0024 п. 7а: a reconciliation mark is only added.
-		appendOnly := name == "audit_events" || name == "reconciled_rights" || name == "reconciliation_completions"
+		// ADR-0024 п. 7, 7а: a reconciliation mark and a declaration that a
+		// node is unreachable are only added.
+		appendOnly := name == "audit_events" || name == "reconciled_rights" || name == "reconciliation_completions" ||
+			name == "unreachable_nodes"
 		keyTable := name == "encryption_keys" || name == "keyring_control"
 		marker := name == "login_throttle_legacy" || name == "admins_guard"                       // ADR-0028, ADR-0023: read and update only
 		readOnly := name == "recovery_mode" || name == "installation" || name == "epoch_advances" // ADR-0024: only restore, as the owner, sets the mark and the restore_id; only the owner's function accepts an advance

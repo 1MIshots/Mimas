@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/1mishots/mimas/panel/internal/audit"
 )
 
 // MaxInstances bounds the engine instances in one node's evidence.
@@ -32,10 +34,13 @@ var (
 // command number it knows, its last usage batch and the confirmed Access
 // State of each engine instance. Its control epoch comes with hello itself.
 type Evidence struct {
-	CommandSeq        int64            `json:"command_seq"`
-	UsageCounterEpoch int64            `json:"usage_counter_epoch"`
-	UsageSeq          int64            `json:"usage_seq"`
-	AccessStates      []AccessEvidence `json:"access_states"`
+	CommandSeq        int64 `json:"command_seq"`
+	UsageCounterEpoch int64 `json:"usage_counter_epoch"`
+	UsageSeq          int64 `json:"usage_seq"`
+	// UsageAcked: every batch up to it was acknowledged and dropped by the
+	// node; the node can no longer send them (A2 step 9д-2б).
+	UsageAcked   int64            `json:"usage_acked_seq"`
+	AccessStates []AccessEvidence `json:"access_states"`
 }
 
 // AccessEvidence is the Access State version and hash an engine instance of
@@ -53,6 +58,9 @@ func (e Evidence) Validate() error {
 	}
 	if e.CommandSeq > MaxCounter || e.UsageCounterEpoch > MaxCounter || e.UsageSeq > MaxCounter {
 		return fmt.Errorf("%w: counters must not exceed %d", ErrEvidence, MaxCounter)
+	}
+	if e.UsageAcked < 0 || e.UsageAcked > e.UsageSeq {
+		return fmt.Errorf("%w: the dropped usage batches must be 0 up to the last batch", ErrEvidence)
 	}
 	if len(e.AccessStates) > MaxInstances {
 		return fmt.Errorf("%w: at most %d engine instances", ErrEvidence, MaxInstances)
@@ -133,7 +141,44 @@ func RecordEvidence(ctx context.Context, tx pgx.Tx, nodeID string, epoch int64, 
 			return err
 		}
 	}
-	return nil
+	return skipDroppedUsage(ctx, tx, nodeID, e)
+}
+
+// skipDroppedUsage: the node dropped its usage batches up to UsageAcked
+// after the old panel acknowledged them (ADR-0024 п. 5, A2 step 9д-2б).
+// When the copy acknowledged fewer, those batches can never come again:
+// the panel skips them, marks every right the node serves uncertain (their
+// bytes are unknown, never free) and lets each counter chain of the node's
+// current counter epochs take its next reading as its new base once
+// (usage.Store.IngestCollected). One delivery of a node at a time: the
+// progress row is locked as in a delivery.
+func skipDroppedUsage(ctx context.Context, tx pgx.Tx, nodeID string, e Evidence) error {
+	if e.UsageAcked < 1 {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO mimas.usage_progress (node_id) VALUES ($1) ON CONFLICT (node_id) DO NOTHING`, nodeID); err != nil {
+		return err
+	}
+	var acked int64
+	if err := tx.QueryRow(ctx, `SELECT acked_seq FROM mimas.usage_progress WHERE node_id = $1 FOR UPDATE`, nodeID).Scan(&acked); err != nil {
+		return err
+	}
+	if acked >= e.UsageAcked {
+		return nil // the panel holds every batch the node dropped
+	}
+	if _, err := tx.Exec(ctx, `UPDATE mimas.usage_progress SET acked_seq = $2, rebase_seq = $2, rebase_epoch = $3, updated_at = now()
+		WHERE node_id = $1`, nodeID, e.UsageAcked, e.UsageCounterEpoch); err != nil {
+		return err
+	}
+	// The ledger rows in one order, as a delivery locks them.
+	if _, err := tx.Exec(ctx, `INSERT INTO mimas.quota_ledger (entitlement_id, uncertain)
+		SELECT DISTINCT a.entitlement_id, true FROM mimas.access_entries a
+			JOIN mimas.engine_instances i ON i.id = a.engine_instance_id WHERE i.node_id = $1 ORDER BY 1
+		ON CONFLICT (entitlement_id) DO UPDATE SET uncertain = true, updated_at = now()`, nodeID); err != nil {
+		return err
+	}
+	return audit.Record(ctx, tx, audit.Event{Action: "usage.skipped_after_restore", TargetKind: "node", TargetID: nodeID,
+		Details: map[string]any{"from_seq": acked + 1, "to_seq": e.UsageAcked}, Actor: &audit.Actor{Kind: audit.ActorNode, ID: nodeID}})
 }
 
 // Reader is a pool or a transaction that runs queries.

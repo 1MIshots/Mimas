@@ -201,7 +201,8 @@ restore.
     `feat/a2-epoch-delivery`, миграция 29, `panel/EPOCH-DELIVERY-REPORT.md`;
   - 9д-2 — сверка ноды, по счётчикам: 9д-2а — команды (сделано: ветка
     `feat/a2-node-reconcile`, `panel/NODE-RECONCILE-REPORT.md`), 9д-2б —
-    учёт, 9д-2в — Access State.
+    учёт (сделано: ветка `feat/a2-usage-reconcile`, миграция 30, тот же
+    отчёт), 9д-2в — Access State.
 
 ### 9е. Сверка прав с ботом
 

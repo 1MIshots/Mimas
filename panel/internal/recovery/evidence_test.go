@@ -198,16 +198,18 @@ func TestEvidenceIsChecked(t *testing.T) {
 		many.AccessStates = append(many.AccessStates, recovery.AccessEvidence{Instance: "x" + strings.Repeat("a", i+1)})
 	}
 	cases := map[string]recovery.Evidence{
-		"negative command":   evidence(-1, 0, 0, 0, ""),
-		"negative usage":     evidence(0, 0, -1, 0, ""),
-		"negative epoch":     evidence(0, -1, 0, 0, ""),
-		"negative version":   evidence(0, 0, 0, -1, ""),
-		"version 0 hash":     evidence(0, 0, 0, 0, hash("a")),
-		"version no hash":    evidence(0, 0, 0, 1, ""),
-		"upper-case hash":    evidence(0, 0, 0, 1, hash("A")),
-		"bad instance":       {AccessStates: []recovery.AccessEvidence{{Instance: "Xray"}}},
-		"duplicate instance": {AccessStates: []recovery.AccessEvidence{{Instance: "xray"}, {Instance: "xray"}}},
-		"too many instances": many,
+		"negative command":     evidence(-1, 0, 0, 0, ""),
+		"negative usage":       evidence(0, 0, -1, 0, ""),
+		"negative epoch":       evidence(0, -1, 0, 0, ""),
+		"negative version":     evidence(0, 0, 0, -1, ""),
+		"version 0 hash":       evidence(0, 0, 0, 0, hash("a")),
+		"version no hash":      evidence(0, 0, 0, 1, ""),
+		"upper-case hash":      evidence(0, 0, 0, 1, hash("A")),
+		"bad instance":         {AccessStates: []recovery.AccessEvidence{{Instance: "Xray"}}},
+		"duplicate instance":   {AccessStates: []recovery.AccessEvidence{{Instance: "xray"}, {Instance: "xray"}}},
+		"too many instances":   many,
+		"acked above the last": {UsageSeq: 4, UsageAcked: 5},
+		"negative acked":       {UsageAcked: -1},
 	}
 	for name, e := range cases {
 		if err := e.Validate(); !errors.Is(err, recovery.ErrEvidence) {

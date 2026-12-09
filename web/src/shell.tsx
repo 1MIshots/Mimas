@@ -48,7 +48,7 @@ export function Shell({ me, onLogout, onEnded }: { me: WhoAmI; onLogout: () => v
           <button type="button" className="link" onClick={onLogout}>{t("shell.logout")}</button>
         </div>
       </div>
-      <RecoveryBanner />
+      <RecoveryBanner role={me.role} />
       <section aria-labelledby="screen-title" key={view.page === "node" ? view.node.id : view.page}>
         {view.page === "dashboard" && (
           <DashboardScreen

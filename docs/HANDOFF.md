@@ -49,8 +49,9 @@
   слит (#113); 9г (`recovery.AdvanceEpoch`, функция
   `mimas.recovery_advance_epoch`, миграция 28, `hello` читает эпоху
   `FOR SHARE`, `panel/EPOCH-UPLOAD-REPORT.md`) — ветка
-  `feat/a2-epoch-upload`. Следующее: 9г-2 (форма загрузки) и 9д (доставка
-  нодам).
+  `feat/a2-epoch-upload` слит (#114); 9г-2 (`UploadAdvance` в
+  `web/src/recovery.tsx`) — ветка `feat/a2-epoch-upload-ui`. Следующее: 9д
+  (доставка `EpochAdvance` нодам и сверка ноды).
   10д-2 (вход в Firefox и программа-маркер cookie,
   `panel/ADMIN-BROWSER-CHECK-REPORT.md`) слит (#100); Chrome и Edge ещё не
   проверены.

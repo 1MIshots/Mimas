@@ -131,14 +131,14 @@ CASES = [
      "  useEffect(() => {\n    ref.current?.focus();\n  }, []);\n  return (\n    <h3", "  return (\n    <h3", VITEST),
     ("the list is read again after revoking", "src/tokens.tsx", "      list.reload();\n    });", "    });", VITEST),
     # The recovery mode banner (ADR-0024 п. 3, step 8в).
-    ("every page carries the recovery banner", "src/shell.tsx", "      <RecoveryBanner />\n", "", VITEST),
+    ("every page carries the recovery banner", "src/shell.tsx", "      <RecoveryBanner role={me.role} />\n", "", VITEST),
     ("the recovery mark is shown", "src/recovery.tsx", 'state.kind !== "ready" || state.data.recovery_mode === null',
      'state.kind !== "ready" || true', VITEST),
     ("a failed recovery check is shown", "src/recovery.tsx", 'if (state.kind === "failed") {', "if (false) {", VITEST),
     ("the phase of the recovery is named", "src/recovery.tsx", "mark.phase === 2 ?", "false ?", VITEST),
     # What the nodes reported after the restore (A2 step 9в-2).
     ("the banner shows the collected evidence", "src/recovery.tsx",
-     "      {state.data.evidence && <Collected report={state.data.evidence} />}\n", "", VITEST),
+     "      {evidence && <Collected report={evidence} phase={mark.phase} />}\n", "", VITEST),
     ("the silent nodes are named", "src/recovery.tsx", "silent.length > 0 &&", "false &&", VITEST),
     ("silent nodes beyond ten are counted", "src/recovery.tsx", "silent.length > SILENT_SHOWN\n", "false\n", VITEST),
     ("a reported node is not called silent", "src/recovery.tsx", "n.evidence === null", "true", VITEST),
@@ -148,6 +148,22 @@ CASES = [
     ("no evidence section outside recovery mode", "src/recovery.tsx",
      'state.kind !== "ready" || !state.data.recovery_mode || !state.data.evidence', 'state.kind !== "ready"', VITEST),
     ("an unconfirmed version is not shown as a number", "src/recovery.tsx", "a.version > 0 ? a.version", "true ? a.version", VITEST),
+    # The upload of the EpochAdvance (A2 step 9г-2).
+    ("the upload is for an Administrator in phase 1", "src/recovery.tsx",
+     "evidence && mark.phase === 1 && can.advanceEpoch(role) &&", "evidence &&", VITEST),
+    ("only an Administrator uploads", "src/ui.tsx", 'advanceEpoch: (role: Role) => role === "administrator",',
+     "advanceEpoch: (role: Role) => true,", VITEST),
+    ("the command signs above the highest epoch", "src/recovery.tsx", "`-to-epoch ${report.max_epoch + 1}`",
+     "`-to-epoch ${report.max_epoch}`", VITEST),
+    ("the command names this panel", "src/recovery.tsx", "`-panel-id ${state.data.ca_fingerprint}`", "`-panel-id`", VITEST),
+    ("the upload asks for a confirmation", "src/recovery.tsx", "    void attempt(async () => {\n      if (!file) {",
+     "    void (async () => {\n      if (!file) {", VITEST),
+    ("the file is sent as it is", "src/recovery.tsx", "await api.advanceEpoch(await file.text());",
+     "await api.advanceEpoch((await file.text()).trim());", VITEST),
+    ("the banner is read again after the upload", "src/recovery.tsx", "      onAccepted();\n", "", VITEST),
+    ("a file is required", "src/recovery.tsx", "      if (!file) {\n        throw", "      if (false) {\n        throw", VITEST),
+    ("a large file is refused before sending", "src/recovery.tsx", "if (file.size > MAX_ADVANCE_BYTES) {", "if (false) {", VITEST),
+    ("phase 2 names the new epoch", "src/recovery.tsx", "        {phase === 2\n", "        {false\n", VITEST),
 ]
 
 

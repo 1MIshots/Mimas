@@ -350,7 +350,8 @@ A2 закрыты ([`plan/a2-foundation.md`](plan/a2-foundation.md)).
    ноды — слит (#113); 9г — загрузка `EpochAdvance` и переход в фазу 2
    (миграция 28,
    [`panel/EPOCH-UPLOAD-REPORT.md`](../panel/EPOCH-UPLOAD-REPORT.md)) —
-   ветка `feat/a2-epoch-upload`, Claude. Дальше 9г-2 (форма в UI) и 9д.
+   слит (#114); 9г-2 — форма загрузки в баннере режима — ветка
+   `feat/a2-epoch-upload-ui`, Claude. Дальше 9д.
    От владельца: создать ключ по инструкции до обновления тестового VPS. Доставка
    копий в Telegram — ADR-0029 (принят 2026-12-08 с правками ревью). Код
    каждого шага —

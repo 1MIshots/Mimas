@@ -51,6 +51,9 @@ const (
 	// CodeAdminRecovered: an account's access was recovered from the host
 	// (ADR-0026 п. 9).
 	CodeAdminRecovered = "admin.recovered"
+	// CodePanelRestored: the panel was restored from a backup and is in
+	// recovery mode (ADR-0024 п. 3); the resource is the restore.
+	CodePanelRestored = "panel.restored"
 )
 
 // Text is a message in Russian and English.
@@ -73,6 +76,13 @@ var catalog = map[string]kind{
 			EN: "The account's access was recovered from the host: the password was replaced, TOTP reset and every session ended."},
 		next: Text{RU: "Убедитесь, что восстановление делали вы или ваш администратор; если нет — смените пароли и проверьте, кто имеет доступ к серверу. Затем отметьте, что видели.",
 			EN: "Make sure that you or your administrator did it; if not, change the passwords and check who has access to the host. Then mark it as seen."},
+	},
+	CodePanelRestored: {
+		severity: SeverityCritical,
+		text: Text{RU: "Панель восстановлена из резервной копии и стоит в режиме восстановления: нодам ничего не выдаётся.",
+			EN: "The panel was restored from a backup and is in recovery mode: nothing is handed out to the nodes."},
+		next: Text{RU: "Проведите сверку с нодами и ботом по инструкции восстановления. Если восстановление делали не вы — проверьте, кто имеет доступ к серверу. Затем отметьте, что видели.",
+			EN: "Reconcile with the nodes and the bot as the recovery runbook says. If you did not restore the panel, check who has access to the host. Then mark it as seen."},
 	},
 }
 

@@ -130,6 +130,12 @@ CASES = [
     ("a block that appears away from its button takes the focus", "src/ui.tsx",
      "  useEffect(() => {\n    ref.current?.focus();\n  }, []);\n  return (\n    <h3", "  return (\n    <h3", VITEST),
     ("the list is read again after revoking", "src/tokens.tsx", "      list.reload();\n    });", "    });", VITEST),
+    # The recovery mode banner (ADR-0024 п. 3, step 8в).
+    ("every page carries the recovery banner", "src/shell.tsx", "      <RecoveryBanner />\n", "", VITEST),
+    ("the recovery mark is shown", "src/recovery.tsx", 'state.kind !== "ready" || state.data.recovery_mode === null',
+     'state.kind !== "ready" || true', VITEST),
+    ("a failed recovery check is shown", "src/recovery.tsx", 'if (state.kind === "failed") {', "if (false) {", VITEST),
+    ("the phase of the recovery is named", "src/recovery.tsx", "mark.phase === 2 ?", "false ?", VITEST),
 ]
 
 

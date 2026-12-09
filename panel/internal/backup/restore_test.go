@@ -270,6 +270,18 @@ func TestRestoreLoadsVerifiedBackupInRecoveryMode(t *testing.T) {
 		installation != restored.RestoreID {
 		t.Fatalf("restore_id of the installation: %q, want %q (%v)", installation, restored.RestoreID, err)
 	}
+	// "Needs attention" tells every role that the panel was restored
+	// (ADR-0026 п. 9): one open critical alert for this restore.
+	var alert string
+	if err := pool.QueryRow(ctx, `SELECT string_agg(code || ':' || severity || ':' || state || ':' || resource_kind || ':' || resource_id
+		|| ':' || coalesce(details->>'restore_id', '-') || ':' || coalesce(details->>'backup_created_at', '-'), ',')
+		FROM mimas.alerts`).Scan(&alert); err != nil {
+		t.Fatal(err)
+	}
+	if want := "panel.restored:critical:open:panel:" + restored.RestoreID + ":" + restored.RestoreID + ":" +
+		restored.Manifest.CreatedAt.UTC().Format(time.RFC3339); alert != want {
+		t.Fatalf("alerts after restore:\n got %s\nwant %s", alert, want)
+	}
 
 	// KEK -> DEK -> values open with the restored file; the CA is a pair.
 	if runtime.GOOS != "windows" {

@@ -12,7 +12,13 @@ export function errorBody(code: string, ru: string, en: string) {
   return { error: code, text: { ru, en }, next: { ru: "Следующий шаг.", en: "Next step." }, correlation_id: "c1" };
 }
 
-export function fakePanel(routes: Record<string, Reply[]>) {
+/** Every panel here is out of recovery mode unless a test says otherwise. */
+const notRecovering: Record<string, Reply[]> = {
+  "GET /api/v1/recovery-mode": [{ status: 200, body: { recovery_mode: null } }],
+};
+
+export function fakePanel(given: Record<string, Reply[]>) {
+  const routes = { ...notRecovering, ...given };
   const sent: Sent[] = [];
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const method = (init?.method ?? "GET").toUpperCase();

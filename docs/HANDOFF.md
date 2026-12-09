@@ -35,7 +35,9 @@
   8б-2 (команды из копии в `needs_check`, миграция 25,
   `commands.MarkRestored`) слит (#105); 8б-3 (курсор бота с
   `restore_id`, `entitlements.Changes`, 410 `cursor_reset`, миграция 26) —
-  ветка `feat/a2-restore-cursor`. Следующее: баннер режима в UI.
+  слит (#106); 8в (баннер режима `web/src/recovery.tsx`,
+  `GET /api/v1/recovery-mode`, код `panel.restored` в «Требует внимания») —
+  ветка `feat/a2-recovery-banner`. Следующее: `restore_id` в манифесте.
   10д-2 (вход в Firefox и программа-маркер cookie,
   `panel/ADMIN-BROWSER-CHECK-REPORT.md`) слит (#100); Chrome и Edge ещё не
   проверены.

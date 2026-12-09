@@ -2195,6 +2195,14 @@ CASES = [
     ("A2 restore cursor schema: restore_id has a class", CRYPTO, MIGRATION26,
      "COMMENT ON COLUMN mimas.installation.restore_id IS 'mimas:class=public';", "",
      "TestColumnRegistryRejectsMissingWrongAndUnguardedClasses"),
+    # A2 step 8c: every page and "needs attention" show the recovery mode (ADR-0024 п. 3).
+    ("A2 recovery banner: the mark is served", API, "alerts.go",
+     'reply(w, http.StatusOK, map[string]any{"recovery_mode": mark})',
+     'reply(w, http.StatusOK, map[string]any{"recovery_mode": nil})', "TestEveryRoleSeesTheRecoveryMode"),
+    ("A2 recovery banner: restore raises needs attention", BACKUP, "restore.go",
+     "if err := alerts.Raise(ctx, tx, alerts.Alert{Code: alerts.CodePanelRestored,",
+     "if err := (func(context.Context, pgx.Tx, alerts.Alert) error { return nil })(ctx, tx, alerts.Alert{Code: alerts.CodePanelRestored,",
+     "TestRestoreLoadsVerifiedBackupInRecoveryMode"),
 ]
 
 

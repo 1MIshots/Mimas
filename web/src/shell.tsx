@@ -6,6 +6,7 @@ import { type Node, type WhoAmI } from "./api";
 import { DashboardScreen } from "./dashboard";
 import { useT } from "./i18n";
 import { NodeCard, NodesScreen } from "./nodes";
+import { RecoveryBanner } from "./recovery";
 import { SettingsScreen } from "./settings";
 import { UsersScreen } from "./users";
 
@@ -47,6 +48,7 @@ export function Shell({ me, onLogout, onEnded }: { me: WhoAmI; onLogout: () => v
           <button type="button" className="link" onClick={onLogout}>{t("shell.logout")}</button>
         </div>
       </div>
+      <RecoveryBanner />
       <section aria-labelledby="screen-title" key={view.page === "node" ? view.node.id : view.page}>
         {view.page === "dashboard" && (
           <DashboardScreen

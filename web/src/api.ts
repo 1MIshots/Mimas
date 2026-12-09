@@ -180,6 +180,14 @@ export type Alert = {
   next: Localized;
 };
 export type AlertPage = { alerts: Alert[]; next_after: string | null };
+export type RecoveryMark = {
+  restore_id: string;
+  backup_sha256: string;
+  backup_created_at: string;
+  phase: 1 | 2;
+  started_at: string;
+};
+export type RecoveryMode = { recovery_mode: RecoveryMark | null };
 
 export type User = { id: string; handle: string; display_name: string | null };
 export type UserPage = { users: User[]; next_after: string | null };
@@ -259,6 +267,7 @@ export const api = {
   commands: (id: string) => call<CommandPage>("GET", `/api/v1/nodes/${encodeURIComponent(id)}/commands`),
   access: (id: string) => call<AccessPage>("GET", `/api/v1/nodes/${encodeURIComponent(id)}/access`),
   alerts: () => call<AlertPage>("GET", "/api/v1/alerts"),
+  recoveryMode: () => call<RecoveryMode>("GET", "/api/v1/recovery-mode"),
   acknowledgeAlert: (id: string, occurrences: number) =>
     call<void>("POST", `/api/v1/alerts/${encodeURIComponent(id)}/acknowledge`, { occurrences }),
   users: (limit: number, after: string | null) => call<UserPage>("GET", pagePath("/api/v1/users", limit, after)),

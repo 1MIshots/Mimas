@@ -136,6 +136,18 @@ CASES = [
      'state.kind !== "ready" || true', VITEST),
     ("a failed recovery check is shown", "src/recovery.tsx", 'if (state.kind === "failed") {', "if (false) {", VITEST),
     ("the phase of the recovery is named", "src/recovery.tsx", "mark.phase === 2 ?", "false ?", VITEST),
+    # What the nodes reported after the restore (A2 step 9в-2).
+    ("the banner shows the collected evidence", "src/recovery.tsx",
+     "      {state.data.evidence && <Collected report={state.data.evidence} />}\n", "", VITEST),
+    ("the silent nodes are named", "src/recovery.tsx", "silent.length > 0 &&", "false &&", VITEST),
+    ("silent nodes beyond ten are counted", "src/recovery.tsx", "silent.length > SILENT_SHOWN\n", "false\n", VITEST),
+    ("a reported node is not called silent", "src/recovery.tsx", "n.evidence === null", "true", VITEST),
+    ("a node card shows its evidence", "src/nodes.tsx", "      <NodeEvidence nodeId={node.id} />\n", "", VITEST),
+    ("the card finds its own node", "src/recovery.tsx", "(n) => n.node_id === nodeId", "(n) => n.node_id !== nodeId", VITEST),
+    ("a silent node is told from an unlisted one", "src/recovery.tsx", "      {!entry ? (", "      {false ? (", VITEST),
+    ("no evidence section outside recovery mode", "src/recovery.tsx",
+     'state.kind !== "ready" || !state.data.recovery_mode || !state.data.evidence', 'state.kind !== "ready"', VITEST),
+    ("an unconfirmed version is not shown as a number", "src/recovery.tsx", "a.version > 0 ? a.version", "true ? a.version", VITEST),
 ]
 
 

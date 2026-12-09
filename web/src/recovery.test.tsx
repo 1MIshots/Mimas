@@ -86,3 +86,129 @@ describe("recovery mode banner", () => {
     expect(screen.queryByRole("region", { name: "Режим восстановления" })).toBeNull();
   });
 });
+
+// A2 step 9в-2: what the nodes reported after the restore (ADR-0024 п. 3,
+// п. 4). The banner counts the nodes that reported and names the highest
+// known epoch, which the new epoch must exceed; a node's card shows its own
+// evidence, or that it has not reported yet.
+const cert = { serial: "0a1b", not_after: "2027-12-01T00:00:00Z" };
+const eu1 = {
+  id: "11111111-1111-4111-8111-111111111111", name: "eu-1", created_at: "2026-12-01T00:00:00Z", online: true,
+  last_seen_at: "2026-12-09T09:00:00Z", agent_version: "0.1.0", protocol_version: 1, certificate: cert,
+};
+const eu2 = { ...eu1, id: "22222222-2222-4222-8222-222222222222", name: "eu-2", online: false };
+const reported = {
+  control_epoch: 4, command_seq: 12, usage_counter_epoch: 2, usage_seq: 30, reported_at: "2026-12-09T09:00:00Z",
+  access_states: [{ instance: "xray", version: 7, hash: "c".repeat(64) }, { instance: "xray-2", version: 0 }],
+};
+const evidence = {
+  restore_id: mark.restore_id, panel_epoch: 1, max_epoch: 4, nodes_total: 2, nodes_reported: 1,
+  nodes: [{ node_id: eu1.id, name: "eu-1", evidence: reported }, { node_id: eu2.id, name: "eu-2", evidence: null }],
+};
+const withEvidence = (e: unknown): Reply => ({ status: 200, body: { recovery_mode: mark, evidence: e } });
+const card = (node: typeof eu1, e: unknown) => ({
+  ...empty,
+  "GET /api/v1/nodes": [{ status: 200, body: { nodes: [eu1, eu2], ca_fingerprint: "sha256:ab", next_after: null } }],
+  "GET /api/v1/recovery-mode": [withEvidence(e)],
+  [`GET /api/v1/nodes/${node.id}/commands`]: [{ status: 200, body: { commands: [], next_after: null } }],
+  [`GET /api/v1/nodes/${node.id}/access`]: [{ status: 200, body: { instances: [], next_after: null } }],
+});
+async function openCard(name: string) {
+  fireEvent.click(within(await screen.findByRole("navigation", { name: "Разделы" })).getByRole("button", { name: "Ноды" }));
+  const table = await screen.findByRole("table", { name: "Ноды" });
+  fireEvent.click(await within(table).findByRole("button", { name }));
+  await screen.findByRole("heading", { name, level: 1 });
+}
+
+describe("node evidence after a restore", () => {
+  it("counts the nodes that reported, names the highest epoch and the silent nodes", async () => {
+    fakePanel(nodesPanel("read_only", { ...empty, "GET /api/v1/recovery-mode": [withEvidence(evidence)] }));
+    render(<App />);
+    await signIn();
+    const banner = await screen.findByRole("region", { name: "Режим восстановления" });
+    within(banner).getByText("Сведения прислали 1 из 2 нод.");
+    within(banner).getByText("Наибольшая известная эпоха: 4 (у восстановленной копии: 1). Новая эпоха должна быть больше этого числа.");
+    within(banner).getByText("Ещё не прислали: eu-2.");
+    const result = await axe.run(document.body, { rules: { "color-contrast": { enabled: false } } });
+    expect(result.violations.map((v) => v.id)).toEqual([]);
+  });
+
+  it("names at most ten silent nodes", async () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({ node_id: `n${i}`, name: `node-${String(i).padStart(2, "0")}`, evidence: null }));
+    fakePanel(nodesPanel("read_only", {
+      ...empty,
+      "GET /api/v1/recovery-mode": [withEvidence({ ...evidence, nodes_total: 12, nodes_reported: 0, max_epoch: 1, nodes: many })],
+    }));
+    render(<App />);
+    await signIn();
+    const banner = await screen.findByRole("region", { name: "Режим восстановления" });
+    within(banner).getByText("Сведения прислали 0 из 12 нод.");
+    within(banner).getByText(`Ещё не прислали: ${many.slice(0, 10).map((n) => n.name).join(", ")} и ещё 2.`);
+  });
+
+  it("says nothing of silent nodes when every node reported", async () => {
+    fakePanel(nodesPanel("read_only", {
+      ...empty,
+      "GET /api/v1/recovery-mode": [withEvidence({ ...evidence, nodes_total: 1, nodes_reported: 1, nodes: [evidence.nodes[0]] })],
+    }));
+    render(<App />);
+    await signIn();
+    const banner = await screen.findByRole("region", { name: "Режим восстановления" });
+    within(banner).getByText("Сведения прислали 1 из 1 нод.");
+    expect(within(banner).queryByText(/Ещё не прислали/)).toBeNull();
+  });
+
+  it("shows a node's own evidence on its card", async () => {
+    fakePanel(nodesPanel("read_only", card(eu1, evidence)));
+    render(<App />);
+    await signIn();
+    await openCard("eu-1");
+    const region = await screen.findByRole("region", { name: "Сведения после восстановления" });
+    await within(region).findByText("4");
+    within(region).getByText("№ 12");
+    within(region).getByText("эпоха счётчиков 2, пакет № 30");
+    within(region).getByText(formatTime("ru", reported.reported_at));
+    const rows = within(region).getAllByRole("row").slice(1).map((r) => within(r).getAllByRole("cell").map((c) => c.textContent));
+    expect(rows).toEqual([["xray", "7", "c".repeat(64)], ["xray-2", "ещё нет", "—"]]);
+    const result = await axe.run(document.body, { rules: { "color-contrast": { enabled: false } } });
+    expect(result.violations.map((v) => v.id)).toEqual([]);
+  });
+
+  it("says on the card that a node has not reported yet", async () => {
+    fakePanel(nodesPanel("read_only", card(eu2, evidence)));
+    render(<App />);
+    await signIn();
+    await openCard("eu-2");
+    const region = await screen.findByRole("region", { name: "Сведения после восстановления" });
+    await within(region).findByText("Нода ещё не прислала сведения после восстановления.");
+  });
+
+  it("says on the card that a node is beyond the listed ones", async () => {
+    fakePanel(nodesPanel("read_only", card(eu2, { ...evidence, nodes: [evidence.nodes[0]] })));
+    render(<App />);
+    await signIn();
+    await openCard("eu-2");
+    const region = await screen.findByRole("region", { name: "Сведения после восстановления" });
+    await within(region).findByText("Этой ноды нет в списке сведений: панель показывает первые 1024 ноды.");
+  });
+
+  it("shows no evidence section outside recovery mode, nor with a panel that sends none", async () => {
+    fakePanel(nodesPanel("read_only", { ...card(eu1, null), "GET /api/v1/recovery-mode": [{ status: 200, body: { recovery_mode: null, evidence: null } }] }));
+    render(<App />);
+    await signIn();
+    await openCard("eu-1");
+    await screen.findByRole("region", { name: "Очередь команд" });
+    expect(screen.queryByRole("region", { name: "Сведения после восстановления" })).toBeNull();
+    cleanup();
+
+    // A panel before step 9в sends the mark without the evidence field.
+    fakePanel(nodesPanel("read_only", { ...card(eu1, null), "GET /api/v1/recovery-mode": [mode(mark)] }));
+    render(<App />);
+    await signIn();
+    const banner = await screen.findByRole("region", { name: "Режим восстановления" });
+    expect(within(banner).queryByText(/Сведения прислали/)).toBeNull();
+    await openCard("eu-1");
+    await screen.findByRole("region", { name: "Очередь команд" });
+    expect(screen.queryByRole("region", { name: "Сведения после восстановления" })).toBeNull();
+  });
+});

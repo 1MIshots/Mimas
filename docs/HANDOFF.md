@@ -44,8 +44,9 @@
   обязателен для `serve`, ключ и `panel_id` в ответе регистрации,
   `panel/RECOVERY-KEY-REPORT.md`) слит (#111); 9в (поле `evidence` в
   `hello`, `recovery.RecordEvidence`/`EvidenceReport`, миграция 27,
-  `panel/NODE-EVIDENCE-REPORT.md`) — ветка `feat/a2-node-evidence`.
-  Следующее: 9в-2 (UI свидетельств) и 9г (загрузка `EpochAdvance`).
+  `panel/NODE-EVIDENCE-REPORT.md`) слит (#112); 9в-2 (`Collected` в
+  баннере и `NodeEvidence` в карточке ноды, `web/src/recovery.tsx`) —
+  ветка `feat/a2-evidence-ui`. Следующее: 9г (загрузка `EpochAdvance`).
   10д-2 (вход в Firefox и программа-маркер cookie,
   `panel/ADMIN-BROWSER-CHECK-REPORT.md`) слит (#100); Chrome и Edge ещё не
   проверены.

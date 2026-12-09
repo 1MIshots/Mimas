@@ -141,7 +141,64 @@ func RecordEvidence(ctx context.Context, tx pgx.Tx, nodeID string, epoch int64, 
 			return err
 		}
 	}
+	if err := renumberAccess(ctx, tx, nodeID, e); err != nil {
+		return err
+	}
 	return skipDroppedUsage(ctx, tx, nodeID, e)
+}
+
+// renumberAccess: an engine instance of the node holds a newer Access State
+// than the copy, or another set at the copy's version (ADR-0024 п. 5, A2
+// step 9д-2в). The panel numbers its own set above the node's version and
+// keeps no delta before it: after recovery mode the node gets the panel's
+// set as a snapshot, never deltas from a version the two do not share, and
+// confirms it by its hash. The node's instances are locked in the order
+// accessstate.Changed locks them.
+func renumberAccess(ctx context.Context, tx pgx.Tx, nodeID string, e Evidence) error {
+	reported := map[string]AccessEvidence{}
+	for _, a := range e.AccessStates {
+		reported[a.Instance] = a
+	}
+	if len(reported) == 0 {
+		return nil
+	}
+	type instance struct {
+		id, name, hash string
+		seq            int64
+	}
+	rows, err := tx.Query(ctx, `SELECT s.engine_instance_id::text, i.name, s.hash, s.seq FROM mimas.access_states s
+		JOIN mimas.engine_instances i ON i.id = s.engine_instance_id WHERE i.node_id = $1
+		ORDER BY s.engine_instance_id FOR UPDATE OF s`, nodeID)
+	if err != nil {
+		return err
+	}
+	instances, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (instance, error) {
+		var i instance
+		return i, row.Scan(&i.id, &i.name, &i.hash, &i.seq)
+	})
+	if err != nil {
+		return err
+	}
+	for _, i := range instances {
+		a, ok := reported[i.name]
+		if !ok || a.Version < i.seq || (a.Version == i.seq && a.Hash == i.hash) {
+			continue // the node is behind or at the panel's own version
+		}
+		to := a.Version + 1
+		if _, err := tx.Exec(ctx, `UPDATE mimas.access_states SET seq = $2, base_seq = $2, base_hash = hash
+			WHERE engine_instance_id = $1`, i.id, to); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM mimas.access_deltas WHERE engine_instance_id = $1`, i.id); err != nil {
+			return err
+		}
+		if err := audit.Record(ctx, tx, audit.Event{Action: "access.renumbered_after_restore", TargetKind: "node", TargetID: nodeID,
+			Details: map[string]any{"instance": i.name, "from_seq": i.seq, "node_seq": a.Version, "to_seq": to},
+			Actor:   &audit.Actor{Kind: audit.ActorNode, ID: nodeID}}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // skipDroppedUsage: the node dropped its usage batches up to UsageAcked

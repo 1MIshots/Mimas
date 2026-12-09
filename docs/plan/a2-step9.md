@@ -202,7 +202,9 @@ restore.
   - 9д-2 — сверка ноды, по счётчикам: 9д-2а — команды (сделано: ветка
     `feat/a2-node-reconcile`, `panel/NODE-RECONCILE-REPORT.md`), 9д-2б —
     учёт (сделано: ветка `feat/a2-usage-reconcile`, миграция 30, тот же
-    отчёт), 9д-2в — Access State.
+    отчёт), 9д-2в — Access State (сделано: ветка
+    `feat/a2-access-reconcile`, тот же отчёт). Признак «нода сверена»
+    вычисляется в 9и.
 
 ### 9е. Сверка прав с ботом
 

@@ -336,7 +336,10 @@ A2 закрыты ([`plan/a2-foundation.md`](plan/a2-foundation.md)).
    слит (#107); 8г — `restore_id` в манифесте копий (формат 2) — слит
    (#108). Шаг 9 разбит на PR 9а–9и:
    [`docs/plan/a2-step9.md`](plan/a2-step9.md); владелец ответил В9-1-а,
-   В9-2-б, В9-3-а. Доставка
+   В9-2-б, В9-3-а. 9а — формат `EpochAdvance` и программа
+   `mimas-recovery`
+   ([`panel/EPOCH-ADVANCE-REPORT.md`](../panel/EPOCH-ADVANCE-REPORT.md)) —
+   ветка `feat/a2-epoch-advance-tool`, Claude. Доставка
    копий в Telegram — ADR-0029 (принят 2026-12-08 с правками ревью). Код
    каждого шага —
    только после принятия его ADR. Протокол бота

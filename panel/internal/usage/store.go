@@ -149,11 +149,17 @@ func (s *Store) IngestCollected(ctx context.Context, guard Guard, nodeID string,
 		}
 		var epoch int64
 		var seenID *int64 // the reading that last refreshed the node
-		if err := tx.QueryRow(ctx, `SELECT acked_seq, counter_epoch, collected_id FROM mimas.usage_progress WHERE node_id = $1 FOR UPDATE`,
-			nodeID).Scan(&acked, &epoch, &seenID); err != nil {
+		// After a restore (A2 step 9д-2б): the batches up to rebaseSeq were
+		// skipped, and chains of counter epochs up to rebaseEpoch may take
+		// a new base once.
+		var rebaseSeq, rebaseEpoch *int64
+		if err := tx.QueryRow(ctx, `SELECT acked_seq, counter_epoch, collected_id, rebase_seq, rebase_epoch
+			FROM mimas.usage_progress WHERE node_id = $1 FOR UPDATE`,
+			nodeID).Scan(&acked, &epoch, &seenID, &rebaseSeq, &rebaseEpoch); err != nil {
 			return err
 		}
 		chains := map[chainKey]counters{}
+		lastSeq := map[chainKey]int64{}
 		totals := map[string]counters{}
 		uncertain := map[string]bool{}
 		allowed := map[string]bool{}
@@ -185,11 +191,24 @@ func (s *Store) IngestCollected(ctx context.Context, guard Guard, nodeID string,
 			key := chainKey{b.CounterEpoch, b.EntitlementID}
 			last, seen := chains[key]
 			if !seen {
-				err := tx.QueryRow(ctx, `SELECT cum_up, cum_down FROM mimas.usage_chains
+				var stored int64
+				err := tx.QueryRow(ctx, `SELECT cum_up, cum_down, last_seq FROM mimas.usage_chains
 					WHERE node_id = $1 AND counter_epoch = $2 AND entitlement_id = $3`, nodeID, b.CounterEpoch, b.EntitlementID).
-					Scan(&last.up, &last.down)
+					Scan(&last.up, &last.down, &stored)
 				if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 					return err
+				}
+				// A chain running when the batches were skipped takes this
+				// reading as its new base once, never below what was
+				// counted: a counter of one run does not go down. The skip
+				// marked every right of the node uncertain; the bytes
+				// between are not counted and not free.
+				if rebaseSeq != nil && b.CounterEpoch <= *rebaseEpoch && stored <= *rebaseSeq {
+					base := counters{b.CumUp - b.Up, b.CumDown - b.Down}
+					if base.up < last.up || base.down < last.down {
+						return fmt.Errorf("%w: seq %d of %s in epoch %d starts below the counted chain", ErrChain, b.Seq, b.EntitlementID, b.CounterEpoch)
+					}
+					last = base
 				}
 			}
 			if b.Up > math.MaxInt64-last.up || b.Down > math.MaxInt64-last.down ||
@@ -202,6 +221,7 @@ func (s *Store) IngestCollected(ctx context.Context, guard Guard, nodeID string,
 				return err
 			}
 			chains[key] = counters{b.CumUp, b.CumDown}
+			lastSeq[key] = b.Seq
 			// The sum over the delivery is checked before every addition:
 			// batches of different counter epochs each continue their own
 			// chain, yet their sum can still pass the int64 range (Codex
@@ -217,9 +237,10 @@ func (s *Store) IngestCollected(ctx context.Context, guard Guard, nodeID string,
 			acked, epoch = b.Seq, b.CounterEpoch
 		}
 		for key, c := range chains {
-			if _, err := tx.Exec(ctx, `INSERT INTO mimas.usage_chains (node_id, counter_epoch, entitlement_id, cum_up, cum_down)
-				VALUES ($1, $2, $3, $4, $5) ON CONFLICT (node_id, counter_epoch, entitlement_id)
-				DO UPDATE SET cum_up = EXCLUDED.cum_up, cum_down = EXCLUDED.cum_down`, nodeID, key.epoch, key.right, c.up, c.down); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO mimas.usage_chains (node_id, counter_epoch, entitlement_id, cum_up, cum_down, last_seq)
+				VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (node_id, counter_epoch, entitlement_id)
+				DO UPDATE SET cum_up = EXCLUDED.cum_up, cum_down = EXCLUDED.cum_down, last_seq = EXCLUDED.last_seq`,
+				nodeID, key.epoch, key.right, c.up, c.down, lastSeq[key]); err != nil {
 				return err
 			}
 		}

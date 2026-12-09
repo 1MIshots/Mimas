@@ -186,7 +186,12 @@ func (a *Agent) Evidence() recovery.Evidence {
 	if a.seq > 0 {
 		state.Hash = a.hash
 	}
-	return recovery.Evidence{CommandSeq: command, UsageCounterEpoch: a.journal.epoch, UsageSeq: a.journal.nextSeq,
+	// The batches up to the first pending one were acknowledged and dropped.
+	acked := a.journal.nextSeq
+	if len(a.journal.pending) > 0 {
+		acked = a.journal.pending[0].Seq - 1
+	}
+	return recovery.Evidence{CommandSeq: command, UsageCounterEpoch: a.journal.epoch, UsageSeq: a.journal.nextSeq, UsageAcked: acked,
 		AccessStates: []recovery.AccessEvidence{state}}
 }
 

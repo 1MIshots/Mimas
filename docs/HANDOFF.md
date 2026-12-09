@@ -53,8 +53,10 @@
   `web/src/recovery.tsx`) слит (#115). 9д-1 (доставка `EpochAdvance`:
   `failNode` в `panel/internal/control`, `testagent/advance.go`,
   миграция 29) слит (#116). 9д-2а (`RecordEvidence` поднимает
-  `nodes.command_seq`) — ветка `feat/a2-node-reconcile`. Следующее: 9д-2б
-  (учёт после копии) и 9д-2в (Access State выше версии ноды).
+  `nodes.command_seq`) слит (#117). 9д-2б (`usage_acked_seq` в
+  свидетельстве, `skipDroppedUsage`, новая точка цепочки в
+  `usage.IngestCollected`, миграция 30) — ветка `feat/a2-usage-reconcile`.
+  Следующее: 9д-2в (Access State выше версии ноды).
   10д-2 (вход в Firefox и программа-маркер cookie,
   `panel/ADMIN-BROWSER-CHECK-REPORT.md`) слит (#100); Chrome и Edge ещё не
   проверены.

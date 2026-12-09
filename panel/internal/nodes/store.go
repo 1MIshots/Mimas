@@ -411,12 +411,22 @@ func (s *Store) Epoch(ctx context.Context) (int64, error) {
 // agree; it is returned as ErrEpochAhead or ErrEpochBehind with the
 // panel's epoch. One transaction: a revocation cannot commit between the
 // epoch and the heartbeat (a separate heartbeat would need its own check).
-func (s *Store) Hello(ctx context.Context, cert *x509.Certificate, epoch int64, agentVersion string, protocolVersion int) (int64, error) {
+//
+// evidence, when the node sends it, is recorded in the same transaction in
+// recovery mode (ADR-0024 п. 3), also at another epoch than the panel's:
+// that is exactly what a restored panel needs to learn.
+func (s *Store) Hello(ctx context.Context, cert *x509.Certificate, epoch int64, agentVersion string, protocolVersion int,
+	evidence *recovery.Evidence) (int64, error) {
 	switch {
 	case epoch < 1:
 		return 0, fmt.Errorf("%w: control_epoch must be positive", ErrInvalid)
 	case agentVersion == "" || len(agentVersion) > maxAgentVersionSz || protocolVersion < 1:
 		return 0, fmt.Errorf("%w: agent_version must be 1-%d bytes and protocol_version positive", ErrInvalid, maxAgentVersionSz)
+	}
+	if evidence != nil {
+		if err := evidence.Validate(); err != nil {
+			return 0, fmt.Errorf("%w: %v", ErrInvalid, err)
+		}
 	}
 	nodeID, err := pki.NodeIDFromCert(cert)
 	if err != nil {
@@ -433,6 +443,11 @@ func (s *Store) Hello(ctx context.Context, cert *x509.Certificate, epoch int64, 
 		if _, err := tx.Exec(ctx, `UPDATE mimas.nodes SET control_epoch = $2, last_seen_at = now(), agent_version = $3,
 			protocol_version = $4 WHERE id = $1`, nodeID, epoch, agentVersion, protocolVersion); err != nil {
 			return err
+		}
+		if evidence != nil {
+			if err := recovery.RecordEvidence(ctx, tx, nodeID, epoch, *evidence); err != nil {
+				return err
+			}
 		}
 		if mismatch := compareEpochs(epoch, panel); mismatch != nil {
 			// A node at another epoch: the panel may have been restored from

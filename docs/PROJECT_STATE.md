@@ -343,8 +343,11 @@ A2 закрыты ([`plan/a2-foundation.md`](plan/a2-foundation.md)).
    регистрации нод
    ([`panel/RECOVERY-KEY-REPORT.md`](../panel/RECOVERY-KEY-REPORT.md),
    инструкция [`runbooks/recovery-key.md`](runbooks/recovery-key.md)) —
-   ветка `feat/a2-recovery-key`, Claude. От владельца: создать ключ по
-   инструкции до обновления тестового VPS. Доставка
+   слит (#111); 9в — свидетельства нод в `hello` (миграция 27) и сводка в
+   `GET /api/v1/recovery-mode`
+   ([`panel/NODE-EVIDENCE-REPORT.md`](../panel/NODE-EVIDENCE-REPORT.md)) —
+   ветка `feat/a2-node-evidence`, Claude. Дальше 9в-2 (показ в UI) и 9г.
+   От владельца: создать ключ по инструкции до обновления тестового VPS. Доставка
    копий в Telegram — ADR-0029 (принят 2026-12-08 с правками ревью). Код
    каждого шага —
    только после принятия его ADR. Протокол бота

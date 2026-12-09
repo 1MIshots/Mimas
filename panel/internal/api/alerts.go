@@ -3,6 +3,8 @@ package api
 import (
 	"net/http"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/1mishots/mimas/panel/internal/alerts"
 	"github.com/1mishots/mimas/panel/internal/page"
 	"github.com/1mishots/mimas/panel/internal/recovery"
@@ -10,9 +12,20 @@ import (
 
 // recoveryMode tells every role's session whether the panel is in recovery
 // mode after a restore (ADR-0024 п. 3), so the web interface shows it on
-// every page: the mark, or null.
+// every page: the mark, or null, and the evidence of the nodes (step 9в).
 func (h *handler) recoveryMode(w http.ResponseWriter, r *http.Request) {
-	mark, err := recovery.Current(r.Context(), h.pool)
+	// The mark and the evidence come from one snapshot (A2 step 9в): the
+	// evidence shown always belongs to the restore shown.
+	var mark *recovery.Mark
+	var evidence *recovery.Report
+	err := pgx.BeginTxFunc(r.Context(), h.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		var err error
+		if mark, err = recovery.Current(r.Context(), tx); err != nil {
+			return err
+		}
+		evidence, err = recovery.EvidenceReport(r.Context(), tx)
+		return err
+	})
 	if err != nil {
 		h.fail(w, "recovery mode", err)
 		return
@@ -20,7 +33,7 @@ func (h *handler) recoveryMode(w http.ResponseWriter, r *http.Request) {
 	if mark != nil {
 		mark.BackupCreatedAt, mark.StartedAt = mark.BackupCreatedAt.UTC(), mark.StartedAt.UTC()
 	}
-	reply(w, http.StatusOK, map[string]any{"recovery_mode": mark})
+	reply(w, http.StatusOK, map[string]any{"recovery_mode": mark, "evidence": evidence})
 }
 
 // listAlerts returns a page of the "needs attention" catalog (ТЗ §10.1;

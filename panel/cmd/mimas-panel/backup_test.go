@@ -20,7 +20,8 @@ import (
 func TestVerifyBackupWorksWithoutPanelConfigurationAndRejectsDamage(t *testing.T) {
 	first, _ := age.GenerateX25519Identity()
 	second, _ := age.GenerateX25519Identity()
-	m := backup.Manifest{FormatVersion: 1, PanelVersion: "test", SchemaVersion: 19, PostgreSQLVersion: "18.7", CreatedAt: time.Now(), ControlEpoch: 1}
+	m := backup.Manifest{FormatVersion: backup.FormatVersion, PanelVersion: "test", SchemaVersion: 19, PostgreSQLVersion: "18.7", CreatedAt: time.Now(), ControlEpoch: 1,
+		RestoreID: "6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b"}
 	var ciphertext bytes.Buffer
 	part := func(name string, b []byte) backup.Part {
 		return backup.Part{Name: name, Size: int64(len(b)), Open: func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(b)), nil }}

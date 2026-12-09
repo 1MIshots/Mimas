@@ -2203,6 +2203,24 @@ CASES = [
      "if err := alerts.Raise(ctx, tx, alerts.Alert{Code: alerts.CodePanelRestored,",
      "if err := (func(context.Context, pgx.Tx, alerts.Alert) error { return nil })(ctx, tx, alerts.Alert{Code: alerts.CodePanelRestored,",
      "TestRestoreLoadsVerifiedBackupInRecoveryMode"),
+    # A2 step 8d: the manifest names the restore of the panel (ADR-0024 п. 2).
+    ("A2 restore manifest: restore_id is a UUID", BACKUP, "archive.go",
+     "m.ChangeHighWater < 0 || !archiveUUID.MatchString(m.RestoreID) ||", "m.ChangeHighWater < 0 ||",
+     "TestInvalidMetadataAndPartDeclarationsDoNotWrite"),
+    ("A2 restore manifest: restore_id is a required field", BACKUP, "archive.go",
+     '"created_at", "restore_id", "control_epoch",', '"created_at", "control_epoch",',
+     "TestManifestHashesAndStrictArchiveLayoutAreVerified"),
+    ("A2 restore manifest: format 1 is refused", BACKUP, "types.go",
+     "\tFormatVersion = 2\n", "\tFormatVersion = 1\n", "TestManifestHashesAndStrictArchiveLayoutAreVerified"),
+    ("A2 restore manifest: the snapshot records the panel's restore_id", BACKUP, "snapshot.go",
+     "`SELECT restore_id::text FROM mimas.installation`", "`SELECT gen_random_uuid()::text`",
+     "TestSnapshotRecordsPersistedHighWaterMarks"),
+    ("A2 restore manifest: restore compares restore_id", BACKUP, "restore.go",
+     "got.RestoreID != m.RestoreID || got.ControlEpoch", "got.ControlEpoch", "TestRestoreFailureLeavesNoUsablePanel"),
+    ("A2 restore manifest: rehearsal compares restore_id", BACKUP, "rehearsal.go",
+     "got.RestoreID != m.RestoreID || got.ControlEpoch", "got.ControlEpoch", "TestRehearsalRestoresVerifiedBackup"),
+    ("A2 restore manifest: the audit names the copy's restore", BACKUP, "restore.go",
+     '"backup_restore_id": m.RestoreID,', '"backup_restore_id": id,', "TestRestoreLoadsVerifiedBackupInRecoveryMode"),
 ]
 
 

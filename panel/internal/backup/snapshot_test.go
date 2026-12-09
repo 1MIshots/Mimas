@@ -131,7 +131,14 @@ func TestSnapshotRecordsPersistedHighWaterMarks(t *testing.T) {
 	if _, err := owner.Exec(ctx, `INSERT INTO mimas.entitlements(user_id,source,version,change_seq) VALUES($1,'local',1,123)`, user); err != nil {
 		t.Fatal(err)
 	}
+	var restoreID string
+	if err := owner.QueryRow(ctx, `SELECT restore_id::text FROM mimas.installation`).Scan(&restoreID); err != nil {
+		t.Fatal(err)
+	}
 	if err := WithSnapshot(ctx, owner, key, "test", func(_ string, m Manifest) error {
+		if m.RestoreID != restoreID {
+			t.Fatalf("manifest restore_id %q, the panel's is %q", m.RestoreID, restoreID)
+		}
 		if m.ChangeHighWater != 123 || len(m.Nodes) != 1 || m.Nodes[0] != (NodeMark{NodeID: node, ControlEpoch: 4, CommandHighWater: 17, UsageAckedSeq: 9, UsageCounterEpoch: 3, UsageCollectionID: 7}) {
 			t.Fatal("manifest lost persisted node/cursor counters")
 		}

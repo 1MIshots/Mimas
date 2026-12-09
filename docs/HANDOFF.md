@@ -37,7 +37,8 @@
   `restore_id`, `entitlements.Changes`, 410 `cursor_reset`, миграция 26) —
   слит (#106); 8в (баннер режима `web/src/recovery.tsx`,
   `GET /api/v1/recovery-mode`, код `panel.restored` в «Требует внимания») —
-  ветка `feat/a2-recovery-banner`. Следующее: `restore_id` в манифесте.
+  слит (#107); 8г (`restore_id` в манифесте, `backup.FormatVersion` 2) —
+  ветка `feat/a2-manifest-restore-id`. Следующее: шаг 9.
   10д-2 (вход в Firefox и программа-маркер cookie,
   `panel/ADMIN-BROWSER-CHECK-REPORT.md`) слит (#100); Chrome и Edge ещё не
   проверены.

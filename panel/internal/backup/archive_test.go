@@ -33,8 +33,9 @@ func identities(t *testing.T) (*age.X25519Identity, *age.X25519Identity, *age.X2
 func digest(value []byte) string { sum := sha256.Sum256(value); return hex.EncodeToString(sum[:]) }
 
 func metadata() backup.Manifest {
-	return backup.Manifest{FormatVersion: 1, PanelVersion: "devel+archive-test", SchemaVersion: 19,
-		PostgreSQLVersion: "18.7", CreatedAt: time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC), ControlEpoch: 1}
+	return backup.Manifest{FormatVersion: backup.FormatVersion, PanelVersion: "devel+archive-test", SchemaVersion: 19,
+		PostgreSQLVersion: "18.7", CreatedAt: time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC), ControlEpoch: 1,
+		RestoreID: "6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b"}
 }
 
 func memoryPart(name string, value []byte) backup.Part {
@@ -174,6 +175,9 @@ func TestInvalidMetadataAndPartDeclarationsDoNotWrite(t *testing.T) {
 	recipients := []string{a.Recipient().String(), b.Recipient().String()}
 	badMetadata := map[string]func(*backup.Manifest){
 		"format":       func(m *backup.Manifest) { m.FormatVersion++ },
+		"format_1":     func(m *backup.Manifest) { m.FormatVersion = 1 },
+		"restore_id":   func(m *backup.Manifest) { m.RestoreID = "" },
+		"restore_form": func(m *backup.Manifest) { m.RestoreID = "6F1C2B3A-4D5E-4F60-8A7B-9C0D1E2F3A4B" },
 		"version":      func(m *backup.Manifest) { m.PanelVersion = "" },
 		"invalid_utf8": func(m *backup.Manifest) { m.PanelVersion = string([]byte{0xff}) },
 		"schema":       func(m *backup.Manifest) { m.SchemaVersion = 0 },
@@ -342,6 +346,12 @@ func TestManifestHashesAndStrictArchiveLayoutAreVerified(t *testing.T) {
 	missingJSON[2].data = bytes.Replace(encodedManifest, []byte(`"change_high_water":0,`), nil, 1)
 	nullJSON := append([]item(nil), base...)
 	nullJSON[2].data = bytes.Replace(encodedManifest, []byte(`"change_high_water":0`), []byte(`"change_high_water":null`), 1)
+	// ADR-0024 п. 2: a manifest names the restore of the panel it was made
+	// from; format 1 had no restore_id and is refused.
+	noRestoreJSON := append([]item(nil), base...)
+	noRestoreJSON[2].data = bytes.Replace(encodedManifest, []byte(`"restore_id":"6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b",`), nil, 1)
+	formatOneJSON := append([]item(nil), base...)
+	formatOneJSON[2].data = bytes.Replace(encodedManifest, []byte(`"format_version":2,`), []byte(`"format_version":1,`), 1)
 	wrongSize := append([]item(nil), base...)
 	wrongSize[2].data = bytes.Replace(encodedManifest, []byte(`"size":32`), []byte(`"size":33`), 1)
 	wrongName := append([]item(nil), base...)
@@ -349,7 +359,8 @@ func TestManifestHashesAndStrictArchiveLayoutAreVerified(t *testing.T) {
 	unordered := []item{base[1], base[0], base[2]}
 	for name, entries := range map[string][]item{"digest": badHash, "duplicate": duplicate, "path": unknown, "symlink": symlink, "missing": missing,
 		"unknown_json": unknownJSON, "duplicate_json": duplicateJSON, "folded_json": foldedJSON, "missing_json": missingJSON, "null_scalar": nullJSON,
-		"wrong_size": wrongSize, "wrong_name": wrongName, "order": unordered, "unpaired_ca": unpaired} {
+		"wrong_size": wrongSize, "wrong_name": wrongName, "order": unordered, "unpaired_ca": unpaired,
+		"no_restore_id": noRestoreJSON, "format_1": formatOneJSON} {
 		t.Run(name, func(t *testing.T) {
 			ciphertext := independentArchive(t, a, entries, nil)
 			if _, err := backup.Verify(t.Context(), bytes.NewReader(ciphertext), []age.Identity{a}, digest(ciphertext), t.TempDir()); !errors.Is(err, backup.ErrArchive) {

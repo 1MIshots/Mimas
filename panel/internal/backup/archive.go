@@ -72,7 +72,7 @@ func archiveText(value string, limit int) bool {
 func archiveManifestValid(m Manifest) bool {
 	if m.FormatVersion != FormatVersion || !archiveText(m.PanelVersion, 256) ||
 		!archiveText(m.PostgreSQLVersion, 128) || m.SchemaVersion < 1 || m.ControlEpoch < 1 ||
-		m.ChangeHighWater < 0 || m.CreatedAt.IsZero() || m.CreatedAt.Year() < 1 || m.CreatedAt.Year() > 9999 ||
+		m.ChangeHighWater < 0 || !archiveUUID.MatchString(m.RestoreID) || m.CreatedAt.IsZero() || m.CreatedAt.Year() < 1 || m.CreatedAt.Year() > 9999 ||
 		len(m.Nodes) > 1024 || len(m.AccessStates) > 4096 {
 		return false
 	}
@@ -479,7 +479,7 @@ func archiveJSON(value []byte) bool {
 	// encoding/json normally matches field names without regard to case and
 	// fills missing fields with zero. A versioned manifest allows neither.
 	root, ok := archiveJSONFields(value, "format_version", "panel_version", "schema_version", "postgresql_version",
-		"created_at", "control_epoch", "change_high_water", "nodes", "access_states", "parts")
+		"created_at", "restore_id", "control_epoch", "change_high_water", "nodes", "access_states", "parts")
 	if !ok {
 		return false
 	}

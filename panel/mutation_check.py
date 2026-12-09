@@ -33,6 +33,7 @@ WEBUI = "panel/internal/webui"
 RECOVERY = "panel/internal/recovery"
 MIGRATION24 = "../../migrations/00024_recovery_mode.sql"
 MIGRATION25 = "../../migrations/00025_restored_commands.sql"
+MIGRATION26 = "../../migrations/00026_installation.sql"
 MIGRATION16 = "../../migrations/00016_encryption_keys.sql"
 MIGRATION18 = "../../migrations/00018_protect_key_registry.sql"
 MIGRATION19 = "../../migrations/00019_login_throttle_hmac.sql"
@@ -2160,6 +2161,39 @@ CASES = [
      "TestOnlyARestoreFinishesAnUndeliveredCommandWithoutDelivery"),
     ("A2 restore commands schema: restore_id has a class", CRYPTO, MIGRATION25,
      "COMMENT ON COLUMN mimas.commands.restore_id IS 'mimas:class=public';", "",
+     "TestColumnRegistryRejectsMissingWrongAndUnguardedClasses"),
+    # A2 step 8b-3: the bot's cursor names the restore (ADR-0024 п. 5).
+    ("A2 restore cursor: another restore is reset", ENT, "store.go",
+     "case m[1] != current:", "case false:", "TestTheCursorBelongsToOneRestoreOfThePanel"),
+    ("A2 restore cursor: the old integer form is reset", ENT, "store.go",
+     "case m == nil && integerCursor.MatchString(cursor):", "case false:", "TestTheCursorBelongsToOneRestoreOfThePanel"),
+    ("A2 restore cursor: next_after names the restore", ENT, "store.go",
+     'return list, current + ":" + strconv.FormatInt(next, 10), nil', "return list, strconv.FormatInt(next, 10), nil",
+     "TestTheCursorBelongsToOneRestoreOfThePanel"),
+    ("A2 restore cursor: the whole cursor is checked (start)", ENT, "store.go",
+     "regexp.MustCompile(`^([0-9a-f]{8}", "regexp.MustCompile(`([0-9a-f]{8}", "TestTheCursorBelongsToOneRestoreOfThePanel"),
+    ("A2 restore cursor: the whole cursor is checked (end)", ENT, "store.go",
+     ":([0-9]{1,19})$`)", ":([0-9]{1,19})`)", "TestTheCursorBelongsToOneRestoreOfThePanel"),
+    ("A2 restore cursor: the bot reads with the cursor", API, "entitlements.go",
+     'h.rights.Changes(r.Context(), principal(r).Integration, query.Get("after"), limit)',
+     'h.rights.Changes(r.Context(), principal(r).Integration, "", limit)', "TestACursorFromBeforeARestoreIsReset"),
+    ("A2 restore cursor: 410 cursor_reset", API, "errors.go",
+     "case errors.Is(err, entitlements.ErrCursorReset):", "case false:", "TestACursorFromBeforeARestoreIsReset"),
+    ("A2 restore cursor: restore sets its restore_id", BACKUP, "restore.go",
+     "ON CONFLICT (singleton) DO UPDATE SET restore_id = excluded.restore_id`", "ON CONFLICT (singleton) DO NOTHING`",
+     "TestRestoreLoadsVerifiedBackupInRecoveryMode"),
+    ("A2 restore cursor schema: a random restore_id per installation", ENT, MIGRATION26,
+     "INSERT INTO mimas.installation (restore_id) VALUES (gen_random_uuid());",
+     "INSERT INTO mimas.installation (restore_id) VALUES ('00000000-0000-4000-8000-000000000000');",
+     "TestEveryInstallationHasItsOwnRestoreID"),
+    ("A2 restore cursor schema: the application only reads it", ENT, MIGRATION26,
+     "REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON mimas.installation FROM mimas_app;", "",
+     "TestEveryInstallationHasItsOwnRestoreID"),
+    ("A2 restore cursor schema: one restore_id", ENT, MIGRATION26,
+     "CONSTRAINT installation_one_row CHECK (singleton)", "CONSTRAINT installation_one_row CHECK (true)",
+     "TestTheCursorBelongsToOneRestoreOfThePanel"),
+    ("A2 restore cursor schema: restore_id has a class", CRYPTO, MIGRATION26,
+     "COMMENT ON COLUMN mimas.installation.restore_id IS 'mimas:class=public';", "",
      "TestColumnRegistryRejectsMissingWrongAndUnguardedClasses"),
 ]
 

@@ -33,8 +33,9 @@
   миграция 24, запрет выдачи, `panel/RECOVERY-MODE-REPORT.md`) слит
   (#103); 8б (команда `restore`, `panel/RESTORE-REPORT.md`) слит (#104);
   8б-2 (команды из копии в `needs_check`, миграция 25,
-  `commands.MarkRestored`) — ветка `feat/a2-restore-needs-check`.
-  Следующее: курсор интеграции с `restore_id`.
+  `commands.MarkRestored`) слит (#105); 8б-3 (курсор бота с
+  `restore_id`, `entitlements.Changes`, 410 `cursor_reset`, миграция 26) —
+  ветка `feat/a2-restore-cursor`. Следующее: баннер режима в UI.
   10д-2 (вход в Firefox и программа-маркер cookie,
   `panel/ADMIN-BROWSER-CHECK-REPORT.md`) слит (#100); Chrome и Edge ещё не
   проверены.

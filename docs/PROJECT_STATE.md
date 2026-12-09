@@ -330,8 +330,9 @@ A2 закрыты ([`plan/a2-foundation.md`](plan/a2-foundation.md)).
    [`panel/RESTORE-REPORT.md`](../panel/RESTORE-REPORT.md)) — слит
    (#104); 8б-2 — команды, открытые в копии (в очереди и доставленные),
    при restore становятся `needs_check` с `restore_id` (миграция 25) —
-   ветка `feat/a2-restore-needs-check`, Claude. Дальше: курсор с
-   `restore_id` и баннер режима. Доставка
+   слит (#105); 8б-3 — курсор бота `<restore_id>:<номер>`, старый курсор —
+   410 `cursor_reset` (миграция 26) — ветка `feat/a2-restore-cursor`,
+   Claude. Дальше: баннер режима и запись в «Требует внимания». Доставка
    копий в Telegram — ADR-0029 (принят 2026-12-08 с правками ревью). Код
    каждого шага —
    только после принятия его ADR. Протокол бота

@@ -78,22 +78,17 @@ func (h *handler) getEntitlement(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) listEntitlements(w http.ResponseWriter, r *http.Request) {
-	after, limit := int64(0), 100
+	limit := 100
 	query := r.URL.Query()
 	var err error
-	if v := query.Get("after"); v != "" {
-		if after, err = strconv.ParseInt(v, 10, 64); err != nil || after < 0 {
-			h.fail(w, "list entitlements", fmt.Errorf("%w: after must be a non-negative integer", entitlements.ErrInvalid))
-			return
-		}
-	}
 	if v := query.Get("limit"); v != "" {
 		if limit, err = strconv.Atoi(v); err != nil {
 			h.fail(w, "list entitlements", fmt.Errorf("%w: limit must be an integer", entitlements.ErrInvalid))
 			return
 		}
 	}
-	list, next, err := h.rights.List(r.Context(), principal(r).Integration, after, limit)
+	// The cursor is opaque to the bot: "<restore_id>:<change_seq>" (ADR-0024 п. 5).
+	list, next, err := h.rights.Changes(r.Context(), principal(r).Integration, query.Get("after"), limit)
 	if err != nil {
 		h.fail(w, "list entitlements", err)
 		return

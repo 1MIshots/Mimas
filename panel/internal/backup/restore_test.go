@@ -263,6 +263,13 @@ func TestRestoreLoadsVerifiedBackupInRecoveryMode(t *testing.T) {
 	if states != want {
 		t.Fatalf("commands after restore:\n got %s\nwant %s", states, want)
 	}
+	// The cursors of the bot name the new restore (ADR-0024 п. 5), not the
+	// restore_id of the copy.
+	var installation string
+	if err := pool.QueryRow(ctx, `SELECT string_agg(restore_id::text, ',') FROM mimas.installation`).Scan(&installation); err != nil ||
+		installation != restored.RestoreID {
+		t.Fatalf("restore_id of the installation: %q, want %q (%v)", installation, restored.RestoreID, err)
+	}
 
 	// KEK -> DEK -> values open with the restored file; the CA is a pair.
 	if runtime.GOOS != "windows" {

@@ -3,6 +3,7 @@ package api
 import (
 	"fmt"
 	"math/rand/v2"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -76,17 +77,17 @@ func rightsToken(e *env, session, integration string, scopes ...string) string {
 func reconcile(e *env, token string, limit int) map[string]map[string]any {
 	e.t.Helper()
 	got := map[string]map[string]any{}
-	after := float64(0)
+	after := ""
 	for {
-		r := e.expect(e.do("GET", fmt.Sprintf("/api/v1/entitlements?after=%d&limit=%d", int64(after), limit), token, nil), 200, "list")
+		r := e.expect(e.do("GET", fmt.Sprintf("/api/v1/entitlements?after=%s&limit=%d", url.QueryEscape(after), limit), token, nil), 200, "list")
 		list := r.body["entitlements"].([]any)
 		for _, item := range list {
 			ent := item.(map[string]any)
 			got[ent["external_id"].(string)] = ent
 		}
-		next := r.body["next_after"].(float64)
+		next := r.body["next_after"].(string)
 		if len(list) == 0 {
-			if next != after {
+			if after != "" && next != after {
 				e.t.Fatalf("empty page moved the cursor from %v to %v", after, next)
 			}
 			return got

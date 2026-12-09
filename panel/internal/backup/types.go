@@ -9,7 +9,8 @@ import (
 )
 
 const (
-	FormatVersion = 1
+	// FormatVersion 2 adds restore_id (ADR-0024 п. 2); format 1 is refused.
+	FormatVersion = 2
 	DatabasePart  = "database.dump"
 	KEKPart       = "kek.bin"
 	CAKeyPart     = "panel-ca.key"
@@ -59,6 +60,7 @@ type Manifest struct {
 	SchemaVersion     int64        `json:"schema_version"`
 	PostgreSQLVersion string       `json:"postgresql_version"`
 	CreatedAt         time.Time    `json:"created_at"`
+	RestoreID         string       `json:"restore_id"`
 	ControlEpoch      int64        `json:"control_epoch"`
 	ChangeHighWater   int64        `json:"change_high_water"`
 	Nodes             []NodeMark   `json:"nodes"`

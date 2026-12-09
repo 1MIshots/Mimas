@@ -60,6 +60,10 @@ func WithSnapshot(ctx context.Context, pool *pgxpool.Pool, key panelcrypto.Key, 
 }
 
 func loadSnapshotMarks(ctx context.Context, tx pgx.Tx, m *Manifest) error {
+	// The restore of the panel this copy belongs to (ADR-0024 п. 2).
+	if err := tx.QueryRow(ctx, `SELECT restore_id::text FROM mimas.installation`).Scan(&m.RestoreID); err != nil {
+		return ErrSnapshot
+	}
 	if err := tx.QueryRow(ctx, `SELECT epoch FROM mimas.control_epoch WHERE singleton`).Scan(&m.ControlEpoch); err != nil {
 		return ErrSnapshot
 	}

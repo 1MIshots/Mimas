@@ -90,7 +90,7 @@ func checkBackupFile(ctx context.Context, command, path, identityPath, digest st
 	if err != nil {
 		return err
 	}
-	fmt.Printf("backup verified: format %d, panel %s, schema %d, PostgreSQL %s, control epoch %d\n", m.FormatVersion, m.PanelVersion, m.SchemaVersion, m.PostgreSQLVersion, m.ControlEpoch)
+	fmt.Printf("backup verified: format %d, panel %s, schema %d, PostgreSQL %s, control epoch %d, restore_id %s\n", m.FormatVersion, m.PanelVersion, m.SchemaVersion, m.PostgreSQLVersion, m.ControlEpoch, m.RestoreID)
 	return nil
 }
 
@@ -146,8 +146,8 @@ func restoreBackup(ctx context.Context, cfg config.Config, path, identityPath, d
 	if err != nil {
 		return err
 	}
-	fmt.Printf("restore finished: restore_id %s; copy of %s, schema %d, control epoch %d, %d node records\n",
-		r.RestoreID, r.Manifest.CreatedAt.UTC().Format(time.RFC3339), r.Manifest.SchemaVersion, r.Manifest.ControlEpoch, len(r.Manifest.Nodes))
+	fmt.Printf("restore finished: restore_id %s; copy of %s from restore_id %s, schema %d, control epoch %d, %d node records\n",
+		r.RestoreID, r.Manifest.CreatedAt.UTC().Format(time.RFC3339), r.Manifest.RestoreID, r.Manifest.SchemaVersion, r.Manifest.ControlEpoch, len(r.Manifest.Nodes))
 	fmt.Println("the panel is in recovery mode: it hands out no access, leases or commands until the reconciliation (ADR-0024)")
 	return nil
 }

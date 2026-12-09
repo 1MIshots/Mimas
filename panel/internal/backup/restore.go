@@ -300,7 +300,7 @@ func markRestore(ctx context.Context, pool *pgxpool.Pool, m Manifest, key [32]by
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		var got Manifest
 		if err := loadSnapshotMarks(ctx, tx, &got); err != nil ||
-			got.ControlEpoch != m.ControlEpoch || got.ChangeHighWater != m.ChangeHighWater ||
+			got.RestoreID != m.RestoreID || got.ControlEpoch != m.ControlEpoch || got.ChangeHighWater != m.ChangeHighWater ||
 			!slices.Equal(got.Nodes, m.Nodes) || !slices.Equal(got.AccessStates, m.AccessStates) {
 			return errRestoreState
 		}
@@ -333,7 +333,7 @@ func markRestore(ctx context.Context, pool *pgxpool.Pool, m Manifest, key [32]by
 			Details: map[string]any{
 				"restore_id": id, "backup_sha256": digest, "backup_created_at": m.CreatedAt.UTC().Format(time.RFC3339Nano),
 				"schema_version": m.SchemaVersion, "control_epoch": m.ControlEpoch, "nodes": len(m.Nodes),
-				"needs_check_commands": checks,
+				"needs_check_commands": checks, "backup_restore_id": m.RestoreID,
 			},
 			Actor: &audit.Actor{Kind: audit.ActorHost}})
 	})

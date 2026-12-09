@@ -88,7 +88,7 @@ func checkRehearsal(ctx context.Context, c rehearsalDB, tr *tar.Reader, m Manife
 		return errRehearsalState
 	}
 	if err := loadSnapshotMarks(ctx, tx, &got); err != nil ||
-		got.ControlEpoch != m.ControlEpoch || got.ChangeHighWater != m.ChangeHighWater ||
+		got.RestoreID != m.RestoreID || got.ControlEpoch != m.ControlEpoch || got.ChangeHighWater != m.ChangeHighWater ||
 		!slices.Equal(got.Nodes, m.Nodes) || !slices.Equal(got.AccessStates, m.AccessStates) {
 		return errRehearsalState
 	}

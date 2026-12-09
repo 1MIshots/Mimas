@@ -36,6 +36,7 @@ type restoreSource struct {
 	ciphertext []byte
 	identity   *age.X25519Identity
 	recipients []string
+	restoreID  string // the source panel's restore_id when the copy was made
 }
 
 // restoreFixture makes a real backup of a panel with a node, a rotated KEK,
@@ -121,7 +122,11 @@ func restoreFixture(t *testing.T) restoreSource {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return restoreSource{d: d, owner: owner, result: result, ciphertext: ciphertext, identity: first, recipients: recipients}
+	var restoreID string
+	if err := owner.QueryRow(t.Context(), `SELECT restore_id::text FROM mimas.installation`).Scan(&restoreID); err != nil {
+		t.Fatal(err)
+	}
+	return restoreSource{d: d, owner: owner, result: result, ciphertext: ciphertext, identity: first, recipients: recipients, restoreID: restoreID}
 }
 
 // emptyTarget creates an empty database for the source's owner role, as a
@@ -246,11 +251,16 @@ func TestRestoreLoadsVerifiedBackupInRecoveryMode(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM mimas.nodes WHERE name = 'restore-node'`).Scan(&nodes); err != nil || nodes != 1 {
 		t.Fatalf("restored data: %d, %v", nodes, err)
 	}
-	var actor, restoreID, digest, checks string
-	if err := pool.QueryRow(ctx, `SELECT actor_kind, details->>'restore_id', details->>'backup_sha256', details->>'needs_check_commands'
-		FROM mimas.audit_events WHERE action = 'panel.restore'`).Scan(&actor, &restoreID, &digest, &checks); err != nil ||
+	var actor, restoreID, digest, checks, copyID string
+	if err := pool.QueryRow(ctx, `SELECT actor_kind, details->>'restore_id', details->>'backup_sha256', details->>'needs_check_commands',
+		details->>'backup_restore_id' FROM mimas.audit_events WHERE action = 'panel.restore'`).Scan(&actor, &restoreID, &digest, &checks, &copyID); err != nil ||
 		actor != "host" || restoreID != restored.RestoreID || digest != src.result.SHA256 || checks != "2" {
 		t.Fatalf("restore audit event: %q %q %q %q %v", actor, restoreID, digest, checks, err)
+	}
+	// The audit names the restore the copy came from (ADR-0024 п. 2): the
+	// restore_id the source panel had when the copy was made.
+	if !uuidV4.MatchString(copyID) || copyID != restored.Manifest.RestoreID || copyID != src.restoreID || copyID == restored.RestoreID {
+		t.Fatalf("restore_id of the copy: %q, manifest %q, source %q, new %q", copyID, restored.Manifest.RestoreID, src.restoreID, restored.RestoreID)
 	}
 	// The delivered and the queued command of the copy wait for a check
 	// with this restore; the applied one is unchanged (ADR-0024 п. 3).
@@ -437,6 +447,7 @@ func TestRestoreFailureLeavesNoUsablePanel(t *testing.T) {
 		// pg_restore keeps the copy's owner role; one transaction rolls back.
 		{name: "other owner role", archive: original, otherOwner: true, want: errRestoreLoad},
 		{name: "counters", archive: func(m *Manifest, _ map[string][]byte) { m.ControlEpoch++ }, want: errRestoreState},
+		{name: "restore id", archive: func(m *Manifest, _ map[string][]byte) { m.RestoreID = "0b6f6d7e-8c1a-4f2b-9d3e-4a5b6c7d8e9f" }, want: errRestoreState},
 		{name: "KEK", archive: func(_ *Manifest, parts map[string][]byte) { parts[KEKPart][0] ^= 1 }, want: errRestoreKEK},
 		{name: "stopped after data", archive: original, failAt: "data", want: errStopped},
 		{name: "stopped after mark", archive: original, failAt: "mark", want: errStopped, marked: true},

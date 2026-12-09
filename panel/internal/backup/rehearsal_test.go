@@ -113,6 +113,7 @@ func TestRehearsalRestoresVerifiedBackup(t *testing.T) {
 	}{
 		{"schema", func(m *Manifest, _ map[string][]byte) { m.SchemaVersion++ }, errRehearsalVersion},
 		{"counters", func(m *Manifest, _ map[string][]byte) { m.ControlEpoch++ }, errRehearsalState},
+		{"restore id", func(m *Manifest, _ map[string][]byte) { m.RestoreID = "0b6f6d7e-8c1a-4f2b-9d3e-4a5b6c7d8e9f" }, errRehearsalState},
 		{"KEK", func(_ *Manifest, parts map[string][]byte) { parts[KEKPart][0] ^= 1 }, errRehearsalKEK},
 		{"CA", func(_ *Manifest, parts map[string][]byte) { parts[CACertPart][0] = '!' }, errRehearsalCA},
 		{"restore error", func(_ *Manifest, parts map[string][]byte) { parts[DatabasePart][0] = '!' }, errRehearsalRestore},

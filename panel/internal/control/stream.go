@@ -136,7 +136,7 @@ func (h *handler) stream(w http.ResponseWriter, r *http.Request, nodeID string) 
 		if errors.Is(err, nodes.ErrEpochBehind) {
 			// In phase 2 of recovery mode the node gets the accepted
 			// EpochAdvance before the stream closes (A2 step 9д).
-			signed, perr := h.store.PendingAdvance(ctx)
+			signed, perr := h.store.PendingAdvance(ctx, nodeID)
 			if perr != nil {
 				h.logger.Error("stream epoch advance failed", "node_id", nodeID)
 				return "internal_error"

@@ -14,6 +14,21 @@ import (
 
 var errNoRecoveryKey = errors.New("no recovery public key is configured")
 
+func (h *handler) finishRecovery(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		RestoreID string `json:"restore_id"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		h.fail(w, "finish recovery", err)
+		return
+	}
+	if err := recovery.Finish(r.Context(), h.pool, in.RestoreID); err != nil {
+		h.fail(w, "finish recovery", err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"finished": true, "restore_id": in.RestoreID})
+}
+
 // advanceEpoch takes the signed EpochAdvance an Administrator uploads, as
 // the text of the file mimas-recovery wrote (ADR-0024 п. 4, A2 step 9г).
 // The recovery package checks it and moves the panel to phase 2; a refusal
@@ -87,6 +102,9 @@ func (h *handler) recoveryMode(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		evidence, err = recovery.EvidenceReport(r.Context(), tx)
+		if err == nil && evidence != nil {
+			evidence.Checks, err = recovery.Progress(r.Context(), tx, mark.RestoreID)
+		}
 		return err
 	})
 	if err != nil {

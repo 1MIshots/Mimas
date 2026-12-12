@@ -238,7 +238,7 @@ func TestTheDatabaseGuardsTheEpochAdvance(t *testing.T) {
 	if epoch, phase := state(t, app); epoch != 1 || phase != 1 {
 		t.Fatalf("the panel changed: epoch %d phase %d", epoch, phase)
 	}
-	if signed, err := recovery.PendingAdvance(testCtx(t), app); err != nil || signed != "" {
+	if signed, err := recovery.PendingAdvance(testCtx(t), app, "00000000-0000-4000-8000-000000000001"); err != nil || signed != "" {
 		t.Fatalf("pending in phase 1: %q %v", signed, err)
 	}
 	if _, err := app.Exec(testCtx(t), `SELECT mimas.recovery_accept_advance('`+markRestore+`', repeat('ab', 32), 1, 5, repeat('b', 32),
@@ -247,13 +247,13 @@ func TestTheDatabaseGuardsTheEpochAdvance(t *testing.T) {
 	}
 	// In phase 2 the accepted file is what a node behind the panel gets;
 	// after the mode, nothing.
-	if signed, err := recovery.PendingAdvance(testCtx(t), app); err != nil || signed != "the signed file" {
+	if signed, err := recovery.PendingAdvance(testCtx(t), app, "00000000-0000-4000-8000-000000000001"); err != nil || signed != "the signed file" {
 		t.Fatalf("pending in phase 2: %q %v", signed, err)
 	}
 	if _, err := owner.Exec(testCtx(t), `DELETE FROM mimas.recovery_mode`); err != nil {
 		t.Fatal(err)
 	}
-	if signed, err := recovery.PendingAdvance(testCtx(t), app); err != nil || signed != "" {
+	if signed, err := recovery.PendingAdvance(testCtx(t), app, "00000000-0000-4000-8000-000000000001"); err != nil || signed != "" {
 		t.Fatalf("pending after the mode: %q %v", signed, err)
 	}
 	// A later restore does not hand out the advance of this one.
@@ -261,7 +261,7 @@ func TestTheDatabaseGuardsTheEpochAdvance(t *testing.T) {
 		VALUES (gen_random_uuid(), repeat('ab', 32), now())`); err != nil {
 		t.Fatal(err)
 	}
-	if signed, err := recovery.PendingAdvance(testCtx(t), app); err != nil || signed != "" {
+	if signed, err := recovery.PendingAdvance(testCtx(t), app, "00000000-0000-4000-8000-000000000001"); err != nil || signed != "" {
 		t.Fatalf("pending in a later restore: %q %v", signed, err)
 	}
 }

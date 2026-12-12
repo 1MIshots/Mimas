@@ -20,9 +20,9 @@ var (
 	ErrNotActive = errors.New("the panel is not in recovery mode: there is nothing to reconcile")
 	// ErrTooEarly: a node is declared unreachable in phase 2 only, after the
 	// EpochAdvance is accepted (ADR-0024 п. 7).
-	ErrTooEarly = errors.New("a node is declared unreachable in phase 2 only, after the EpochAdvance is accepted")
+	ErrTooEarly = errors.New("the panel must first accept the EpochAdvance")
 	// ErrInvalid: the request is malformed.
-	ErrInvalid = errors.New("invalid declaration")
+	ErrInvalid = errors.New("invalid recovery request")
 	// ErrNoNode: there is no such node.
 	ErrNoNode = errors.New("not found: no such node")
 )
@@ -71,6 +71,11 @@ func DeclareUnreachable(ctx context.Context, db audit.Beginner, nodeID, adminID,
 		return d, fmt.Errorf("%w: reason must be 1-%d characters", ErrInvalid, MaxReason)
 	}
 	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		// Serialize with recovery_finish before reading the mark. An
+		// in-flight declaration must not commit after the mode has ended.
+		if _, err := tx.Exec(ctx, `SELECT epoch FROM mimas.control_epoch FOR SHARE`); err != nil {
+			return err
+		}
 		var phase int
 		err := tx.QueryRow(ctx, `SELECT restore_id::text, phase FROM mimas.recovery_mode`).Scan(&d.RestoreID, &phase)
 		if errors.Is(err, pgx.ErrNoRows) {

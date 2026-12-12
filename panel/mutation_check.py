@@ -56,6 +56,9 @@ MIGRATION15 = "../../migrations/00015_login_throttle_key.sql"  # relative to a p
 # These packages need PostgreSQL; without MIMAS_TEST_DATABASE_URL their cases are skipped, not caught.
 NEEDS_DATABASE = {SCHEMA, E2E, AUTH, API, ENT, NODES, CONTROL, CMD, STATE, USAGE, LEASES, AUDIT, CRYPTO, BACKUP, ALERTS, RECOVERY}
 CASES = [
+    ("A2 lifecycle: startup honors the configured audit retention", E2E, MAIN,
+     "go purgeAudit(purgeCtx, pool, cfg.AuditRetentionDays, logger, time.Hour)",
+     "go purgeAudit(purgeCtx, pool, 365, logger, time.Hour)", "TestA2Lifecycle"),
     # A2 step 9и: an old hello from a reconciled node gets no signed advance.
     ("A2 restore drill: no advance on stale hello after exit", E2E, "../internal/recovery/advance.go",
      "SELECT pending_restore FROM mimas.nodes WHERE id = $1",

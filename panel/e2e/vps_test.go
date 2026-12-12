@@ -4,7 +4,6 @@ package e2e
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"crypto/sha256"
 	_ "embed"
@@ -18,29 +17,10 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"filippo.io/age"
-	"github.com/1mishots/mimas/panel/internal/backup"
 )
 
 //go:embed testdata/restore-host.sh
 var drillScript string
-
-type drillSetup struct {
-	Public     []byte
-	Recipients []string
-}
-type drillCopy struct {
-	Panel, Digest string
-	Archive       []byte
-	DBBytes       int64
-}
-type drillReturn struct {
-	Archive  []byte
-	Identity string
-}
-type drillChallenge struct{ Panel, Digest, Restore string }
-type drillResult struct{ RestoreMS, ReadyMS, AccessMS int64 }
 
 func sendDrill(t *testing.T, w io.Writer, msg any) {
 	t.Helper()
@@ -76,20 +56,8 @@ func TestRestoreOnVPS(t *testing.T) {
 	if os.Getenv("MIMAS_VPS_DRILL") != "mimas-test" {
 		t.Skip("requires explicit mimas-test opt-in")
 	}
-	dir := t.TempDir()
-	tool := buildCommand(t, "mimas-recovery")
-	key, pub := filepath.Join(dir, "recovery.key"), filepath.Join(dir, "recovery.pub")
-	recoveryTool(t, tool, "keygen", "-out", key, "-public-out", pub)
-	setup := drillSetup{Public: readDrillFile(t, pub)}
-	var identities []*age.X25519Identity
-	for range 2 {
-		id, err := age.GenerateX25519Identity()
-		if err != nil {
-			t.Fatal(err)
-		}
-		identities = append(identities, id)
-		setup.Recipients = append(setup.Recipients, id.Recipient().String())
-	}
+	op := newDrillOperator(t)
+	dir := op.dir
 	linux := func(name string, args ...string) []byte {
 		t.Helper()
 		path := filepath.Join(dir, name)
@@ -138,36 +106,20 @@ func TestRestoreOnVPS(t *testing.T) {
 		}
 	}
 	r := drillReader(out)
-	sendDrill(t, in, setup)
+	sendDrill(t, in, op.setup)
 	var copy drillCopy
 	readDrill(t, r, &copy)
-	if copy.DBBytes <= 0 || copy.Panel == "" || fmt.Sprintf("%x", sha256.Sum256(copy.Archive)) != copy.Digest {
-		t.Fatal("invalid source measurements or digest")
-	}
-	for i, id := range identities {
-		m, err := backup.Verify(t.Context(), bytes.NewReader(copy.Archive), []age.Identity{id}, copy.Digest, dir)
-		if err != nil || m.ControlEpoch != 1 || len(m.Nodes) != 2 || len(m.Parts) != 4 {
-			t.Fatalf("recipient %d: unexpected manifest or error %v", i+1, err)
-		}
-		t.Logf("recipient %d verified locally, schema %d, PostgreSQL %s", i+1, m.SchemaVersion, m.PostgreSQLVersion)
-	}
-	t.Logf("database %d bytes, encrypted archive %d bytes", copy.DBBytes, len(copy.Archive))
+	op.store(copy)
 	sendDrill(t, in, copy.Digest)
 	var status string
 	readDrill(t, r, &status)
 	if status != "source stopped" {
 		t.Fatal("no confirmation of source shutdown")
 	}
-	sendDrill(t, in, drillReturn{copy.Archive, identities[0].String()})
+	sendDrill(t, in, op.retrieve())
 	var ask drillChallenge
 	readDrill(t, r, &ask)
-	if ask.Panel != copy.Panel || ask.Digest != copy.Digest || ask.Restore == "" {
-		t.Fatal("unexpected signing request")
-	}
-	signed := filepath.Join(dir, "advance.json")
-	recoveryTool(t, tool, "sign", "-key", key, "-panel-id", copy.Panel, "-restore-id", ask.Restore, "-backup-sha256", copy.Digest, "-from-epoch", "1", "-to-epoch", "5", "-reason", "A2 isolated rehearsal", "-out", signed)
-	keyCommand(t, tool, "verify", "-public-key", pub, "-in", signed)
-	sendDrill(t, in, string(readDrillFile(t, signed)))
+	sendDrill(t, in, op.sign(ask))
 	in.Close()
 	var result drillResult
 	readDrill(t, r, &result)

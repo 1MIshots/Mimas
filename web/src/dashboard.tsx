@@ -26,8 +26,9 @@ async function allNodes(): Promise<{ nodes: Node[]; truncated: boolean }> {
   return { nodes, truncated: true };
 }
 
-export function DashboardScreen({ role, onAddNode, onOpenNodes }: {
+export function DashboardScreen({ role, alertRevision, onAddNode, onOpenNodes }: {
   role: Role;
+  alertRevision: number;
   onAddNode: () => void;
   onOpenNodes: () => void;
 }) {
@@ -35,7 +36,7 @@ export function DashboardScreen({ role, onAddNode, onOpenNodes }: {
   return (
     <>
       <ScreenTitle>{t("nav.dashboard")}</ScreenTitle>
-      <Attention role={role} />
+      <Attention key={alertRevision} role={role} />
       <NodeSummary role={role} onAddNode={onAddNode} onOpenNodes={onOpenNodes} />
     </>
   );

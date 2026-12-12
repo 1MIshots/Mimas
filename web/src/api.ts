@@ -205,10 +205,17 @@ export type Unreachable = {
 };
 export type Declaration = Unreachable & { declared: boolean; already: boolean; node_id: string; restore_id: string };
 /** Older panels omit unreachable. Only an explicit null means the action is available. */
-export type NodeEvidence = { node_id: string; name: string; evidence: ReportedEvidence | null; unreachable?: Unreachable | null };
+export type NodeEvidence = { node_id: string; name: string; evidence: ReportedEvidence | null; unreachable?: Unreachable | null; reconciled?: boolean };
+export type RecoveryChecks = {
+  epoch_ready: boolean;
+  pending_nodes: number;
+  pending_rights: number;
+  pending_integrations: number;
+};
 /** What the nodes reported after the restore (A2 step 9в); at most 1024 nodes are listed, the counts cover all. */
 export type EvidenceReport = {
   restore_id: string;
+  checks?: RecoveryChecks;
   panel_epoch: number;
   max_epoch: number;
   nodes_total: number;
@@ -307,6 +314,8 @@ export const api = {
   access: (id: string) => call<AccessPage>("GET", `/api/v1/nodes/${encodeURIComponent(id)}/access`),
   alerts: () => call<AlertPage>("GET", "/api/v1/alerts"),
   recoveryMode: () => call<RecoveryMode>("GET", "/api/v1/recovery-mode"),
+  finishRecovery: (restoreId: string) =>
+    call<{ finished: boolean; restore_id: string }>("POST", "/api/v1/recovery-mode/finish", { restore_id: restoreId }),
   declareUnreachable: (id: string, reason: string) =>
     call<Declaration>("POST", `/api/v1/nodes/${encodeURIComponent(id)}/declare-unreachable`, { reason }),
   advanceEpoch: (signed: string) =>

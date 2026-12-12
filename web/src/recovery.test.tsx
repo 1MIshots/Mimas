@@ -266,11 +266,139 @@ function openDeclaration() {
     fireEvent.click(form.getByRole("button", { name: "Подтвердить недоступность" }));
   };
 }
-async function confirmDeclaration() {
+async function enterTotp() {
   const box = within(await screen.findByRole("region", { name: "Подтвердите действие" }));
   fireEvent.change(box.getByLabelText(/Код из приложения-аутентификатора/), { target: { value: "123456" } });
   fireEvent.click(box.getByRole("button", { name: "Подтвердить и продолжить" }));
 }
+
+const finishPath = "/api/v1/recovery-mode/finish";
+const ready = { epoch_ready: true, pending_nodes: 0, pending_rights: 0, pending_integrations: 0 };
+const checked = (checks: unknown = ready, restoreId = mark.restore_id, reportId = restoreId): Reply => ({
+  status: 200, body: {
+    recovery_mode: { ...mark, phase: 2, restore_id: restoreId },
+    evidence: { ...evidence, restore_id: reportId, panel_epoch: 5, max_epoch: 5, checks,
+      nodes: [{ ...evidence.nodes[0], reconciled: true }, { ...silent, unreachable: declaration, reconciled: false }] },
+  },
+});
+const finished = { status: 200, body: { finished: true, restore_id: mark.restore_id } };
+const inactive = { status: 200, body: { recovery_mode: null, evidence: null } };
+async function openChecks(modes: Reply[], responses: Reply[] = [finished], role = "administrator") {
+  const panel = fakePanel(nodesPanel(role, {
+    ...card(eu2, null),
+    "GET /api/v1/recovery-mode": modes,
+    [`POST ${finishPath}`]: responses,
+    "POST /api/v1/sessions/current/confirmation": [{ status: 200, body: { confirmed_until: "2099-01-01T09:05:00Z" } }],
+  }));
+  render(<App />);
+  await signIn();
+  await screen.findByRole("region", { name: "Условия завершения" });
+  return panel;
+}
+const finishButton = () => screen.getByRole<HTMLButtonElement>("button", { name: "Завершить восстановление" });
+function acceptFinish() {
+  fireEvent.click(finishButton());
+  fireEvent.click(screen.getByRole("button", { name: "Подтвердить завершение" }));
+}
+
+describe("finishing recovery", () => {
+  it("shows all four checks to every role but never offers the action outside phase two or to a non-admin", async () => {
+    for (const role of ["operator", "read_only", "administrator"]) {
+      await openChecks([role === "administrator" ? withEvidence({ ...evidence, checks: ready }) : checked()], [], role);
+      const region = within(screen.getByRole("region", { name: "Условия завершения" }));
+      expect(region.getAllByRole("listitem")).toHaveLength(4);
+      expect(region.queryByRole("button", { name: "Завершить восстановление" })).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("uses totals from the server and blocks on each condition, missing data or a mismatched report", async () => {
+    const panel = await openChecks([
+      checked({ ...ready, pending_nodes: 12 }), checked({ ...ready, pending_rights: 5 }),
+      checked({ ...ready, pending_integrations: 2 }), checked({ ...ready, epoch_ready: false }),
+      checked({ ...ready, pending_rights: null }), checked(ready, mark.restore_id, eu1.id), phase2, checked(),
+    ]);
+    for (const text of [/Осталось 12/, /Осталось 5/, /Осталось 2/, /Ожидается/, /полный отчёт/, /полный отчёт/, /полный отчёт/]) {
+      await screen.findByText(text);
+      expect(finishButton().disabled).toBe(true);
+      fireEvent.click(screen.getByRole("button", { name: "Обновить условия" }));
+    }
+    await screen.findAllByText(/Готово/);
+    expect(finishButton().disabled).toBe(false);
+    fireEvent.click(finishButton());
+    screen.getByText(/Недоступные ноды останутся изолированными/);
+    fireEvent.click(screen.getByRole("button", { name: "Отмена" }));
+    expect(panel.last("POST", finishPath)).toBeUndefined();
+  });
+
+  it("confirms by TOTP, repeats the same restore id and reloads the banner and dashboard alerts", async () => {
+    const panel = await openChecks([checked(), checked(), checked(), inactive], [confirmRequired, finished]);
+    acceptFinish();
+    await screen.findByRole("region", { name: "Подтвердите действие" });
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Подтвердить завершение" }).disabled).toBe(true);
+    const result = await axe.run(document.body, { rules: { "color-contrast": { enabled: false } } });
+    expect(result.violations.map((v) => v.id)).toEqual([]);
+    await enterTotp();
+    await screen.findByText(/Восстановление завершено/);
+    const posts = panel.sent.filter((s) => s.path === finishPath);
+    expect(posts.map((s) => s.body)).toEqual([{ restore_id: mark.restore_id }, { restore_id: mark.restore_id }]);
+    expect(posts[0].headers["X-Mimas-CSRF"]).toBe("csrf-full");
+    expect(panel.sent.filter((s) => s.path.startsWith("/api/v1/alerts"))).toHaveLength(2);
+    expect(screen.queryByRole("region", { name: "Режим восстановления" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Закрыть сообщение" }));
+    expect(screen.queryByText(/Восстановление завершено/)).toBeNull();
+  });
+
+  it("refuses a different restore or new blockers during TOTP and does not retry the POST", async () => {
+    for (const changed of [checked(ready, eu1.id), checked({ ...ready, pending_nodes: 1 }), inactive]) {
+      const panel = await openChecks([checked(), checked(), changed], [confirmRequired, finished]);
+      acceptFinish();
+      await enterTotp();
+      await screen.findByText(/Состояние восстановления изменилось/);
+      expect(panel.sent.filter((s) => s.path === finishPath)).toHaveLength(1);
+      cleanup();
+    }
+  });
+
+  it("refreshes on conflict and never reports success for a wrong receipt or a still active restore", async () => {
+    for (const [response, next] of [
+      [{ status: 409, body: errorBody("recovery_incomplete", "Не готово", "Not ready") }, checked({ ...ready, pending_rights: 3 })],
+      [{ status: 200, body: { ...finished.body, restore_id: eu1.id } }, inactive],
+      [{ status: 200, body: { ...finished.body, finished: false } }, inactive],
+      [finished, checked()],
+    ] as const) {
+      const panel = await openChecks([checked(), checked(), next], [response]);
+      acceptFinish();
+      await screen.findByText(/Состояние восстановления изменилось/);
+      expect(screen.queryByText(/Восстановление завершено/)).toBeNull();
+      expect(panel.sent.filter((s) => s.path === "/api/v1/recovery-mode")).toHaveLength(3);
+      if (response.status === 409) expect(finishButton().disabled).toBe(true);
+      cleanup();
+    }
+  });
+
+  it("does not submit after a failed preflight and never treats a failed refresh as a success", async () => {
+    const failed = { status: 500, body: errorBody("internal", "Отчёт недоступен.", "Report unavailable.") };
+    const panel = await openChecks([checked(), failed, checked(), failed]);
+    acceptFinish();
+    await screen.findByText("Отчёт недоступен.");
+    expect(panel.last("POST", finishPath)).toBeUndefined();
+    fireEvent.click(screen.getByRole("button", { name: "Подтвердить завершение" }));
+    await screen.findByText(/Не удалось проверить, стоит ли панель/);
+    expect(panel.sent.filter((s) => s.path === finishPath)).toHaveLength(1);
+    expect(screen.queryByText(/Восстановление завершено/)).toBeNull();
+  });
+
+  it("removes the open node's recovery section after the server confirms the exit", async () => {
+    await openChecks([checked(), checked(), checked(), inactive]);
+    await openCard(eu2.name);
+    await screen.findByText(/Нода объявлена недоступной и не препятствует/);
+    acceptFinish();
+    await screen.findByText(/Восстановление завершено/);
+    expect(screen.queryByRole("region", { name: "Сведения после восстановления" })).toBeNull();
+    screen.getByRole("heading", { name: eu2.name, level: 1 });
+  });
+});
 
 describe("declaring a silent node unreachable", () => {
   it("uses the new phase on the open card after an epoch advance in the banner", async () => {
@@ -341,7 +469,7 @@ describe("declaring a silent node unreachable", () => {
   it("confirms by TOTP, retries the same request and shows the actual lease deadline and usage impact", async () => {
     const { panel, region } = await openSilent("administrator", [report()], [confirmRequired, success()]);
     openDeclaration()(`  ${declaration.reason}  `);
-    await confirmDeclaration();
+    await enterTotp();
     await region.findByText("Недоступность ноды подтверждена.");
     const calls = panel.sent.filter((s) => s.method === "POST" && s.path === declarePath);
     expect(calls.map((s) => s.body)).toEqual([{ reason: declaration.reason }, { reason: declaration.reason }]);
@@ -376,7 +504,7 @@ describe("declaring a silent node unreachable", () => {
     for (const changed of [report({ ...silent, evidence: reported }), report(silent, "another-restore")]) {
       const { panel, region } = await openSilent("administrator", [report(), report(), report(), changed], [confirmRequired, success()]);
       openDeclaration()("Нет связи");
-      await confirmDeclaration();
+      await enterTotp();
       await region.findByText(/Данные восстановления изменились/);
       expect(panel.sent.filter((s) => s.path === declarePath)).toHaveLength(1);
       fireEvent.click(region.getByRole("button", { name: "Обновить" }));

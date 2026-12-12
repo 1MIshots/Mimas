@@ -5,6 +5,7 @@
 import { useState, type FormEvent } from "react";
 import { api, type EvidenceReport, type PendingRight, type RecoveryMark, type Role } from "./api";
 import { useConfirmed } from "./confirm";
+import { FinishRecovery } from "./finishRecovery";
 import { useLang, useT } from "./i18n";
 import { UnreachableNode } from "./unreachable";
 import { can, ErrorNote, Field, formatTime, LoadedView, More, Notice, UiError, useLoad, usePaged } from "./ui";
@@ -24,7 +25,15 @@ const MAX_REASON = 500;
 // The banner and the open card must agree on the restore and its phase,
 // including when an EpochAdvance is uploaded while the card is open.
 export function useRecovery(nodeId: string | null) {
-  return useLoad(() => api.recoveryMode(), [nodeId]);
+  type Result = "finished" | "changed" | null;
+  const [request, setRequest] = useState({ revision: 0, result: null as Result });
+  const [dismissed, setDismissed] = useState(0);
+  const { state } = useLoad(async () => ({ ...await api.recoveryMode(), request }), [nodeId, request]);
+  const refresh = (result: Result = null) => setRequest((prev) => ({ revision: prev.revision + 1, result }));
+  // Only announce a result once its follow-up GET has completed.
+  const outcome = state.kind === "ready" && state.data.request.revision > dismissed ? state.data.request.result : null;
+  return { state, reload: () => refresh(), refresh, alertRevision: request.revision, outcome,
+    dismiss: () => setDismissed(request.revision) };
 }
 export type Recovery = ReturnType<typeof useRecovery>;
 
@@ -40,13 +49,21 @@ export function RecoveryBanner({ role, recovery }: { role: Role; recovery: Recov
       </div>
     );
   }
-  if (state.kind !== "ready" || state.data.recovery_mode === null) {
-    return null;
-  }
+  if (state.kind !== "ready") return null;
+  const { outcome, dismiss } = recovery;
+  const message = outcome && (
+    <Notice>
+      {t(outcome === "finished" && state.data.recovery_mode === null && state.data.evidence === null
+        ? "finish.done" : "finish.changed")}{" "}
+      <button type="button" className="link" onClick={dismiss}>{t("finish.dismiss")}</button>
+    </Notice>
+  );
+  if (state.data.recovery_mode === null) return message;
   const mark = state.data.recovery_mode;
   const evidence = state.data.evidence;
   return (
-    <section aria-label={t("recovery.title")} className="note note-warn">
+    <section aria-label={t("recovery.title")} className="note note-warn recovery" key={mark.restore_id}>
+      {message}
       <p>{t("recovery.title")}</p>
       <p>{t("recovery.restored", { time: formatTime(lang, mark.backup_created_at) })}</p>
       <p>{t(mark.phase === 2 ? "recovery.phase2" : "recovery.phase1")}</p>
@@ -54,6 +71,7 @@ export function RecoveryBanner({ role, recovery }: { role: Role; recovery: Recov
       <p>{t("recovery.next")}</p>
       {evidence && mark.phase === 1 && can.advanceEpoch(role) && <UploadAdvance mark={mark} report={evidence} onAccepted={reload} />}
       <RightsToggle role={role} />
+      <FinishRecovery key={state.data.request.revision} mode={state.data} role={role} refresh={recovery.refresh} />
       <p className="muted">{t("recovery.id", { id: mark.restore_id })}</p>
       <p className="muted">{t("recovery.sha256", { sha: mark.backup_sha256 })}</p>
     </section>
@@ -148,6 +166,8 @@ export function NodeEvidence({ nodeId, role, recovery }: { nodeId: string; role:
   return (
     <section aria-labelledby="evidence-title" className="block">
       <h2 id="evidence-title">{t("evidence.title")}</h2>
+      {mark.phase === 2 && mark.restore_id === state.data.evidence.restore_id && typeof entry?.reconciled === "boolean" &&
+        <p>{t(entry.reconciled ? "finish.reconciled" : entry.unreachable ? "finish.isolated" : "finish.waiting")}</p>}
       {!entry ? (
         <p>{t("evidence.notListed")}</p>
       ) : !e ? (

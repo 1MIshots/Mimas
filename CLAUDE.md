@@ -63,7 +63,7 @@ VPS, сертификат Let's Encrypt тестового поддомена, �
 программе-маркеру `panel/tools/cookie_marker.py` на `localhost`,
 `panel/ADMIN-BROWSER-CHECK-REPORT.md`) слит (#100). По решению владельца
 от 2026-12-12 пропускаем проверку входа в Chrome и Edge. Результат есть
-только для Firefox. Дальше — шаг 11 на изолированном стенде по В7.
+только для Firefox.
 Шаг 8 разбит на части: 8а (отметка режима восстановления
 `mimas.recovery_mode`, миграция 24, запрет выдачи Access State, разрешений,
 команд и регистрации, `panel/RECOVERY-MODE-REPORT.md`) слит (#103); 8б
@@ -115,7 +115,11 @@ VPS, сертификат Let's Encrypt тестового поддомена, �
 в баннере) подготовлен в `codex/a2-finish-recovery-ui` поверх #125.
 9и — сквозная проверка и инструкция в `codex/a2-recovery-e2e` поверх
 #126. См. `panel/RECOVERY-E2E-REPORT.md` и `docs/runbooks/backups.md`.
-Локальный прогон не закрывает R5 на чистом VPS.
+Шаг 11 по В7 выполнен в `codex/a2-vps-restore-drill` поверх #127.
+Инструкция в `docs/runbooks/backups.md`, замеры и ограничения в
+`panel/VPS-RESTORE-REPORT.md`. Сохранить действующий прокси.
+R5 на чистом VPS остаётся открытым. Дальше — шаг 12, сквозной тест
+и итоговый отчёт A2.
 Владелец просит идти по этапам, небольшими PR. На тестовом VPS оставлена
 установка 10д (служба `mimas-panel`, база `mimas10d`, certbot).**
 Подробно и с таблицей веток — `docs/PROJECT_STATE.md`; как продолжить

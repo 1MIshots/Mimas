@@ -53,6 +53,7 @@ export function Shell({ me, onLogout, onEnded }: { me: WhoAmI; onLogout: () => v
       <section aria-labelledby="screen-title" key={view.page === "node" ? view.node.id : view.page}>
         {view.page === "dashboard" && (
           <DashboardScreen
+            alertRevision={recovery.alertRevision}
             role={me.role}
             onAddNode={() => setView({ page: "nodes", focusNew: true })}
             onOpenNodes={() => setView({ page: "nodes", focusNew: false })}

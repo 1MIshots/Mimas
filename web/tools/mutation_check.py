@@ -132,8 +132,8 @@ CASES = [
     ("the list is read again after revoking", "src/tokens.tsx", "      list.reload();\n    });", "    });", VITEST),
     # The recovery mode banner (ADR-0024 п. 3, step 8в).
     ("every page carries the recovery banner", "src/shell.tsx", "      <RecoveryBanner role={me.role} recovery={recovery} />\n", "", VITEST),
-    ("the recovery mark is shown", "src/recovery.tsx", 'state.kind !== "ready" || state.data.recovery_mode === null',
-     'state.kind !== "ready" || true', VITEST),
+    ("the recovery mark is shown", "src/recovery.tsx", "if (state.data.recovery_mode === null) return message;",
+     "return message;", VITEST),
     ("a failed recovery check is shown", "src/recovery.tsx", 'if (state.kind === "failed") {', "if (false) {", VITEST),
     ("the phase of the recovery is named", "src/recovery.tsx", "mark.phase === 2 ?", "false ?", VITEST),
     # What the nodes reported after the restore (A2 step 9в-2).
@@ -196,6 +196,24 @@ CASES = [
      "formatTime(lang, record.declared_at)", VITEST),
     ("the original declaration is shown on repeat", "src/unreachable.tsx", "result.already ?", "false ?", VITEST),
     ("TOTP fields are distinct across actions", "src/confirm.tsx", "const id = useId();", 'const id = "shared";', VITEST),
+    # Finishing recovery (A2 step 9з-2).
+    ("finish: admin only", "src/ui.tsx", 'finishRecovery: (role: Role) => role === "administrator",',
+     "finishRecovery: () => true,", VITEST),
+    ("finish: phase two only", "src/finishRecovery.tsx", "mark.phase === 2 && ", "", VITEST),
+    ("finish: matched evidence", "src/finishRecovery.tsx", "report?.restore_id !== id ||", "", VITEST),
+    ("finish: accepted epoch", "src/finishRecovery.tsx", "&& c.epoch_ready;", ";", VITEST),
+    ("finish: all nodes", "src/finishRecovery.tsx", " && c.pending_nodes === 0", "", VITEST),
+    ("finish: all rights", "src/finishRecovery.tsx", " && c.pending_rights === 0", "", VITEST),
+    ("finish: integration completion", "src/finishRecovery.tsx", " && c.pending_integrations === 0", "", VITEST),
+    ("finish: recheck on TOTP retry", "src/finishRecovery.tsx", "!checksFor(await api.recoveryMode(), id)?.ready",
+     "false", VITEST),
+    ("finish: original restore id", "src/api.ts", '"/api/v1/recovery-mode/finish", { restore_id: restoreId }',
+     '"/api/v1/recovery-mode/finish", {}', VITEST),
+    ("finish: receipt id", "src/finishRecovery.tsx", " && reply.restore_id === id", "", VITEST),
+    ("finish: positive receipt", "src/finishRecovery.tsx", "reply.finished === true && ", "", VITEST),
+    ("finish: verify mode cleared", "src/recovery.tsx",
+     " && state.data.recovery_mode === null && state.data.evidence === null", "", VITEST),
+    ("finish: refresh dashboard", "src/dashboard.tsx", " key={alertRevision}", "", VITEST),
 ]
 
 

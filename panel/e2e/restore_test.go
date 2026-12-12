@@ -34,7 +34,7 @@ func readDrillFile(t *testing.T, name string) []byte {
 	return data
 }
 
-func drillConfig(t *testing.T, d dbtest.Database, listen, control, public string, recipients ...string) string {
+func drillConfig(t *testing.T, d dbtest.Database, listen, control, public string, admin map[string]string, recipients ...string) string {
 	t.Helper()
 	dir := t.TempDir()
 	app, owner := connectionFiles(t, dir, d)
@@ -46,6 +46,9 @@ func drillConfig(t *testing.T, d dbtest.Database, listen, control, public string
 		"control": map[string]any{"listen": control, "ca_key_file": filepath.Join(dir, "ca.key"),
 			"ca_cert_file": filepath.Join(dir, "ca.crt"), "server_names": []string{"127.0.0.1"}},
 		"backup": map[string]any{"directory": dir, "recipients": recipients},
+	}
+	if admin != nil {
+		settings["admin"] = admin
 	}
 	data, err := json.Marshal(settings)
 	if err != nil {
@@ -181,7 +184,7 @@ func TestRecoveryFromTheSameBackupTwice(t *testing.T) {
 	}
 	listen, control := freePort(t), freePort(t)
 	config := func(d dbtest.Database) string {
-		return drillConfig(t, d, listen, control, public, identity.Recipient().String(), spare.Recipient().String())
+		return drillConfig(t, d, listen, control, public, nil, identity.Recipient().String(), spare.Recipient().String())
 	}
 	cfg := config(source)
 	keyCommand(t, binary, "init-keys", "-out", filepath.Join(filepath.Dir(cfg), "kek"))

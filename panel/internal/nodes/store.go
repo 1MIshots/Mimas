@@ -308,11 +308,10 @@ func (s *Store) Guard(cert *x509.Certificate) Guard {
 	}
 }
 
-// PendingAdvance returns the signed EpochAdvance accepted for the current
-// restore while the panel is in phase 2 of recovery mode, or "": a node
-// behind the panel gets it with the refusal (ADR-0024 п. 4, A2 step 9д).
-func (s *Store) PendingAdvance(ctx context.Context) (string, error) {
-	return recovery.PendingAdvance(ctx, s.pool)
+// After exit only an isolated node can still receive its signed advance.
+// A newer restore always supersedes any isolation marker from a backup.
+func (s *Store) PendingAdvance(ctx context.Context, nodeID string) (string, error) {
+	return recovery.PendingAdvance(ctx, s.pool, nodeID)
 }
 
 func compareEpochs(node, panel int64) error {

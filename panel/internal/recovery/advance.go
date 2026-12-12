@@ -73,15 +73,14 @@ func accept(ctx context.Context, db audit.Beginner, key ed25519.PublicKey, panel
 	return a, err
 }
 
-// PendingAdvance returns the signed file of the EpochAdvance accepted for
-// the current restore, or "" (A2 step 9д): a node still at the old epoch
-// gets it, and only it, and checks it itself. An advance is accepted in the
-// transaction that moves the restore to phase 2, so one exists exactly in
-// phase 2; an advance of an earlier restore is never handed out.
-func PendingAdvance(ctx context.Context, q Querier) (string, error) {
+// PendingAdvance serves the signed file in phase 2, then only to nodes
+// still isolated after exit. A new restore supersedes all previous files.
+func PendingAdvance(ctx context.Context, q Querier, nodeID string) (string, error) {
 	var signed string
-	err := q.QueryRow(ctx, `SELECT coalesce(a.signed, '') FROM mimas.recovery_mode m
-		JOIN mimas.epoch_advances a ON a.restore_id = m.restore_id`).Scan(&signed)
+	err := q.QueryRow(ctx, `WITH m AS (SELECT coalesce((SELECT restore_id FROM mimas.recovery_mode),
+		(SELECT pending_restore FROM mimas.nodes WHERE id = $1)) AS restore_id)
+		SELECT coalesce(a.signed, '') FROM m JOIN mimas.control_epoch c ON true
+		JOIN mimas.epoch_advances a ON a.restore_id = m.restore_id AND a.to_epoch = c.epoch`, nodeID).Scan(&signed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}

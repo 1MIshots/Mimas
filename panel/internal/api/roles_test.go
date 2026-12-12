@@ -63,6 +63,7 @@ var wantMatrix = map[string]want{
 	"GET /api/v1/audit":                                     all,
 	"GET /api/v1/alerts":                                    all,
 	"GET /api/v1/recovery-mode":                             all,
+	"POST /api/v1/recovery-mode/finish":                     with(adminOnly, func(w *want) { w.confirm = true }),
 	"GET /api/v1/recovery-mode/rights":                      all,
 	"POST /api/v1/recovery-mode/rights/{id}/confirm":        with(adminOnly, func(w *want) { w.confirm = true }),
 	"POST /api/v1/alerts/{id}/acknowledge":                  adminOnly,

@@ -83,8 +83,8 @@ func (e Evidence) Validate() error {
 }
 
 // RecordEvidence records a node's evidence in tx while the panel is in
-// recovery mode, for the current restore; outside the mode it records
-// nothing. For each value the highest one the node reported for this
+// recovery mode, or for a still isolated node returning at the new
+// epoch after exit. For each value the highest one the node reported for this
 // restore is kept: a node that later reports less (an older disk) does not
 // lower what is known. Evidence of another restore is dropped first.
 func RecordEvidence(ctx context.Context, tx pgx.Tx, nodeID string, epoch int64, e Evidence) error {
@@ -96,6 +96,11 @@ func RecordEvidence(ctx context.Context, tx pgx.Tx, nodeID string, epoch int64, 
 	}
 	var restore string
 	err := tx.QueryRow(ctx, `SELECT restore_id::text FROM mimas.recovery_mode`).Scan(&restore)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = tx.QueryRow(ctx, `SELECT pending_restore::text FROM mimas.nodes n
+			JOIN mimas.control_epoch c ON c.epoch = n.control_epoch
+			WHERE n.id = $1 AND c.epoch = $2 AND pending_restore IS NOT NULL`, nodeID, epoch).Scan(&restore)
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -165,8 +170,9 @@ func renumberAccess(ctx context.Context, tx pgx.Tx, nodeID string, e Evidence) e
 	type instance struct {
 		id, name, hash string
 		seq            int64
+		unpulled       bool
 	}
-	rows, err := tx.Query(ctx, `SELECT s.engine_instance_id::text, i.name, s.hash, s.seq FROM mimas.access_states s
+	rows, err := tx.Query(ctx, `SELECT s.engine_instance_id::text, i.name, s.hash, s.seq, s.recovery_snapshot IS NOT DISTINCT FROM 0 FROM mimas.access_states s
 		JOIN mimas.engine_instances i ON i.id = s.engine_instance_id WHERE i.node_id = $1
 		ORDER BY s.engine_instance_id FOR UPDATE OF s`, nodeID)
 	if err != nil {
@@ -174,15 +180,17 @@ func renumberAccess(ctx context.Context, tx pgx.Tx, nodeID string, e Evidence) e
 	}
 	instances, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (instance, error) {
 		var i instance
-		return i, row.Scan(&i.id, &i.name, &i.hash, &i.seq)
+		return i, row.Scan(&i.id, &i.name, &i.hash, &i.seq, &i.unpulled)
 	})
 	if err != nil {
 		return err
 	}
 	for _, i := range instances {
 		a, ok := reported[i.name]
-		if !ok || a.Version < i.seq || (a.Version == i.seq && a.Hash == i.hash) {
-			continue // the node is behind or at the panel's own version
+		// A late node can already hold the number prepared at exit.
+		// Before its first pull it needs a strictly newer snapshot too.
+		if !ok || a.Version < i.seq || (a.Version == i.seq && a.Hash == i.hash && !i.unpulled) {
+			continue
 		}
 		to := a.Version + 1
 		if _, err := tx.Exec(ctx, `UPDATE mimas.access_states SET seq = $2, base_seq = $2, base_hash = hash
@@ -247,7 +255,8 @@ type Reader interface {
 // Report is the evidence collected for the current restore, shown to the
 // administrator before the EpochAdvance is signed (ADR-0024 п. 4, п. 8).
 type Report struct {
-	RestoreID string `json:"restore_id"`
+	Checks    *Checks `json:"checks,omitempty"`
+	RestoreID string  `json:"restore_id"`
 	// PanelEpoch is the panel's control epoch (the copy's until an
 	// EpochAdvance is accepted); MaxEpoch the highest of it and every epoch a
 	// node reported. A new epoch must be above MaxEpoch.
@@ -261,9 +270,10 @@ type Report struct {
 // NodeEvidence is one node of the report; Evidence is nil for a node that
 // has not reported in this restore.
 type NodeEvidence struct {
-	NodeID   string            `json:"node_id"`
-	Name     string            `json:"name"`
-	Evidence *ReportedEvidence `json:"evidence"`
+	Reconciled bool              `json:"reconciled"`
+	NodeID     string            `json:"node_id"`
+	Name       string            `json:"name"`
+	Evidence   *ReportedEvidence `json:"evidence"`
 	// Unreachable is the node's declaration in this restore (A2 step 9ж), nil
 	// when it was not declared unreachable.
 	Unreachable *Unreachable `json:"unreachable"`
@@ -292,10 +302,11 @@ func EvidenceReport(ctx context.Context, q Reader) (*Report, error) {
 		return nil, err
 	}
 	rows, err := q.Query(ctx, `SELECT n.id::text, n.name, v.control_epoch, v.command_seq, v.usage_counter_epoch, v.usage_seq, v.reported_at,
-			u.reason, u.declared_by::text, u.declared_at, u.leases_until, u.uncertain_rights
+			u.reason, u.declared_by::text, u.declared_at, u.leases_until, u.uncertain_rights,
+			($3 AND mimas.recovery_node_ready($1, n.id))
 		FROM mimas.nodes n LEFT JOIN mimas.node_evidence v ON v.node_id = n.id AND v.restore_id = $1
 			LEFT JOIN mimas.unreachable_nodes u ON u.node_id = n.id AND u.restore_id = $1
-		ORDER BY n.name LIMIT $2`, mark.RestoreID, MaxReportNodes)
+		ORDER BY n.name LIMIT $2`, mark.RestoreID, MaxReportNodes, mark.Phase == 2)
 	if err != nil {
 		return nil, err
 	}
@@ -307,7 +318,7 @@ func EvidenceReport(ctx context.Context, q Reader) (*Report, error) {
 		var reason, declaredBy *string
 		var uncertain *int
 		if err := rows.Scan(&n.NodeID, &n.Name, &epoch, &command, &usageEpoch, &usageSeq, &at,
-			&reason, &declaredBy, &declaredAt, &leasesUntil, &uncertain); err != nil {
+			&reason, &declaredBy, &declaredAt, &leasesUntil, &uncertain, &n.Reconciled); err != nil {
 			rows.Close()
 			return nil, err
 		}

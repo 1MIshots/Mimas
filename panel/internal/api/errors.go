@@ -192,10 +192,14 @@ var (
 		"Укажите recovery_public_key_file в настройках и перезапустите панель.",
 		"Set recovery_public_key_file in the settings and restart the panel.")
 	codeEpochNotAdvanced = define("epoch_not_advanced", http.StatusConflict,
-		"Объявить ноду недоступной можно только после того, как панель примет EpochAdvance.",
-		"A node can be declared unreachable only after the panel accepts the EpochAdvance.",
+		"Для этого действия панель должна принять EpochAdvance.",
+		"The panel must accept the EpochAdvance before this action.",
 		"Загрузите подписанную EpochAdvance (этап 2), дождитесь нод, которые ещё могут ответить, и повторите.",
 		"Upload the signed EpochAdvance (phase 2), wait for the nodes that may still answer and try again.")
+	codeRecoveryIncomplete = define("recovery_incomplete", http.StatusConflict,
+		"Сверка нод или прав ещё не завершена.", "Node or rights reconciliation is incomplete.",
+		"Проверьте evidence.checks в GET /api/v1/recovery-mode и завершите сверку.",
+		"Check evidence.checks in GET /api/v1/recovery-mode and finish reconciliation.")
 	codeUsernameTaken = define("username_taken", http.StatusConflict,
 		"Учётная запись с таким именем уже есть.", "An account with this username already exists.",
 		"Выберите другое имя.", "Choose another username.")
@@ -353,7 +357,9 @@ func classify(w http.ResponseWriter, err error) (*apiError, string) {
 		return codeNotInRecovery, err.Error()
 	case errors.Is(err, recovery.ErrTooEarly):
 		return codeEpochNotAdvanced, err.Error()
-	case errors.Is(err, entitlements.ErrRestoreMismatch):
+	case errors.Is(err, recovery.ErrIncomplete):
+		return codeRecoveryIncomplete, err.Error()
+	case errors.Is(err, entitlements.ErrRestoreMismatch), errors.Is(err, recovery.ErrMismatch):
 		return codeRestoreMismatch, err.Error()
 	case errors.Is(err, entitlements.ErrTooEarly):
 		return codeReconcileTooEarly, err.Error()

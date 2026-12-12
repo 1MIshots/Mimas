@@ -5,8 +5,8 @@
 //
 // The mark is one row of mimas.recovery_mode. Only restore, working as the
 // owner of the schema, writes it, in the transaction that brings back the
-// data; the application role may only read it, so neither a request nor a
-// restart of the panel can lift it.
+// data. The application cannot delete it directly. Only the owner's
+// recovery_finish function can lift it after all checks pass.
 package recovery
 
 import (

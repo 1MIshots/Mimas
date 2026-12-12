@@ -266,7 +266,7 @@ func (h *handler) node(next func(http.ResponseWriter, *http.Request, string)) ht
 // the node checks the signature with the key it pinned at enrollment.
 func (h *handler) failNode(w http.ResponseWriter, r *http.Request, operation string, err error) {
 	if errors.Is(err, nodes.ErrEpochBehind) {
-		signed, perr := h.store.PendingAdvance(r.Context())
+		signed, perr := h.store.PendingAdvance(r.Context(), audit.ActorFrom(r.Context()).ID)
 		if perr != nil {
 			h.fail(w, operation, perr)
 			return

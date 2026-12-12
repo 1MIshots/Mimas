@@ -107,6 +107,9 @@ func (s *Store) Issue(ctx context.Context, guard Guard, nodeID, instance string,
 		if err := recovery.Refuse(ctx, tx); err != nil {
 			return err
 		}
+		if err := recovery.RefusePending(ctx, tx, nodeID); err != nil {
+			return err
+		}
 		if err := tx.QueryRow(ctx, `SELECT epoch FROM mimas.control_epoch`).Scan(&reply.Epoch); err != nil {
 			return err
 		}
@@ -120,6 +123,7 @@ func (s *Store) Issue(ctx context.Context, guard Guard, nodeID, instance string,
 			var granted bool
 			err := tx.QueryRow(ctx, `SELECT e.state, e.version, e.valid_until, EXISTS (SELECT 1 FROM mimas.access_entries a
 				JOIN mimas.engine_instances i ON i.id = a.engine_instance_id
+				JOIN mimas.access_states s ON s.engine_instance_id = i.id AND s.recovery_snapshot IS NULL
 				WHERE i.node_id = $2 AND i.name = $3 AND a.entitlement_id = e.id AND a.entry IS NOT NULL)
 				FROM mimas.entitlements e WHERE e.id = $1 FOR SHARE OF e`, r.EntitlementID, nodeID, instance).
 				Scan(&state, &version, &validUntil, &granted)

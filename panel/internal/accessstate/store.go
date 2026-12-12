@@ -230,8 +230,9 @@ func (s *Store) Ensure(ctx context.Context, guard Guard, nodeID string) error {
 			return err
 		}
 		hash := set.Hash()
-		if _, err := tx.Exec(ctx, `INSERT INTO mimas.access_states (engine_instance_id, seq, hash, base_seq, base_hash)
-			VALUES ($1, 1, $2, 1, $2)`, instance, hash); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO mimas.access_states (engine_instance_id, seq, hash, base_seq, base_hash, recovery_snapshot)
+			SELECT $1, 1, $2, 1, $2, CASE WHEN pending_restore IS NOT NULL THEN 0 END
+			FROM mimas.nodes WHERE id = $3`, instance, hash, nodeID); err != nil {
 			return err
 		}
 		for _, e := range set.Entries() {
@@ -269,19 +270,20 @@ type Reply struct {
 }
 
 type state struct {
+	snapshot           *int64
 	instance           string
 	seq, base, applied int64
 	hash, baseHash     string
 }
 
-// locate locks the state of a node's instance: FOR SHARE to read a
-// consistent version (a change waits), FOR UPDATE to record a confirmation.
-func locate(ctx context.Context, tx pgx.Tx, nodeID, name, mode string) (state, error) {
+// Both a recovery pull and its confirmation can write the instance.
+// Take the write lock up front to avoid concurrent lock upgrades.
+func locate(ctx context.Context, tx pgx.Tx, nodeID, name string) (state, error) {
 	var st state
-	err := tx.QueryRow(ctx, `SELECT s.engine_instance_id, s.seq, s.hash, s.base_seq, s.base_hash, s.applied_seq
+	err := tx.QueryRow(ctx, `SELECT s.engine_instance_id, s.seq, s.hash, s.base_seq, s.base_hash, s.applied_seq, s.recovery_snapshot
 		FROM mimas.access_states s JOIN mimas.engine_instances i ON i.id = s.engine_instance_id
-		WHERE i.node_id = $1 AND i.name = $2 FOR `+mode+` OF s`, nodeID, name).
-		Scan(&st.instance, &st.seq, &st.hash, &st.base, &st.baseHash, &st.applied)
+		WHERE i.node_id = $1 AND i.name = $2 FOR UPDATE OF s`, nodeID, name).
+		Scan(&st.instance, &st.seq, &st.hash, &st.base, &st.baseHash, &st.applied, &st.snapshot)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return state{}, ErrNotFound
 	}
@@ -342,7 +344,10 @@ func (s *Store) Pull(ctx context.Context, guard Guard, nodeID, name string, seq 
 		if err := tx.QueryRow(ctx, `SELECT epoch FROM mimas.control_epoch`).Scan(&r.Epoch); err != nil {
 			return err
 		}
-		st, err := locate(ctx, tx, nodeID, name, "SHARE")
+		if _, err := recovery.AllowSnapshot(ctx, tx, nodeID); err != nil {
+			return err
+		}
+		st, err := locate(ctx, tx, nodeID, name)
 		if err != nil {
 			return err
 		}
@@ -355,8 +360,13 @@ func (s *Store) Pull(ctx context.Context, guard Guard, nodeID, name string, seq 
 			return err
 		}
 		switch {
-		case seq == 0 || !ok || known != hash:
+		case st.snapshot != nil || seq == 0 || !ok || known != hash:
 			r.Mode = ModeSnapshot
+			if st.snapshot != nil && *st.snapshot != st.seq {
+				if _, err := tx.Exec(ctx, `UPDATE mimas.access_states SET recovery_snapshot = seq WHERE engine_instance_id = $1`, st.instance); err != nil {
+					return err
+				}
+			}
 			rows, err := tx.Query(ctx, `SELECT entry FROM mimas.access_entries WHERE engine_instance_id = $1 AND entry IS NOT NULL
 				ORDER BY entitlement_id`, st.instance)
 			if err != nil {
@@ -412,7 +422,11 @@ func (s *Store) Applied(ctx context.Context, guard Guard, nodeID, name string, s
 		if err := check(ctx, tx, guard); err != nil {
 			return err
 		}
-		st, err := locate(ctx, tx, nodeID, name, "UPDATE")
+		returning, err := recovery.AllowSnapshot(ctx, tx, nodeID)
+		if err != nil {
+			return err
+		}
+		st, err := locate(ctx, tx, nodeID, name)
 		if err != nil {
 			return err
 		}
@@ -427,11 +441,18 @@ func (s *Store) Applied(ctx context.Context, guard Guard, nodeID, name string, s
 			return ErrStale
 		case known != hash:
 			return ErrHashMismatch
+		case st.snapshot != nil && (*st.snapshot != seq || st.seq != seq):
+			return ErrStale
 		case seq <= st.applied:
 			return nil
 		}
-		_, err = tx.Exec(ctx, `UPDATE mimas.access_states SET applied_seq = $2, applied_hash = $3, applied_at = now()
+		_, err = tx.Exec(ctx, `UPDATE mimas.access_states SET applied_seq = $2, applied_hash = $3, applied_at = now(), recovery_snapshot = NULL
 			WHERE engine_instance_id = $1`, st.instance, seq, hash)
+		if err == nil && returning {
+			_, err = tx.Exec(ctx, `UPDATE mimas.nodes SET pending_restore = NULL WHERE id = $1 AND NOT EXISTS (
+				SELECT 1 FROM mimas.engine_instances i JOIN mimas.access_states s ON s.engine_instance_id = i.id
+				WHERE i.node_id = $1 AND s.recovery_snapshot IS NOT NULL)`, nodeID)
+		}
 		return err
 	})
 }

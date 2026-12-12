@@ -1,6 +1,6 @@
 # Передача работы: как продолжить Mimas в новой сессии
 
-Обновлено **2026-12-09**. Что сделано и что дальше —
+Обновлено **2026-12-12**. Что сделано и что дальше —
 [`PROJECT_STATE.md`](PROJECT_STATE.md). Здесь — как работать, чтобы не
 наступить на уже найденные грабли. История прежних передач —
 [`runbooks/development-handoff.md`](runbooks/development-handoff.md).
@@ -62,9 +62,10 @@
   `/api/v1/recovery-mode/rights…`, миграция 32) — ветка
   `feat/a2-admin-reconcile`) слит (#121). 9е-3 (`RightsToReconcile` в
   `web/src/recovery.tsx`) слит (#122). 9ж (`recovery/unreachable.go`,
-  `POST /api/v1/nodes/{id}/declare-unreachable`, миграция 33) — ветка
-  `feat/a2-declare-unreachable`. Следующее: 9ж-2 (кнопка в карточке ноды,
-  нужен Node — на VPS его нет) и 9з (выход из режима).
+  `POST /api/v1/nodes/{id}/declare-unreachable`, миграция 33) слит (#123).
+  9ж-2 (`web/src/unreachable.tsx`, кнопка и запись в карточке ноды)
+  подготовлен в `codex/a2-recovery-controls`, проверен локально на Windows.
+  Следующий шаг 9з — выход из режима по условиям ADR-0024 п. 7.
   Проверки без WSL: копия `~/mimas-claude-9zh` на тестовом VPS; памяти
   VPS (1 ГБ) не хватает на компиляцию SQLite, поэтому тесты пакета
   `panel/internal/usage` и `go vet` всех пакетов там не идут, а `-race`

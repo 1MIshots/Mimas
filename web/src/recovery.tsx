@@ -6,6 +6,7 @@ import { useState, type FormEvent } from "react";
 import { api, type EvidenceReport, type PendingRight, type RecoveryMark, type Role } from "./api";
 import { useConfirmed } from "./confirm";
 import { useLang, useT } from "./i18n";
+import { UnreachableNode } from "./unreachable";
 import { can, ErrorNote, Field, formatTime, LoadedView, More, Notice, UiError, useLoad, usePaged } from "./ui";
 
 /** The largest signed EpochAdvance (epochadvance.MaxSize). */
@@ -20,14 +21,22 @@ const RIGHTS_PAGE = 100;
 /** The longest reason of a hand confirmation (entitlements.maxHandReason). */
 const MAX_REASON = 500;
 
-export function RecoveryBanner({ role }: { role: Role }) {
+// The banner and the open card must agree on the restore and its phase,
+// including when an EpochAdvance is uploaded while the card is open.
+export function useRecovery(nodeId: string | null) {
+  return useLoad(() => api.recoveryMode(), [nodeId]);
+}
+export type Recovery = ReturnType<typeof useRecovery>;
+
+export function RecoveryBanner({ role, recovery }: { role: Role; recovery: Recovery }) {
   const t = useT();
   const lang = useLang();
-  const { state, reload } = useLoad(api.recoveryMode, []);
+  const { state, reload } = recovery;
   if (state.kind === "failed") {
     return (
       <div className="note note-error" role="alert">
         <p>{t("recovery.failed")}</p>
+        <button type="button" onClick={reload}>{t("data.refresh")}</button>
       </div>
     );
   }
@@ -125,15 +134,16 @@ function UploadAdvance({ mark, report, onAccepted }: { mark: RecoveryMark; repor
 }
 
 /** NodeEvidence: a node card's section with what the node reported after the restore; nothing outside recovery mode. */
-export function NodeEvidence({ nodeId }: { nodeId: string }) {
+export function NodeEvidence({ nodeId, role, recovery }: { nodeId: string; role: Role; recovery: Recovery }) {
   const t = useT();
   const lang = useLang();
-  const { state } = useLoad(api.recoveryMode, []);
+  const { state, reload } = recovery;
   // A failed check is shown by the banner on the same page.
   if (state.kind !== "ready" || !state.data.recovery_mode || !state.data.evidence) {
     return null;
   }
   const entry = state.data.evidence.nodes.find((n) => n.node_id === nodeId);
+  const mark = state.data.recovery_mode;
   const e = entry?.evidence;
   return (
     <section aria-labelledby="evidence-title" className="block">
@@ -174,6 +184,9 @@ export function NodeEvidence({ nodeId }: { nodeId: string }) {
             </tbody>
           </table>
         </>
+      )}
+      {entry && mark.restore_id === state.data.evidence.restore_id && (
+        <UnreachableNode key={mark.restore_id} entry={entry} mark={mark} role={role} reload={reload} />
       )}
     </section>
   );

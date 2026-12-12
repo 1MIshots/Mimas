@@ -6,7 +6,7 @@ import { type Node, type WhoAmI } from "./api";
 import { DashboardScreen } from "./dashboard";
 import { useT } from "./i18n";
 import { NodeCard, NodesScreen } from "./nodes";
-import { RecoveryBanner } from "./recovery";
+import { RecoveryBanner, useRecovery } from "./recovery";
 import { SettingsScreen } from "./settings";
 import { UsersScreen } from "./users";
 
@@ -22,6 +22,7 @@ type Section = "dashboard" | "users" | "nodes" | "settings";
 export function Shell({ me, onLogout, onEnded }: { me: WhoAmI; onLogout: () => void; onEnded: () => void }) {
   const t = useT();
   const [view, setView] = useState<View>({ page: "dashboard" });
+  const recovery = useRecovery(view.page === "node" ? view.node.id : null);
   const section: Section = view.page === "node" ? "nodes" : view.page;
   const item = (key: Section, label: string, open: View) => (
     <li>
@@ -48,7 +49,7 @@ export function Shell({ me, onLogout, onEnded }: { me: WhoAmI; onLogout: () => v
           <button type="button" className="link" onClick={onLogout}>{t("shell.logout")}</button>
         </div>
       </div>
-      <RecoveryBanner role={me.role} />
+      <RecoveryBanner role={me.role} recovery={recovery} />
       <section aria-labelledby="screen-title" key={view.page === "node" ? view.node.id : view.page}>
         {view.page === "dashboard" && (
           <DashboardScreen
@@ -62,7 +63,7 @@ export function Shell({ me, onLogout, onEnded }: { me: WhoAmI; onLogout: () => v
           <NodesScreen role={me.role} focusNew={view.focusNew} onOpen={(node) => setView({ page: "node", node })} />
         )}
         {view.page === "node" && (
-          <NodeCard node={view.node} role={me.role} onBack={() => setView({ page: "nodes", focusNew: false })} />
+          <NodeCard node={view.node} role={me.role} recovery={recovery} onBack={() => setView({ page: "nodes", focusNew: false })} />
         )}
         {view.page === "settings" && <SettingsScreen me={me} onEnded={onEnded} />}
       </section>

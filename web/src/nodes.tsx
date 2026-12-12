@@ -7,7 +7,7 @@ import { api, type Node, type Role } from "./api";
 import { Freshness } from "./dashboard";
 import { useLang, useT } from "./i18n";
 import { nodeState } from "./nodeState";
-import { NodeEvidence } from "./recovery";
+import { NodeEvidence, type Recovery } from "./recovery";
 import { can, ErrorNote, formatTime, LoadedView, Notice, ScreenTitle, useLoad } from "./ui";
 
 export const LIST_PAGE = 100;
@@ -122,7 +122,7 @@ function NewNode({ focus, onCreated }: { focus: boolean; onCreated: (n: Node) =>
   );
 }
 
-export function NodeCard({ node, role, onBack }: { node: Node; role: Role; onBack: () => void }) {
+export function NodeCard({ node, role, recovery, onBack }: { node: Node; role: Role; recovery: Recovery; onBack: () => void }) {
   const t = useT();
   const lang = useLang();
   const cert = node.certificate;
@@ -158,7 +158,7 @@ export function NodeCard({ node, role, onBack }: { node: Node; role: Role; onBac
         <dd>{formatTime(lang, node.created_at)}</dd>
       </dl>
       {can.writeNodes(role) && <Enrollment nodeId={node.id} />}
-      <NodeEvidence nodeId={node.id} />
+      <NodeEvidence nodeId={node.id} role={role} recovery={recovery} />
       <AccessState nodeId={node.id} />
       <Queue nodeId={node.id} />
     </>

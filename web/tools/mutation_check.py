@@ -131,7 +131,7 @@ CASES = [
      "  useEffect(() => {\n    ref.current?.focus();\n  }, []);\n  return (\n    <h3", "  return (\n    <h3", VITEST),
     ("the list is read again after revoking", "src/tokens.tsx", "      list.reload();\n    });", "    });", VITEST),
     # The recovery mode banner (ADR-0024 п. 3, step 8в).
-    ("every page carries the recovery banner", "src/shell.tsx", "      <RecoveryBanner role={me.role} />\n", "", VITEST),
+    ("every page carries the recovery banner", "src/shell.tsx", "      <RecoveryBanner role={me.role} recovery={recovery} />\n", "", VITEST),
     ("the recovery mark is shown", "src/recovery.tsx", 'state.kind !== "ready" || state.data.recovery_mode === null',
      'state.kind !== "ready" || true', VITEST),
     ("a failed recovery check is shown", "src/recovery.tsx", 'if (state.kind === "failed") {', "if (false) {", VITEST),
@@ -142,7 +142,7 @@ CASES = [
     ("the silent nodes are named", "src/recovery.tsx", "silent.length > 0 &&", "false &&", VITEST),
     ("silent nodes beyond ten are counted", "src/recovery.tsx", "silent.length > SILENT_SHOWN\n", "false\n", VITEST),
     ("a reported node is not called silent", "src/recovery.tsx", "n.evidence === null", "true", VITEST),
-    ("a node card shows its evidence", "src/nodes.tsx", "      <NodeEvidence nodeId={node.id} />\n", "", VITEST),
+    ("a node card shows its evidence", "src/nodes.tsx", "      <NodeEvidence nodeId={node.id} role={role} recovery={recovery} />\n", "", VITEST),
     ("the card finds its own node", "src/recovery.tsx", "(n) => n.node_id === nodeId", "(n) => n.node_id !== nodeId", VITEST),
     ("a silent node is told from an unlisted one", "src/recovery.tsx", "      {!entry ? (", "      {false ? (", VITEST),
     ("no evidence section outside recovery mode", "src/recovery.tsx",
@@ -177,6 +177,25 @@ CASES = [
     ("a file is required", "src/recovery.tsx", "      if (!file) {\n        throw", "      if (false) {\n        throw", VITEST),
     ("a large file is refused before sending", "src/recovery.tsx", "if (file.size > MAX_ADVANCE_BYTES) {", "if (false) {", VITEST),
     ("phase 2 names the new epoch", "src/recovery.tsx", "        {phase === 2\n", "        {false\n", VITEST),
+    # Declaring a silent node unreachable (A2 step 9ж-2).
+    ("only Administrators declare a node unreachable", "src/ui.tsx",
+     'declareUnreachable: (role: Role) => role === "administrator",', "declareUnreachable: () => true,", VITEST),
+    ("only in phase two", "src/unreachable.tsx", "mark.phase !== 2 || ", "", VITEST),
+    ("a reporting node is not offered", "src/unreachable.tsx", "entry.evidence !== null || ", "", VITEST),
+    ("an older panel cannot declare", "src/unreachable.tsx", "entry.unreachable !== null", "false", VITEST),
+    ("a declaration needs a reason", "src/unreachable.tsx", "if (!why)", "if (false)", VITEST),
+    ("the declaration limit counts characters", "src/unreachable.tsx", "[...why].length", "why.length", VITEST),
+    ("a returned node stops the retry", "src/unreachable.tsx", "node?.evidence !== null || ", "", VITEST),
+    ("a different restore stops the retry", "src/unreachable.tsx",
+     "current.recovery_mode?.restore_id !== restoreId || current.recovery_mode.phase !== 2 ||\n          current.evidence?.restore_id !== restoreId || ",
+     "current.recovery_mode?.phase !== 2 || ", VITEST),
+    ("the trimmed reason is sent", "src/unreachable.tsx", "api.declareUnreachable(entry.node_id, why)",
+     "api.declareUnreachable(entry.node_id, reason)", VITEST),
+    ("the declaration belongs to this node", "src/unreachable.tsx", "reply.node_id !== entry.node_id || ", "", VITEST),
+    ("the deadline is the lease term", "src/unreachable.tsx", "formatTime(lang, record.leases_until)",
+     "formatTime(lang, record.declared_at)", VITEST),
+    ("the original declaration is shown on repeat", "src/unreachable.tsx", "result.already ?", "false ?", VITEST),
+    ("TOTP fields are distinct across actions", "src/confirm.tsx", "const id = useId();", 'const id = "shared";', VITEST),
 ]
 
 

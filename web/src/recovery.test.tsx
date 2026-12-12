@@ -228,6 +228,179 @@ const phase2: Reply = {
 const confirmRequired: Reply = {
   status: 403, body: errorBody("confirmation_required", "Нужно свежее подтверждение кодом TOTP.", "A fresh TOTP confirmation is required."),
 };
+
+// A2 step 9ж-2. The report and POST both carry the original declaration.
+const silent = { ...evidence.nodes[1], unreachable: null };
+const declaration = {
+  reason: "Нет связи с площадкой", declared_by: "admin-id", declared_at: "2026-12-10T09:00:00Z",
+  leases_until: "2026-12-10T10:00:00Z", uncertain_rights: 3,
+};
+const declarePath = `/api/v1/nodes/${eu2.id}/declare-unreachable`;
+const success = (changes = {}): Reply => ({
+  status: 200, body: { ...declaration, declared: true, already: false, node_id: eu2.id, restore_id: mark.restore_id, ...changes },
+});
+const report = (node: unknown = silent, restoreId = mark.restore_id): Reply => ({
+  status: 200, body: {
+    recovery_mode: { ...mark, phase: 2, restore_id: restoreId },
+    evidence: { ...evidence, restore_id: restoreId, panel_epoch: 5, max_epoch: 5, nodes: [evidence.nodes[0], node] },
+  },
+});
+async function openSilent(role = "administrator", modes = [report()], responses = [success()]) {
+  const panel = fakePanel(nodesPanel(role, {
+    ...card(eu2, null),
+    "GET /api/v1/recovery-mode": modes,
+    [`POST ${declarePath}`]: responses,
+    "POST /api/v1/sessions/current/confirmation": [{ status: 200, body: { confirmed_until: "2099-01-01T09:05:00Z" } }],
+  }));
+  render(<App />);
+  await signIn();
+  await openCard(eu2.name);
+  const region = within(await screen.findByRole("region", { name: "Сведения после восстановления" }));
+  return { panel, region };
+}
+function openDeclaration() {
+  fireEvent.click(screen.getByRole("button", { name: "Объявить ноду недоступной" }));
+  const form = within(screen.getByRole("form", { name: "Объявить ноду «eu-2» недоступной?" }));
+  return (reason: string) => {
+    fireEvent.change(form.getByLabelText("Причина"), { target: { value: reason } });
+    fireEvent.click(form.getByRole("button", { name: "Подтвердить недоступность" }));
+  };
+}
+async function confirmDeclaration() {
+  const box = within(await screen.findByRole("region", { name: "Подтвердите действие" }));
+  fireEvent.change(box.getByLabelText(/Код из приложения-аутентификатора/), { target: { value: "123456" } });
+  fireEvent.click(box.getByRole("button", { name: "Подтвердить и продолжить" }));
+}
+
+describe("declaring a silent node unreachable", () => {
+  it("uses the new phase on the open card after an epoch advance in the banner", async () => {
+    const first = withEvidence({ ...evidence, nodes: [silent] });
+    fakePanel(nodesPanel("administrator", {
+      ...card(eu2, null),
+      "GET /api/v1/recovery-mode": [first, first, report()],
+      "POST /api/v1/recovery-mode/epoch-advance": [{ status: 200, body: { recovery_mode: { ...mark, phase: 2 }, control_epoch: 5 } }],
+    }));
+    render(<App />);
+    await signIn();
+    await openCard(eu2.name);
+    const form = await screen.findByRole("region", { name: "Повышение эпохи" });
+    expect(screen.queryByRole("button", { name: "Объявить ноду недоступной" })).toBeNull();
+    chooseFile(form, signedFile);
+    fireEvent.click(within(form).getByRole("button", { name: "Загрузить" }));
+    await screen.findByText("Новая эпоха панели: 5.");
+    await screen.findByRole("button", { name: "Объявить ноду недоступной" });
+  });
+
+  it("keeps the node and rights TOTP fields distinct when both are open", async () => {
+    fakePanel(nodesPanel("administrator", {
+      ...handRoutes([pending([r1])], [confirmRequired]),
+      ...card(eu2, null),
+      "GET /api/v1/recovery-mode": [report()],
+      [`POST ${declarePath}`]: [confirmRequired],
+    }));
+    render(<App />);
+    await signIn();
+    await openCard(eu2.name);
+    const rights = await openRights();
+    fireEvent.click(await within(rights).findByRole("button", { name: "Подтвердить право billing/R1" }));
+    fireEvent.change(within(rights).getByLabelText("Причина"), { target: { value: "Проверено" } });
+    fireEvent.click(within(rights).getByRole("button", { name: "Подтвердить право" }));
+    await within(rights).findByRole("region", { name: "Подтвердите действие" });
+    openDeclaration()("Нет связи");
+    const details = within(screen.getByRole("region", { name: "Сведения после восстановления" }));
+    const nodeBox = await details.findByRole("region", { name: "Подтвердите действие" });
+    const code = /Код из приложения-аутентификатора/;
+    expect(within(nodeBox).getByLabelText(code).id).not.toBe(within(rights).getByLabelText(code).id);
+  });
+
+  it("only offers a listed silent node on a supporting panel in phase 2 to an Administrator", async () => {
+    for (const [role, mode] of [
+      ["operator", report()], ["read_only", report()], ["administrator", withEvidence({ ...evidence, nodes: [silent] })],
+      ["administrator", phase2], // no unreachable field on older panels
+      ["administrator", report({ ...silent, evidence: reported })], ["administrator", report(evidence.nodes[0])],
+    ] as const) {
+      const { region } = await openSilent(role, [mode]);
+      expect(region.queryByRole("button", { name: "Объявить ноду недоступной" })).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("warns, validates the trimmed reason and lets the administrator cancel without posting", async () => {
+    const { panel, region } = await openSilent();
+    const submit = openDeclaration();
+    region.getByText(/Старые разрешения могут действовать/);
+    submit("  ");
+    await region.findByText("Укажите, почему нода недоступна.");
+    submit("𐐀".repeat(501));
+    await region.findByText("Причина длиннее 500 символов.");
+    fireEvent.click(region.getByRole("button", { name: "Отмена" }));
+    expect(region.queryByRole("form")).toBeNull();
+    expect(panel.last("POST", declarePath)).toBeUndefined();
+  });
+
+  it("confirms by TOTP, retries the same request and shows the actual lease deadline and usage impact", async () => {
+    const { panel, region } = await openSilent("administrator", [report()], [confirmRequired, success()]);
+    openDeclaration()(`  ${declaration.reason}  `);
+    await confirmDeclaration();
+    await region.findByText("Недоступность ноды подтверждена.");
+    const calls = panel.sent.filter((s) => s.method === "POST" && s.path === declarePath);
+    expect(calls.map((s) => s.body)).toEqual([{ reason: declaration.reason }, { reason: declaration.reason }]);
+    expect(calls[1].headers["X-Mimas-CSRF"]).toBe("csrf-full");
+    region.getByText(/ID администратора admin-id/);
+    region.getByText(/Прав с неопределённым расходом на момент объявления — 3/);
+    region.getByText((s) => s.includes(formatTime("ru", declaration.leases_until)));
+    expect(region.queryByRole("form")).toBeNull();
+    const result = await axe.run(document.body, { rules: { "color-contrast": { enabled: false } } });
+    expect(result.violations.map((v) => v.id)).toEqual([]);
+  });
+
+  it("retains the original reason on an idempotent reply, with no lease", async () => {
+    const { region } = await openSilent("administrator", [report()], [success({ already: true, leases_until: null })]);
+    openDeclaration()("𐐀".repeat(500));
+    await region.findByText(/Сохранена исходная запись/);
+    region.getByText(/Нет связи с площадкой/);
+    region.getByText(/не было выданных разрешений/);
+  });
+
+  it("shows a past declaration to all roles, including after the node returns, without offering it again", async () => {
+    for (const role of ["administrator", "read_only"]) {
+      const { region } = await openSilent(role, [report({ ...silent, unreachable: declaration, evidence: role === "read_only" ? reported : null })]);
+      region.getByText(/Нет связи с площадкой/);
+      if (role === "read_only") region.getByText("№ 12");
+      expect(region.queryByRole("button", { name: "Объявить ноду недоступной" })).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("stops a stale TOTP retry on new evidence or a different restore", async () => {
+    for (const changed of [report({ ...silent, evidence: reported }), report(silent, "another-restore")]) {
+      const { panel, region } = await openSilent("administrator", [report(), report(), report(), changed], [confirmRequired, success()]);
+      openDeclaration()("Нет связи");
+      await confirmDeclaration();
+      await region.findByText(/Данные восстановления изменились/);
+      expect(panel.sent.filter((s) => s.path === declarePath)).toHaveLength(1);
+      fireEvent.click(region.getByRole("button", { name: "Обновить" }));
+      await screen.findByRole("region", { name: "Сведения после восстановления" });
+      expect(screen.queryByText(/Данные восстановления изменились/)).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("keeps the form after a server refusal and never attributes another node's reply to this card", async () => {
+    const { region } = await openSilent("administrator", [report()], [
+      { status: 409, body: errorBody("not_in_recovery", "Восстановление завершено.", "Recovery ended.") },
+      success({ node_id: eu1.id }),
+    ]);
+    const submit = openDeclaration();
+    submit("Нет связи");
+    await region.findByText("Восстановление завершено.");
+    expect((region.getByLabelText("Причина") as HTMLInputElement).value).toBe("Нет связи");
+    submit("Нет связи");
+    await region.findByText(/Данные восстановления изменились/);
+    expect(region.queryByText("Недоступность ноды подтверждена.")).toBeNull();
+  });
+});
+
 const uploadRoutes = (upload: Reply[], modes: Reply[] = [phase1, phase2]) => ({
   ...empty,
   "GET /api/v1/nodes": [{ status: 200, body: { nodes: [], ca_fingerprint: fingerprint, next_after: null } }],

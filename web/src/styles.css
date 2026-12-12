@@ -363,6 +363,10 @@ td {
   margin: 0 0 16px;
 }
 
+.declaration {
+  overflow-wrap: anywhere;
+}
+
 .facts dd {
   margin: 0;
 }

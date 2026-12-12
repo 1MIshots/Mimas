@@ -61,7 +61,9 @@ VPS, сертификат Let's Encrypt тестового поддомена, �
 в списке токенов, `panel/UI-TOKENS-REPORT.md`) слит (#99). 10д-2
 (сценарии 1 и 2 ADR-0026: вход паролем и TOTP в Firefox, cookie не уходит
 программе-маркеру `panel/tools/cookie_marker.py` на `localhost`,
-`panel/ADMIN-BROWSER-CHECK-REPORT.md`) слит (#100); Chrome и Edge не проверены.
+`panel/ADMIN-BROWSER-CHECK-REPORT.md`) слит (#100). По решению владельца
+от 2026-12-12 пропускаем проверку входа в Chrome и Edge. Результат есть
+только для Firefox. Дальше — шаг 11 на изолированном стенде по В7.
 Шаг 8 разбит на части: 8а (отметка режима восстановления
 `mimas.recovery_mode`, миграция 24, запрет выдачи Access State, разрешений,
 команд и регистрации, `panel/RECOVERY-MODE-REPORT.md`) слит (#103); 8б

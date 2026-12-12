@@ -2,7 +2,7 @@
 // (ADR-0023 п. 16): the operation is tried; if the panel answers 403
 // confirmation_required, the code is asked, the session confirmed, and the
 // same operation tried again. The panel decides what is dangerous.
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { api, ApiError } from "./api";
 import { useLang, useT } from "./i18n";
 import { ErrorNote, Field, Notice } from "./ui";
@@ -44,6 +44,8 @@ export function useConfirmed() {
 }
 
 function ConfirmBox({ why, onCancel, onConfirmed }: { why: ApiError; onCancel: () => void; onConfirmed: () => Promise<void> }) {
+  // The recovery banner and the node card may both be awaiting a code.
+  const id = useId();
   const t = useT();
   const lang = useLang();
   const [code, setCode] = useState("");
@@ -64,11 +66,11 @@ function ConfirmBox({ why, onCancel, onConfirmed }: { why: ApiError; onCancel: (
     await onConfirmed();
   };
   return (
-    <section aria-labelledby="confirm-title" className="note">
-      <h3 id="confirm-title">{t("confirm.title")}</h3>
+    <section aria-labelledby={id} className="note">
+      <h3 id={id}>{t("confirm.title")}</h3>
       {why.text && <Notice>{why.text[lang]}</Notice>}
       <form onSubmit={submit} aria-busy={busy}>
-        <Field id="confirm-code" label={t("second.code")} value={code} onChange={setCode} autoComplete="one-time-code"
+        <Field id={id + "-code"} label={t("second.code")} value={code} onChange={setCode} autoComplete="one-time-code"
           inputMode="numeric" />
         <ErrorNote error={error} />
         <button type="submit" disabled={busy}>{t("confirm.submit")}</button>{" "}

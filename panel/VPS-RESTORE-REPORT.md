@@ -73,8 +73,9 @@
   в одном отдельном кластере PostgreSQL. Применён обычный режим fsync.
 - [Запуск из PowerShell](../docs/runbooks/backups.md#автоматическая-репетиция-на-mimas-test).
   [Компьютер](e2e/vps_test.go), [запуск службы](e2e/testdata/restore-host.sh),
-  [сценарий на VPS](e2e/vps_worker_test.go). Без тега `vpsdrill` сценарий
-  исключён из сборки. Для SSH также требуется явная переменная окружения.
+  [обмен с VPS](e2e/vps_worker_test.go). С шага 12
+  [общий сценарий](e2e/a2_lifecycle_test.go) запускается и локально.
+  Для SSH требуются тег `vpsdrill` и явная переменная окружения.
 - Отдельно прошли локальный `TestRecoveryFromTheSameBackupTwice`,
   ShellCheck и `go vet -tags=vpsdrill ./panel/e2e` для Windows и Linux amd64.
 

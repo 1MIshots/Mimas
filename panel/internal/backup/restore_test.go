@@ -2,13 +2,11 @@ package backup
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -25,7 +23,6 @@ import (
 	"github.com/1mishots/mimas/panel/internal/pki"
 	"github.com/1mishots/mimas/panel/internal/recovery"
 	"github.com/1mishots/mimas/panel/internal/schema"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -133,59 +130,13 @@ func restoreFixture(t *testing.T) restoreSource {
 // clean host has it before restore.
 func emptyTarget(t *testing.T, d dbtest.Database, suffix string) (ownerURL, appURL string, pool *pgxpool.Pool) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	admin, err := pgx.Connect(ctx, dbtest.AdminURL(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer admin.Close(ctx)
-	name := d.Name + "_" + suffix
-	quoted, owner := pgx.Identifier{name}.Sanitize(), pgx.Identifier{d.OwnerRole}.Sanitize()
-	for _, sql := range []string{"CREATE DATABASE " + quoted, "GRANT CREATE ON DATABASE " + quoted + " TO " + owner} {
-		if _, err := admin.Exec(ctx, sql); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Cleanup(func() {
-		// DROP DATABASE forces a checkpoint; under WSL2 its fsync once took 36 s.
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		defer cancel()
-		conn, err := pgx.Connect(ctx, dbtest.AdminURL(t))
-		if err != nil {
-			t.Errorf("drop restore target: %v", err)
-			return
-		}
-		defer conn.Close(ctx)
-		if _, err := conn.Exec(ctx, "DROP DATABASE IF EXISTS "+quoted+" WITH (FORCE)"); err != nil {
-			t.Errorf("drop restore target: %v", err)
-		}
-	})
-	inDB, err := pgx.Connect(ctx, dbtest.InDatabase(t, name))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer inDB.Close(ctx)
-	if _, err := inDB.Exec(ctx, "GRANT CREATE ON SCHEMA public TO "+owner); err != nil {
-		t.Fatal(err)
-	}
-	ownerURL, appURL = withDatabase(t, d.OwnerURL, name), withDatabase(t, d.AppURL, name)
-	pool, err = db.Open(ctx, ownerURL)
+	target := dbtest.RestoreTarget(t, d, suffix)
+	pool, err := db.Open(t.Context(), target.OwnerURL)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	return ownerURL, appURL, pool
-}
-
-func withDatabase(t *testing.T, raw, name string) string {
-	t.Helper()
-	u, err := url.Parse(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	u.Path = "/" + name
-	return u.String()
+	return target.OwnerURL, target.AppURL, pool
 }
 
 func hostFiles(t *testing.T) (string, RestoreTarget) {

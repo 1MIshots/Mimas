@@ -195,6 +195,15 @@ func (a *Agent) Evidence() recovery.Evidence {
 		AccessStates: []recovery.AccessEvidence{state}}
 }
 
+// ReplayHello sends a previously captured hello without adopting an
+// advance or changing the test node's own epoch.
+func (a *Agent) ReplayHello(ctx context.Context, epoch int64, evidence recovery.Evidence) (int, refusal, error) {
+	var out refusal
+	status, err := a.post(ctx, "/v1/hello", map[string]any{"control_epoch": epoch, "protocol_versions": []int{1}, "agent_version": "testagent",
+		"command_kinds": []string{"ping"}, "evidence": evidence}, &out)
+	return status, out, err
+}
+
 // Hello declares the protocol and the command kinds and reports the
 // node's evidence.
 //
@@ -203,9 +212,7 @@ func (a *Agent) Evidence() recovery.Evidence {
 // says hello again at it.
 func (a *Agent) Hello(ctx context.Context) error {
 	for range 2 {
-		var out refusal
-		status, err := a.post(ctx, "/v1/hello", map[string]any{"control_epoch": a.Epoch(), "protocol_versions": []int{1}, "agent_version": "testagent",
-			"command_kinds": []string{"ping"}, "evidence": a.Evidence()}, &out)
+		status, out, err := a.ReplayHello(ctx, a.Epoch(), a.Evidence())
 		if err != nil || status == 200 {
 			return err
 		}

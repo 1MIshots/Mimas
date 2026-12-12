@@ -35,6 +35,11 @@ import (
 
 func build(t *testing.T) string {
 	t.Helper()
+	return buildCommand(t, "mimas-panel")
+}
+
+func buildCommand(t *testing.T, name string) string {
+	t.Helper()
 	goBin := os.Getenv("GO_BIN")
 	if goBin == "" {
 		goBin = "go"
@@ -44,8 +49,11 @@ func build(t *testing.T) string {
 		t.Fatal(err)
 	}
 	root := filepath.Dir(strings.TrimSpace(string(out)))
-	binary := filepath.Join(t.TempDir(), "mimas-panel")
-	cmd := exec.Command(goBin, "build", "-o", binary, "./panel/cmd/mimas-panel")
+	binary := filepath.Join(t.TempDir(), name)
+	if runtime.GOOS == "windows" {
+		binary += ".exe"
+	}
+	cmd := exec.Command(goBin, "build", "-o", binary, "./panel/cmd/"+name)
 	cmd.Dir = root
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, output)
@@ -91,6 +99,12 @@ func databaseFiles(t *testing.T, dir string, database dbtest.Database) (app, own
 	if err := panelcrypto.InitKeyFile(filepath.Join(dir, "kek")); err != nil {
 		t.Fatal(err)
 	}
+	return connectionFiles(t, dir, database)
+}
+
+// A restore needs the connection files but must never start with a KEK.
+func connectionFiles(t *testing.T, dir string, database dbtest.Database) (app, owner string) {
+	t.Helper()
 	app, owner = filepath.Join(dir, "database-url"), filepath.Join(dir, "migrate-database-url")
 	for file, url := range map[string]string{app: database.AppURL, owner: database.OwnerURL} {
 		if err := os.WriteFile(file, []byte(url+"\n"), 0o600); err != nil {
@@ -175,6 +189,15 @@ func (p *panel) ready(t *testing.T, listen string) {
 
 func (p *panel) stop(t *testing.T) {
 	t.Helper()
+	// Windows cannot deliver SIGTERM. Stop only the test child and wait
+	// for its listeners to close before restarting on the same addresses.
+	if runtime.GOOS == "windows" {
+		if err := p.cmd.Process.Kill(); err != nil {
+			t.Fatal(err)
+		}
+		<-p.exited
+		return
+	}
 	if err := p.cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}

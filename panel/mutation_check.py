@@ -56,6 +56,11 @@ MIGRATION15 = "../../migrations/00015_login_throttle_key.sql"  # relative to a p
 # These packages need PostgreSQL; without MIMAS_TEST_DATABASE_URL their cases are skipped, not caught.
 NEEDS_DATABASE = {SCHEMA, E2E, AUTH, API, ENT, NODES, CONTROL, CMD, STATE, USAGE, LEASES, AUDIT, CRYPTO, BACKUP, ALERTS, RECOVERY}
 CASES = [
+    # A2 step 9и: an old hello from a reconciled node gets no signed advance.
+    ("A2 restore drill: no advance on stale hello after exit", E2E, "../internal/recovery/advance.go",
+     "SELECT pending_restore FROM mimas.nodes WHERE id = $1",
+     "SELECT coalesce(pending_restore, (SELECT restore_id FROM mimas.epoch_advances ORDER BY to_epoch DESC LIMIT 1)) FROM mimas.nodes WHERE id = $1",
+     "TestRecoveryFromTheSameBackupTwice"),
     # A2 step 9з: the owner checks the transition; a returning node
     # remains isolated until its first new snapshot has been acknowledged.
     ("A2 finish: report identity", API, MIGRATION34,
@@ -2851,7 +2856,7 @@ CASES = [
      "in.ControlEpoch, in.AgentVersion, chosen, nil)",
      "TestHelloAtAnotherEpochIsEvidence"),
     ("A2 node evidence: the test agent sends it", CONTROL, "../testagent/agent.go",
-     "\"command_kinds\": []string{\"ping\"}, \"evidence\": a.Evidence()}",
+     "\"command_kinds\": []string{\"ping\"}, \"evidence\": evidence}",
      "\"command_kinds\": []string{\"ping\"}}",
      "TestHelloReportsEvidenceInRecoveryMode"),
     ("A2 node evidence: the agent reports its highest command", CONTROL, "../testagent/agent.go",
@@ -2992,8 +2997,8 @@ CASES = [
      "\t_ = adv.ToEpoch\n",
      "TestAgentTakesOnlyItsOwnSignedAdvance"),
     ("A2 epoch delivery: hello again at the new epoch", CONTROL, "../testagent/agent.go",
-     "\tfor range 2 {\n\t\tvar out refusal",
-     "\tfor range 1 {\n\t\tvar out refusal",
+     "\tfor range 2 {\n\t\tstatus, out, err := a.ReplayHello",
+     "\tfor range 1 {\n\t\tstatus, out, err := a.ReplayHello",
      "TestNodeTakesTheEpochAdvanceOnHello"),
     ("A2 epoch delivery: hello after a poll's advance", CONTROL, "../testagent/command.go",
      "\t\t\t\terr = a.Hello(ctx)\n",

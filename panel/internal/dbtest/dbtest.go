@@ -97,6 +97,34 @@ func InDatabase(t testing.TB, name string) string {
 	return withUser(t, AdminURL(t), name, "", "")
 }
 
+// RestoreTarget creates another disposable database with the original
+// owner's name and grants. pg_restore must restore the original ACLs.
+func RestoreTarget(t testing.TB, source Database, suffix string) Database {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	admin := connect(t, ctx, AdminURL(t))
+	defer admin.Close(ctx)
+	d := source
+	d.Name += "_" + suffix
+	quoted, owner := pgx.Identifier{d.Name}.Sanitize(), pgx.Identifier{d.OwnerRole}.Sanitize()
+	exec(t, ctx, admin, "create restore target", "CREATE DATABASE "+quoted)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		conn := connect(t, ctx, AdminURL(t))
+		defer conn.Close(ctx)
+		exec(t, ctx, conn, "drop restore target", "DROP DATABASE "+quoted+" WITH (FORCE)")
+	})
+	exec(t, ctx, admin, "allow schema creation", "GRANT CREATE ON DATABASE "+quoted+" TO "+owner)
+	inDB := connect(t, ctx, InDatabase(t, d.Name))
+	defer inDB.Close(ctx)
+	exec(t, ctx, inDB, "allow migration table", "GRANT CREATE ON SCHEMA public TO "+owner)
+	d.OwnerURL = withUser(t, source.OwnerURL, d.Name, "", "")
+	d.AppURL = withUser(t, source.AppURL, d.Name, "", "")
+	return d
+}
+
 // Fresh creates an empty database, an owner role allowed to create the
 // schema in it, and an application role in the group mimas_app; all three
 // are dropped at cleanup.

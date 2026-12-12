@@ -68,8 +68,11 @@
   9з — серверный выход по ADR-0024 п. 7, миграция 34, ветка
   `codex/a2-finish-recovery` (#125) поверх #124. 9з-2 — кнопка
   в баннере и список условий в `web/src/finishRecovery.tsx`, ветка
-  `codex/a2-finish-recovery-ui` поверх #125. Следующий шаг 9и — сквозные
-  сценарии восстановления. Контракт и ограничения описаны в
+  `codex/a2-finish-recovery-ui` (#126) поверх #125. 9и — сквозной тест
+  `TestRecoveryFromTheSameBackupTwice` и инструкция в `codex/a2-recovery-e2e`
+  поверх #126. [Отчёт о проверке](../panel/RECOVERY-E2E-REPORT.md).
+  На тестовом VPS ничего не меняли. Для R5 нужен чистый стенд.
+  Контракт и ограничения описаны в
   [отчёте](../panel/FINISH-RECOVERY-REPORT.md).
   Проверки без WSL: копия `~/mimas-claude-9zh` на тестовом VPS; памяти
   VPS (1 ГБ) не хватает на компиляцию SQLite, поэтому тесты пакета

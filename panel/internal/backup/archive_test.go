@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -481,8 +482,12 @@ func TestVerificationSpoolIsPrivateCiphertextAndAlwaysRemoved(t *testing.T) {
 				t.Fatalf("expected one ciphertext spool: %v", err)
 			}
 			info, err := files[0].Info()
-			if err != nil || info.Mode().Perm() != 0600 {
-				t.Fatalf("spool permissions: %v", err)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Windows reports the read-only attribute, not POSIX access bits.
+			if !info.Mode().IsRegular() || (runtime.GOOS != "windows" && info.Mode().Perm() != 0600) {
+				t.Fatalf("unexpected spool mode: %v", info.Mode())
 			}
 			value, err := os.ReadFile(temp + "/" + files[0].Name())
 			if err != nil {

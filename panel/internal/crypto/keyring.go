@@ -103,6 +103,10 @@ func Open(ctx context.Context, pool *pgxpool.Pool, kek Key) (*Ring, error) {
 			if count != 0 {
 				return ErrKey
 			}
+			provisioned, err := telegramDEKProvisioned(ctx, tx)
+			if err != nil || provisioned {
+				return ErrKey
+			}
 			present, err := hasEncryptedValues(ctx, tx)
 			if err != nil {
 				return err
@@ -124,6 +128,9 @@ func Open(ctx context.Context, pool *pgxpool.Pool, kek Key) (*Ring, error) {
 				if _, err := insertKey(ctx, tx, kek, purpose, 1); err != nil {
 					return err
 				}
+			}
+			if err := markTelegramDEKProvisioned(ctx, tx); err != nil {
+				return err
 			}
 			if err := audit.Record(ctx, tx, audit.Event{Action: "keyring.init", Details: map[string]any{"purposes": len(registryPurposes())}}); err != nil {
 				return err
@@ -161,12 +168,10 @@ func hasEncryptedValues(ctx context.Context, tx pgx.Tx) (bool, error) {
 }
 
 // addMissingPurposes gives an existing registry, after its KEK is verified,
-// version 1 of the one purpose a later release added (ADR-0028:
-// login-throttle). Every other purpose existed since the registry was
-// created: if it has no key now, the registry was damaged or restored
-// incompletely, and a new key would silently orphan its ciphertext (review
-// of #41), so the start is refused instead. Even login-throttle is created
-// only while nothing shows that it existed before.
+// version 1 of a purpose added by a later migration only when its own guards
+// prove this is its first provisioning. A missing previously provisioned
+// purpose is a damaged/incomplete registry, not grounds to issue a new key
+// over existing data (review of #41).
 func (r *Ring) addMissingPurposes(ctx context.Context, tx pgx.Tx) error {
 	if err := r.checkControl(ctx, tx); err != nil {
 		return err
@@ -175,6 +180,12 @@ func (r *Ring) addMissingPurposes(ctx context.Context, tx pgx.Tx) error {
 		var versions int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM mimas.encryption_keys WHERE purpose = $1`, purpose).Scan(&versions); err != nil {
 			return ErrKey
+		}
+		if purpose == keypurpose.BackupTelegramToken {
+			if err := r.addBackupTelegramPurpose(ctx, tx, versions); err != nil {
+				return err
+			}
+			continue
 		}
 		if versions != 0 {
 			continue
@@ -198,6 +209,53 @@ func (r *Ring) addMissingPurposes(ctx context.Context, tx pgx.Tx) error {
 		if err := audit.Record(ctx, tx, audit.Event{Action: "keyring.purpose.add", Details: map[string]any{"purpose": purpose}}); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// addBackupTelegramPurpose runs under the verified keyring's exclusive
+// transaction lock. The durable one-way marker distinguishes an upgrade
+// from losing all versions after provisioning, even if the token row is
+// absent. The key, marker and audit event commit atomically.
+func (r *Ring) addBackupTelegramPurpose(ctx context.Context, tx pgx.Tx, versions int) error {
+	provisioned, err := telegramDEKProvisioned(ctx, tx)
+	switch {
+	case err != nil:
+		return ErrKey
+	case provisioned && versions != 0:
+		return nil // readKeys verifies available versions and the writing key
+	case provisioned || versions != 0:
+		return fmt.Errorf("%w: backup Telegram key metadata is inconsistent; restore the protected key registry", ErrKey)
+	}
+	var present bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM mimas.backup_telegram_tokens)`).Scan(&present); err != nil {
+		return ErrKey
+	}
+	if present {
+		return fmt.Errorf("%w: backup Telegram ciphertext exists without its key; restore the protected key registry", ErrKey)
+	}
+	if _, err := insertKey(ctx, tx, r.kek, keypurpose.BackupTelegramToken, 1); err != nil {
+		return err
+	}
+	if err := markTelegramDEKProvisioned(ctx, tx); err != nil {
+		return err
+	}
+	return audit.Record(ctx, tx, audit.Event{Action: "keyring.purpose.add", Details: map[string]any{"purpose": keypurpose.BackupTelegramToken}})
+}
+
+func telegramDEKProvisioned(ctx context.Context, tx pgx.Tx) (bool, error) {
+	var provisioned bool
+	err := tx.QueryRow(ctx, `SELECT provisioned FROM mimas.backup_telegram_key_state WHERE singleton`).Scan(&provisioned)
+	if err != nil {
+		return false, ErrKey
+	}
+	return provisioned, nil
+}
+
+func markTelegramDEKProvisioned(ctx context.Context, tx pgx.Tx) error {
+	tag, err := tx.Exec(ctx, `UPDATE mimas.backup_telegram_key_state SET provisioned = true WHERE singleton AND NOT provisioned`)
+	if err != nil || tag.RowsAffected() != 1 {
+		return ErrKey
 	}
 	return nil
 }

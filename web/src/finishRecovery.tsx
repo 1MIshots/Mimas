@@ -1,6 +1,6 @@
 // A2 step 9з-2, ADR-0024 §§6–7. Only the server sees the full set of
 // nodes and rights. Never infer readiness from the visible pages.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type RecoveryMode, type Role } from "./api";
 import { useConfirmed } from "./confirm";
 import { useT } from "./i18n";
@@ -27,6 +27,17 @@ type Props = {
 export function FinishRecovery({ mode, role, refresh }: Props) {
   const t = useT();
   const [review, setReview] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const consequences = useRef<HTMLParagraphElement>(null);
+  const wasReviewing = useRef(false);
+  useEffect(() => {
+    // Replacing the opener otherwise leaves keyboard focus on the page
+    // body. Read the consequences first, and return only after a review
+    // was cancelled, never on the initial render or an async retry.
+    if (review) consequences.current?.focus();
+    else if (wasReviewing.current) opener.current?.focus();
+    wasReviewing.current = review;
+  }, [review]);
   const { attempt, box, error, busy } = useConfirmed();
   const mark = mode.recovery_mode;
   if (!mark) return null;
@@ -79,7 +90,7 @@ export function FinishRecovery({ mode, role, refresh }: Props) {
       {mark.phase === 2 && can.finishRecovery(role) && (
         review && checks?.ready ? (
           <div aria-busy={busy}>
-            <p id="finish-effect">{t("finish.effect")}</p>
+            <p id="finish-effect" ref={consequences} tabIndex={-1}>{t("finish.effect")}</p>
             <div className="finish-bar">
               <button type="button" disabled={locked} aria-describedby="finish-effect" onClick={submit}>{t("finish.confirm")}</button>
               <button type="button" className="link" disabled={locked} onClick={() => setReview(false)}>{t("confirm.cancel")}</button>
@@ -88,7 +99,7 @@ export function FinishRecovery({ mode, role, refresh }: Props) {
             <ErrorNote error={error} />
           </div>
         ) : (
-          <button type="button" disabled={!checks?.ready} onClick={() => setReview(true)}>{t("finish.open")}</button>
+          <button type="button" ref={opener} disabled={!checks?.ready} onClick={() => setReview(true)}>{t("finish.open")}</button>
         )
       )}
     </section>

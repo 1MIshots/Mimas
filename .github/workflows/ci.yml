@@ -217,12 +217,19 @@ jobs:
           MIMAS_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
           MIMAS_TEST_DATABASE_REQUIRED: '1'
         run: go test -race -count=1 -v $(go list ./panel/... | grep -v '/panel/e2e$')
-      - name: Deployment and restart test (alone; it restarts the shared PostgreSQL)
+      - name: Panel E2E (alone; deployment restarts the shared PostgreSQL)
+        shell: bash
         env:
           MIMAS_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
           MIMAS_TEST_DATABASE_REQUIRED: '1'
           MIMAS_TEST_RESTART_DB_CMD: docker restart ${{ job.services.postgres.id }}
-        run: go test -race -count=1 -v ./panel/e2e
+        run: |
+          set -o pipefail
+          go test -race -count=1 -json ./panel/e2e | python3 .github/ci/check_a2_e2e.py || {
+            status=("${PIPESTATUS[@]}")
+            # Preserve Go's failure code even when the checker also fails.
+            exit "$(( status[0] != 0 ? status[0] : status[1] ))"
+          }
       - name: Panel mutations (all on a full run, the touched ones on a pull request)
         env:
           MIMAS_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable

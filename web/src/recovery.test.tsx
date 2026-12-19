@@ -349,6 +349,31 @@ describe("finishing recovery", () => {
     expect(screen.queryByText(/Восстановление завершено/)).toBeNull();
   });
 
+  it("moves keyboard focus to the consequences and restores it when cancelling the review", async () => {
+    const panel = await openChecks([checked()]);
+    const opener = finishButton();
+    expect(document.activeElement).not.toBe(opener);
+    opener.focus();
+    expect(document.activeElement).toBe(opener);
+    fireEvent.click(opener);
+    expect(document.activeElement).toBe(screen.getByText(/Недоступные ноды останутся изолированными/));
+    fireEvent.click(screen.getByRole("button", { name: "Отмена" }));
+    expect(document.activeElement).toBe(finishButton());
+    expect(panel.last("POST", finishPath)).toBeUndefined();
+  });
+
+  it("does not steal focus back to the consequences when a preflight fails", async () => {
+    const failed = { status: 500, body: errorBody("internal", "Отчёт недоступен.", "Report unavailable.") };
+    const panel = await openChecks([checked(), failed]);
+    fireEvent.click(finishButton());
+    const confirm = screen.getByRole<HTMLButtonElement>("button", { name: "Подтвердить завершение" });
+    confirm.focus();
+    fireEvent.click(confirm);
+    await screen.findByText("Отчёт недоступен.");
+    expect(document.activeElement).toBe(confirm);
+    expect(panel.last("POST", finishPath)).toBeUndefined();
+  });
+
   it("refuses a different restore or new blockers during TOTP and does not retry the POST", async () => {
     for (const changed of [checked(ready, eu1.id), checked({ ...ready, pending_nodes: 1 }), inactive]) {
       const panel = await openChecks([checked(), checked(), changed], [confirmRequired, finished]);

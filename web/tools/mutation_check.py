@@ -197,6 +197,10 @@ CASES = [
     ("the original declaration is shown on repeat", "src/unreachable.tsx", "result.already ?", "false ?", VITEST),
     ("TOTP fields are distinct across actions", "src/confirm.tsx", "const id = useId();", 'const id = "shared";', VITEST),
     # Finishing recovery (A2 step 9з-2).
+    ("finish: review takes keyboard focus", "src/finishRecovery.tsx", "if (review) consequences.current?.focus();",
+     "if (review) {}", VITEST),
+    ("finish: cancelling restores keyboard focus", "src/finishRecovery.tsx", "else if (wasReviewing.current) opener.current?.focus();",
+     "else if (wasReviewing.current) {}", VITEST),
     ("finish: admin only", "src/ui.tsx", 'finishRecovery: (role: Role) => role === "administrator",',
      "finishRecovery: () => true,", VITEST),
     ("finish: phase two only", "src/finishRecovery.tsx", "mark.phase === 2 && ", "", VITEST),

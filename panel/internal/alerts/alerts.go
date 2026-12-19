@@ -58,6 +58,9 @@ const (
 	// silent after a restore unreachable (ADR-0024 п. 7); the resource is the
 	// node.
 	CodeNodeUnreachable = "node.unreachable"
+	// CodeBackupDelivery: an optional backup delivery needs attention (ADR-0029).
+	// Use RaiseBackupDelivery rather than Raise to retain reason deduplication.
+	CodeBackupDelivery = "backup.delivery"
 )
 
 // Text is a message in Russian and English.
@@ -74,6 +77,13 @@ type kind struct {
 // catalog: every code an alert may have, with its severity, its text and
 // the next action. Raise refuses any other code.
 var catalog = map[string]kind{
+	CodeBackupDelivery: {
+		severity: SeverityWarning,
+		text: Text{RU: "Доставка резервной копии в Telegram требует внимания: проверьте причины в подробностях. Локальная копия не отменена.",
+			EN: "Backup delivery to Telegram needs attention: check the reasons in the details. The local backup has not been cancelled."},
+		next: Text{RU: "Проверьте настройку личного чата и состояние доставки. Если попытки исчерпаны или файл слишком велик, получите копию из независимого хранилища и сверьте SHA-256 с доверенным реестром. Не считайте потерю ответа подтверждением отсутствия отправки. Затем отметьте, что видели.",
+			EN: "Check the private-chat configuration and delivery status. If retries were exhausted or the file is too large, obtain the backup from independent storage and compare its SHA-256 with a trusted registry. A lost response does not prove that nothing was sent. Then mark it as seen."},
+	},
 	CodeAdminRecovered: {
 		severity: SeverityCritical,
 		text: Text{RU: "Доступ учётной записи восстановлен с сервера: пароль заменён, TOTP сброшен, все сессии закрыты.",
@@ -142,6 +152,12 @@ var (
 // resource) counts one more, takes the new details and is open again, even
 // if it was acknowledged.
 func Raise(ctx context.Context, tx pgx.Tx, a Alert) error {
+	// This catalog entry has an idempotent, reason-allowlisted writer. Do not
+	// let the generic occurrence-counting path bypass its privacy/duplication
+	// contract. Other catalog entries retain their existing semantics.
+	if a.Code == CodeBackupDelivery {
+		return ErrInvalid
+	}
 	k, ok := catalog[a.Code]
 	if !ok {
 		return fmt.Errorf("%w: unknown code %q", ErrInvalid, a.Code)

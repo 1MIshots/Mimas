@@ -18,7 +18,7 @@ func TestTelegramMigration35UpgradesWithoutSeedingCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 	applied, err := Migrate(ctx(t), d.OwnerURL)
-	if err != nil || len(applied) != 1 || applied[0] != 35 {
+	if err != nil || len(applied) != 2 || applied[0] != 35 || applied[1] != 36 {
 		t.Fatalf("migration result: %v, %v", applied, err)
 	}
 	var kept, tokens, keys, markers int

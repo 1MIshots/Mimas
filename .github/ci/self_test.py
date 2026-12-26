@@ -13,6 +13,8 @@ SUITES = (
     ("panel", (
         "test_mutation_select", "test_mutation_audit", "test_baseline_timing",
         "test_mutation_receipts", "test_receipt_contract_scenarios",
+        "test_mutation_partition", "test_mutation_metadata",
+        "test_mutation_partition_independent", "test_mutation_metadata_independent",
     )),
 )
 

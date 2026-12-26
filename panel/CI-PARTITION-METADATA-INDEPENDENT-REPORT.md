@@ -98,3 +98,14 @@ Non-PR пути пока сознательно остаются прежним�
 артефакта и не доказывает tested tree; будущий workflow обязан ограничить
 отправителей и независимо связать checkout. Локальные фикстуры эти внешние
 обязательства не закрывают. Native keyboard, NVDA, R22 и R5 здесь не проверялись.
+
+## Combined branch verification
+
+The four new implementation/independent test modules are registered explicitly
+in the existing `changes` job self-test entry point. On the combined local
+branch, the entry point ran **200 Panel tests**, and CI discovery ran **74
+CI tests**. Documentation check: **158 Markdown files, 0 problems**.
+The workflow file, actual case execution, runner and aggregate gate have not
+changed. The previous hosted Panel run 51729985279 was cancelled after 407
+of 1,118 reported cases; it remains incomplete. Neither the local tests nor
+the R22 evidence card establish hosted sharded CI or release acceptance.

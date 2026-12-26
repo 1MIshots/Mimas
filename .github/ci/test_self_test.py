@@ -138,7 +138,9 @@ class Wiring(unittest.TestCase):
     def test_manifest_explicitly_includes_panel_tooling(self):
         self.assertEqual(dict(self_test.SUITES)["panel"], (
             "test_mutation_select", "test_mutation_audit", "test_baseline_timing",
-            "test_mutation_receipts", "test_receipt_contract_scenarios"))
+            "test_mutation_receipts", "test_receipt_contract_scenarios",
+            "test_mutation_partition", "test_mutation_metadata",
+            "test_mutation_partition_independent", "test_mutation_metadata_independent"))
 
     def test_workflow_runs_the_entrypoint_before_planning_without_a_gate(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")

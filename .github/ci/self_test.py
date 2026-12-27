@@ -15,6 +15,7 @@ SUITES = (
         "test_mutation_receipts", "test_receipt_contract_scenarios",
         "test_mutation_partition", "test_mutation_metadata",
         "test_mutation_partition_independent", "test_mutation_metadata_independent",
+        "test_mutation_collect", "test_mutation_collect_independent",
     )),
 )
 

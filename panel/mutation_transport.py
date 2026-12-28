@@ -97,7 +97,7 @@ def _decode_receipt(raw, expanded_limit):
                     or raw[offset + 46:offset + size] != RECEIPT_NAME.encode("ascii")):
                 raise ValueError("invalid ZIP central directory framing")
             if (entry.header_offset != 0 or entry.filename != RECEIPT_NAME or entry.orig_filename != RECEIPT_NAME
-                    or entry.is_dir() or kind not in (0, stat.S_IFREG)
+                    or entry.is_dir() or entry.external_attr & 0x10 or kind not in (0, stat.S_IFREG)
                     or entry.flag_bits & ~(8 | 0x800 | 2 | 4)
                     or entry.flag_bits & (1 | 0x40) or entry.comment or entry.extra
                     or entry.extract_version >= 45
@@ -289,6 +289,9 @@ def collect(root, context, planner, provider, selector=None, max_groups=1):
         if result["plan"] != prepared["plan"]:
             raise ValueError("selector plan changed")
         transport.finish()
+        # The final provider callback is still external trusted code. Recheck
+        # after it as well; do not return success on a checkout it changed.
+        collector.verify_checkout(root, context["identity"], context["checkout_mode"])
         return result
     except Exception:
         # Never echo callback errors, service text, artifact contents or paths.

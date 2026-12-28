@@ -274,6 +274,15 @@ class Bounded(unittest.TestCase):
             return ['amber'] if len(calls)==1 else ['blue']
         with self.assertRaises(ValueError):self.run_collect(selector=selector)
 
+    def test_checkout_change_during_final_snapshot_refuses_success(self):
+        calls=[]
+        def mutate(path):
+            if path==self.run_path:
+                calls.append(path)
+                if len(calls)==2:(self.root/'readme').write_text('changed by final provider callback')
+        self.provider.hook=mutate
+        with self.assertRaises(ValueError):self.run_collect()
+
     def test_receipt_identity_cannot_replace_expected_context(self):
         bad=copy.deepcopy(self.raw_receipts[201]);bad['identity']['run_attempt']=2
         self.provider.values['/repos/fixture/project/actions/artifacts/201/zip']=zipped(bad)
@@ -294,6 +303,15 @@ class ReceiptArchives(unittest.TestCase):
                         {'extra':b'\x99\x00\x00\x00'}):
             with self.subTest(options=options):
                 with self.assertRaises(ValueError):transport.decode_receipt(zipped({},**options))
+
+    def test_dos_directory_flag_without_trailing_slash_is_refused(self):
+        output=io.BytesIO()
+        with zipfile.ZipFile(output,'w') as archive:
+            entry=zipfile.ZipInfo('receipt.json')
+            entry.create_system=0
+            entry.external_attr=0x10
+            archive.writestr(entry,b'{}')
+        with self.assertRaises(ValueError):transport.decode_receipt(output.getvalue())
 
     def test_raw_and_expanded_limits_are_separate(self):
         raw=zipped({'text':'a'*10000})

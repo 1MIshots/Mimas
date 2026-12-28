@@ -100,3 +100,14 @@ GitHub, ZIP настоящего сервиса и uploader provenance здес�
 Нет HTTP-запросов, credentials, Go/БД, production, workflow-правок,
 исполнения реальных mutation cases или публикации Actions. Разделённый
 реальный CI и общая приёмка релиза остаются неподтверждёнными.
+
+## Проверка объединённой ветки
+
+На объединённом локальном дереве оба новых transport-модуля явно включены
+в прежний self-test entry point: **322 Panel Python-теста, 100 CI
+Python-тестов, 165 Markdown-файлов** и diff-check PASS. CI discovery
+включает 26 тестов отдельного [кандидата setup](GO-SETUP-CANDIDATE-REPORT.md).
+Root независимо выполнил два локальных snapshot Go 1.27.4 и compare; cache
+restore между ними не проводился. Ни transport, ни setup contract не
+являются живой интеграцией Actions или доказательством завершения матрицы.
+Workflow/runner/aggregate gate не изменены.

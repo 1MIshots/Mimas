@@ -51,7 +51,21 @@
   пропуски schema/e2e, дубликаты, пустые и некорректные строки.
 - Настоящий Go 1.27.4 `go list` на этой базе: 31 пакет, partition —
   1 schema + 29 остальных + 1 отдельно запускаемый e2e.
+- Настоящий CLI entrypoint завершился с exit 0 на одноразовом PostgreSQL
+  18.7/Linux Dot Cloud: выбранные шесть прежних top-level тестов и один
+  integration-role subtest прошли с `-race -count=1 -v`, без пропусков
+  среди выбранных тестов. Использован `GOFLAGS=-run=...` **только для этого
+  ограниченного локального smoke**; в workflow фильтра нет. Schema
+  закончился до остальных 29 пакетов. Остальные пакеты скомпилированы,
+  но их невыбранные тесты не запускались: это **не полный suite**.
+  БД и роли синтетические; сервер остановлен, временный кластер удалён.
 - Документы: 171 Markdown, 0 проблем; `git diff --check`: PASS.
+
+Точный фильтр локального smoke:
+
+```text
+^Test(TheApplicationRolePassesTheCheck|ServeRefusesTheOwnerAndOverPrivilegedRoles|TelegramPostgresMarkerGrantsAndMonotonicProvisioning|TelegramPostgresVaultPersistsCiphertextAndRotatesExactReference|DeliveryMetadataIndependentStartsEmptyAndReopensExactPair|DeliveryMetadataIndependentClearPreventsCASABA)$/^the_integration_role
+```
 
 Новый hosted run, полный Panel suite и весь CI здесь не подтверждены.
 Никакие security mutants, ручной workflow dispatch, реальные архивы,

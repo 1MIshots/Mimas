@@ -17,6 +17,7 @@ SUITES = (
         "test_mutation_partition_independent", "test_mutation_metadata_independent",
         "test_mutation_collect", "test_mutation_collect_independent",
         "test_mutation_transport", "test_mutation_transport_independent",
+        "test_mutation_provider", "test_mutation_provider_independent",
     )),
 )
 

@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import panel_tests
@@ -134,6 +135,14 @@ sys.exit(code)
     def test_missing_go_fails_closed(self):
         (self.path / "go").unlink()
         self.assertNotEqual(self.run_script().returncode, 0)
+
+    def test_signalled_go_does_not_dispatch_other_partition(self):
+        results = [subprocess.CompletedProcess([], 0, self.env["INVENTORY"]),
+                   subprocess.CompletedProcess([], -15)]
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(
+                panel_tests.subprocess, "run", side_effect=results) as run:
+            self.assertNotEqual(panel_tests.main([]), 0)
+            self.assertEqual(run.call_count, 2)
 
     def test_workflow_uses_entrypoint_preserves_required_db_and_next_e2e(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()

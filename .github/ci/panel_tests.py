@@ -68,12 +68,17 @@ def main(argv=None):
         print(f"Panel tests: {label} ({len(packages)} packages)", flush=True)
         try:
             result = subprocess.run(["go", "test", *TEST_FLAGS, *packages], check=False)
+            if result.returncode < 0:
+                # If only the Go parent was killed, a test child might still
+                # exist. Do not start another partition in that uncertainty.
+                print("Panel tests: Go test was interrupted", file=sys.stderr)
+                return 1
             failed = failed or result.returncode != 0
         except OSError:
             print("Panel tests: Go test could not be started", file=sys.stderr)
             failed = True
         # Also run the other partition on failure for complete diagnostics.
-        # subprocess.run waits for exit: the two test binaries never overlap.
+        # subprocess.run waits for the Go command to exit before proceeding.
     return 1 if failed else 0
 
 

@@ -1,8 +1,8 @@
-"""Local preferred-toolchain candidate check, not an installed Actions gate.
+"""Preferred-toolchain snapshot check, also used by the draft Panel setup gate.
 
 Only an independently trusted, already installed Linux Go distribution may be
 probed. No installer, network provider, cache operation, Go build or workflow
-change is implemented here. Snapshot JSON establishes consistency, not origin.
+change is implemented by this module. Snapshot JSON establishes consistency, not origin.
 """
 
 import argparse

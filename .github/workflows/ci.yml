@@ -187,9 +187,30 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        id: panel_go
+        env:
+          # Resolve go.mod's toolchain directive before the action selects local.
+          GOTOOLCHAIN: ''
         with:
           go-version-file: go.mod
+          # Controlled setup candidate: no module/build-cache restore or save.
+          cache: false
+      - name: Verify direct preferred Go toolchain
+        shell: bash
+        env:
+          MIMAS_SETUP_GO_VERSION: ${{ steps.panel_go.outputs.go-version }}
+        run: |
+          set -euo pipefail
+          test "${GOTOOLCHAIN:-}" = local
+          test -n "${MIMAS_SETUP_GO_VERSION:-}"
+          go_root="${RUNNER_TOOL_CACHE:?}/go/${MIMAS_SETUP_GO_VERSION}/x64"
+          test "$(command -v go)" = "$go_root/bin/go"
+          effective_root="$(go env GOROOT)"
+          effective_version="$(go env GOVERSION)"
+          test "$effective_root" = "$go_root"
+          test "$effective_version" = "go${MIMAS_SETUP_GO_VERSION}"
+          python3 .github/ci/go_setup_candidate.py snapshot --module go.mod --go-root "$go_root"
       - name: PostgreSQL 18 client and server binaries (backup and rehearsal)
         run: |
           if [ ! -x /usr/lib/postgresql/18/bin/initdb ] || [ ! -x /usr/lib/postgresql/18/bin/pg_dump ]; then

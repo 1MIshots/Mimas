@@ -69,7 +69,8 @@ not a mutation runner or authored security mutation.
 |---|---|
 | New digest tests + existing transport/independent transport/independent provider tests | 103 PASS (10 new + 93 existing) |
 | New focused regression against the exact old transport | expected FAIL: decoder invoked on mismatching bytes |
-| Markdown check before this report | 173 files, 0 problems |
+| Full ordinary Panel Python discovery (including the new module) | 375 PASS |
+| Markdown check of committed candidate | 174 files, 0 problems |
 | `git diff --check` | PASS |
 
 The parent will register the new module in the explicit self-test manifest and

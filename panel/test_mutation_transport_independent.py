@@ -5,6 +5,7 @@ credential, database or workflow is executed. ZIP members are kept in memory.
 """
 
 import copy
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -99,10 +100,17 @@ class InertProvider:
                                           f"{len(names)}/{len(names)} panel mutations caught"])}
             self.receipts[artifactid] = receipt
             self.data[self.zip_path(artifactid)] = archive(receipt)
+            self.artifacts[-1]["digest"] = "sha256:" + hashlib.sha256(self.data[self.zip_path(artifactid)]).hexdigest()
         self.refresh_pages()
 
     def zip_path(self, ident):
         return f"/repos/{self.identity['repository']}/actions/artifacts/{ident}/zip"
+
+    def put_archive(self, ident, raw):
+        """Bind semantic-test bytes to the separately supplied listing."""
+        self.data[self.zip_path(ident)] = raw
+        next(row for row in self.artifacts if row["id"] == ident)["digest"] = "sha256:" + hashlib.sha256(raw).hexdigest()
+        self.refresh_pages()
 
     def refresh_pages(self):
         for kind in ("jobs", "artifacts"):
@@ -310,7 +318,7 @@ class IndependentTransport(unittest.TestCase):
                     receipt["job_id"] = 1102
                 else:
                     receipt["plan_sha256"] = "0" * 64
-                p.data[p.zip_path(2201)] = archive(receipt)
+                p.put_archive(2201, archive(receipt))
                 self.assert_rejected(p)
                 self.assertTrue(all(path in {p.run_path, p.zip_path(2201), p.zip_path(2202),
                                             metadata.endpoint(self.identity, "jobs", 1),
@@ -325,7 +333,7 @@ class IndependentTransport(unittest.TestCase):
         for value in variants:
             with self.subTest(size=len(value)):
                 p = InertProvider(self.plan)
-                p.data[p.zip_path(2201)] = value
+                p.put_archive(2201, value)
                 self.assert_rejected(p)
                 self.assertTrue(all(s.was_closed for s in p.streams))
 
@@ -333,7 +341,7 @@ class IndependentTransport(unittest.TestCase):
         for mode in (stat.S_IFLNK | 0o777, stat.S_IFDIR | 0o755):
             with self.subTest(mode=mode):
                 p = InertProvider(self.plan)
-                p.data[p.zip_path(2201)] = archive(p.receipts[2201], mode=mode)
+                p.put_archive(2201, archive(p.receipts[2201], mode=mode))
                 self.assert_rejected(p)
 
     def test_corrupt_zip_or_receipt_json_is_not_accepted(self):
@@ -341,13 +349,13 @@ class IndependentTransport(unittest.TestCase):
                       archive(b'{"value":NaN}'), archive(b'[]'), archive(b'\xff')):
             with self.subTest(size=len(value)):
                 p = InertProvider(self.plan)
-                p.data[p.zip_path(2201)] = value
+                p.put_archive(2201, value)
                 self.assert_rejected(p)
                 self.assertTrue(all(s.was_closed for s in p.streams))
 
     def test_missing_group_summary_cannot_close_group(self):
         self.provider.receipts[2201]["log"] = "CAUGHT inert orange"
-        self.provider.data[self.provider.zip_path(2201)] = archive(self.provider.receipts[2201])
+        self.provider.put_archive(2201, archive(self.provider.receipts[2201]))
         self.assert_rejected()
 
 
@@ -361,13 +369,13 @@ class IndependentTransport(unittest.TestCase):
         self.assertLessEqual(len(stream.sizes), transport.MAX_JSON_BYTES // transport.READ_CHUNK + 2)
 
     def test_zip_byte_bound_rejects_before_archive_decode(self):
-        self.provider.data[self.provider.zip_path(2201)] = b"x" * (transport.MAX_ZIP_BYTES + 1)
+        self.provider.put_archive(2201, b"x" * (transport.MAX_ZIP_BYTES + 1))
         self.assert_rejected()
         self.assertTrue(all(s.was_closed for s in self.provider.streams))
 
     def test_expanded_receipt_bound_rejects_small_compressed_archive(self):
         body = b" " * (transport.MAX_RECEIPT_BYTES + 1)
-        self.provider.data[self.provider.zip_path(2201)] = archive(body, compression=zipfile.ZIP_DEFLATED)
+        self.provider.put_archive(2201, archive(body, compression=zipfile.ZIP_DEFLATED))
         self.assertLess(len(self.provider.data[self.provider.zip_path(2201)]), transport.MAX_ZIP_BYTES)
         self.assert_rejected()
         self.assertTrue(all(s.was_closed for s in self.provider.streams))
@@ -423,7 +431,7 @@ class IndependentTransport(unittest.TestCase):
                         value[:-2] + b"\x01\x00" + b"x"):
             with self.subTest(length=len(changed)):
                 p = InertProvider(self.plan)
-                p.data[p.zip_path(2201)] = changed
+                p.put_archive(2201, changed)
                 self.assert_rejected(p)
 
     def test_member_crc_error_and_unsupported_compression_are_refused(self):
@@ -434,7 +442,7 @@ class IndependentTransport(unittest.TestCase):
         for changed in (bytes(value), archive(self.provider.receipts[2201], compression=zipfile.ZIP_BZIP2)):
             with self.subTest(length=len(changed)):
                 p = InertProvider(self.plan)
-                p.data[p.zip_path(2201)] = changed
+                p.put_archive(2201, changed)
                 self.assert_rejected(p)
 
     def test_non_binary_or_oversized_provider_chunk_closes_and_sanitizes_error(self):
@@ -553,7 +561,7 @@ class IndependentTransport(unittest.TestCase):
         for ident, receipt in p.receipts.items():
             body = encoded(receipt)
             padded = body + b" " * (5000 - len(body))
-            p.data[p.zip_path(ident)] = archive(padded, compression=zipfile.ZIP_DEFLATED)
+            p.put_archive(ident, archive(padded, compression=zipfile.ZIP_DEFLATED))
         raw_total = 2 * len(encoded(p.run)) + sum(len(value) for value in p.data.values())
         # Every raw provider response fits together. The inflated receipt
         # material must also be charged, even when it is mostly JSON whitespace.
@@ -612,7 +620,7 @@ class IndependentTransport(unittest.TestCase):
         offset = footer[6]
         footer[6] += 4
         changed = value[:offset] + b"GAP!" + value[offset:-22] + struct.pack("<4s4H2LH", *footer)
-        self.provider.data[self.provider.zip_path(2201)] = changed
+        self.provider.put_archive(2201, changed)
         self.assert_rejected()
 
     def test_signed_and_unsigned_descriptor_zip_frames_decode_single_receipt(self):
@@ -633,7 +641,7 @@ class IndependentTransport(unittest.TestCase):
         descriptor_start = footer[6] - 16
         self.assertEqual(value[descriptor_start:descriptor_start+4], b"PK\x07\x08")
         value[descriptor_start+4] ^= 1  # bounded inert CRC declaration only
-        self.provider.data[self.provider.zip_path(2201)] = bytes(value)
+        self.provider.put_archive(2201, bytes(value))
         self.assert_rejected()
 
 
@@ -653,7 +661,7 @@ class IndependentTransport(unittest.TestCase):
         value = bytearray(archive(self.provider.receipts[2201]))
         footer = struct.unpack("<4s4H2LH", value[-22:])
         struct.pack_into("<I", value, footer[6] + 38, 0x10)
-        self.provider.data[self.provider.zip_path(2201)] = bytes(value)
+        self.provider.put_archive(2201, bytes(value))
         self.assert_rejected()
 
 

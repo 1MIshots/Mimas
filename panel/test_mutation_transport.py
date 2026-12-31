@@ -1,6 +1,7 @@
 """Bounded inert stream/ZIP fixtures and a tiny local Git checkout, no network."""
 
 import copy
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -106,6 +107,7 @@ class Bounded(unittest.TestCase):
                            log='\n'.join([*('CAUGHT '+n for n in names), f'{len(names)}/{len(names)} panel mutations caught']))
             self.raw_receipts[200+i] = receipt
             values[f'/repos/fixture/project/actions/artifacts/{200+i}/zip'] = zipped(receipt)
+            artifacts[-1]['digest'] = 'sha256:' + hashlib.sha256(values[f'/repos/fixture/project/actions/artifacts/{200+i}/zip']).hexdigest()
         self.jobs, self.artifacts = jobs, artifacts
         values[metadata.endpoint(self.identity,'jobs',1)] = encoded({'total_count':len(jobs),'jobs':jobs})
         values[metadata.endpoint(self.identity,'artifacts',1)] = encoded({'total_count':len(artifacts),'artifacts':artifacts})
@@ -118,6 +120,12 @@ class Bounded(unittest.TestCase):
     def run_collect(self, provider=None, **options):
         return transport.collect(self.root, self.context, self.planner,
                                  provider or self.provider, max_groups=2, **options)
+
+    def replace_archive(self, ident, raw):
+        """Change a semantic-test fixture and its independent listing together."""
+        self.provider.values[f'/repos/fixture/project/actions/artifacts/{ident}/zip'] = raw
+        next(row for row in self.artifacts if row['id'] == ident)['digest'] = 'sha256:' + hashlib.sha256(raw).hexdigest()
+        self.provider.values[metadata.endpoint(self.identity,'artifacts',1)] = encoded({'total_count':len(self.artifacts),'artifacts':self.artifacts})
 
     def adapter(self):
         return transport.BoundedTransport(self.context, self.plan, self.provider)
@@ -234,7 +242,7 @@ class Bounded(unittest.TestCase):
 
     def test_total_budget_includes_expanded_receipts_not_only_compressed(self):
         path='/repos/fixture/project/actions/artifacts/201/zip'
-        self.provider.values[path]=zipped({'text':'a'*8000})
+        self.replace_archive(201, zipped({'text':'a'*8000}))
         # Raw listing+archives fit this limit, but expansion does not.
         with mock.patch.object(transport,'MAX_TOTAL_BYTES',5000):
             with self.assertRaises(ValueError):self.run_collect()
@@ -285,7 +293,7 @@ class Bounded(unittest.TestCase):
 
     def test_receipt_identity_cannot_replace_expected_context(self):
         bad=copy.deepcopy(self.raw_receipts[201]);bad['identity']['run_attempt']=2
-        self.provider.values['/repos/fixture/project/actions/artifacts/201/zip']=zipped(bad)
+        self.replace_archive(201, zipped(bad))
         result=self.run_collect();self.assertFalse(result['audit']['complete'])
 
 

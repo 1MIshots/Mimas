@@ -7,6 +7,7 @@ no redirects or writes. A fixture or self-consistent artifact is not API trust.
 """
 
 import copy
+import hashlib
 import io
 import json
 import math
@@ -128,7 +129,9 @@ class BoundedTransport:
     only after bounded strict JSON decoding. Before any archive request the
     existing collector checks the complete jobs/artifacts and planned groups.
     This capability is single-use, not thread safe, and does not authenticate
-    its injected provider or attest the artifact uploader.
+    its injected provider or attest the artifact uploader. Every selected raw
+    archive must match the canonical SHA-256 from the independent listing
+    before ZIP/JSON decoding; matching bytes are not uploader/job provenance.
     """
     def __init__(self, context, plan, provider):
         receipts.validate_plan(plan)
@@ -240,11 +243,20 @@ class BoundedTransport:
                                                self.pages["jobs"], self.pages["artifacts"])
             if not receipts.positive(ident) or ident not in allowed or ident in self.downloads:
                 raise ValueError("artifact ID not selected")
+            # Bind the raw downloaded archive to this exact selected ID's
+            # independently collected listing, never to receipt contents or
+            # an artifact-provided URL/digest. Old-attempt rows are not selected.
+            rows = metadata.flatten_pages(self.pages["artifacts"], self.identity, "artifacts")
+            selected = [row for row in rows if row["id"] == ident]
+            digest = selected[0].get("digest") if len(selected) == 1 else None
+            if type(digest) is not str or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+                raise ValueError("missing or malformed selected artifact digest")
             self.downloads.add(ident)
-            # The ID comes from the independently collected listing. Any
-            # archive_download_url present there is deliberately ignored.
+            # archive_download_url present in the listing is ignored.
             path = self.root + f"/artifacts/{ident}/zip"
             raw = self._read(path, MAX_ZIP_BYTES)
+            if "sha256:" + hashlib.sha256(raw).hexdigest() != digest:
+                raise ValueError("artifact digest mismatch")
             # Charge raw provider bytes AND expanded member bytes to the one
             # session budget. Refuse an oversized declared member before its
             # decompression; actual reads are bounded too. Python object/RSS

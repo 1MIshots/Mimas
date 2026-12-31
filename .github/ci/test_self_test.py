@@ -143,7 +143,9 @@ class Wiring(unittest.TestCase):
             "test_mutation_partition_independent", "test_mutation_metadata_independent",
             "test_mutation_collect", "test_mutation_collect_independent",
             "test_mutation_transport", "test_mutation_transport_independent",
-            "test_mutation_provider", "test_mutation_provider_independent"))
+            "test_mutation_provider", "test_mutation_provider_independent",
+            "test_mutation_producer", "test_mutation_producer_independent",
+            "test_mutation_archive_digest", "test_mutation_digest_independent"))
 
     def test_workflow_runs_the_entrypoint_before_planning_without_a_gate(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")

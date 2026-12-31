@@ -18,6 +18,8 @@ SUITES = (
         "test_mutation_collect", "test_mutation_collect_independent",
         "test_mutation_transport", "test_mutation_transport_independent",
         "test_mutation_provider", "test_mutation_provider_independent",
+        "test_mutation_producer", "test_mutation_producer_independent",
+        "test_mutation_archive_digest", "test_mutation_digest_independent",
     )),
 )
 

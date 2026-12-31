@@ -77,13 +77,16 @@ rejected through the existing strict JSON decoder. Errors print only
 ## Verification
 
 `PYTHONPATH=panel python3 -m unittest -v test_mutation_producer`:
-**16 tests PASS**.
+**17 tests PASS**.
 
 Coverage includes:
 
 - actual producer output through the existing bounded collector entry point,
   with independently supplied fake current run/job/artifact metadata and exact
   selected ZIP paths;
+- full concrete `GitHubReadProvider` chain using an injected fake HTTP sender,
+  real scoped provider request/redirect handling and credential-free archive
+  requests (no socket or network use);
 - both global full/all combinations, changed subset, empty selection and
   conservative all fallback;
 - receipt/ZIP exact equality and raw digest, deterministic output;

@@ -2,6 +2,7 @@
 
 import base64
 import copy
+from contextlib import contextmanager
 import hashlib
 import io
 import json
@@ -16,6 +17,7 @@ from unittest import mock
 import mutation_collect as collector
 import mutation_metadata as metadata
 import mutation_producer as producer
+import mutation_provider as readprovider
 import mutation_transport as transport
 
 SOURCE = "CASES=[('amber',), ('blue',), ('cyan',), ('denim',)]\nraise AssertionError('never execute')\n"
@@ -82,7 +84,7 @@ class Produce(unittest.TestCase):
         self.assertEqual(artifact["digest"], "sha256:" + hashlib.sha256(artifact["zip"]).hexdigest())
         self.assertEqual(first["plan"], self.plan)
 
-    def collect(self, plan, planner, selector=None, change=None):
+    def collect(self, plan, planner, selector=None, change=None, concrete=False):
         root = "/repos/fixture/project/actions"
         api = "https://api.github.com" + root
         run_path = root + "/runs/51"
@@ -107,6 +109,32 @@ class Produce(unittest.TestCase):
         for kind, rows in (("jobs", jobs), ("artifacts", artifacts)):
             values[metadata.endpoint(self.identity, kind, 1)] = json.dumps({"total_count": len(rows), kind: rows}).encode()
         provider = Provider(values)
+        if concrete:
+            class Response:
+                def __init__(self, status, headers, raw):
+                    self.status, self.headers, self.raw = status, headers, io.BytesIO(raw)
+                def read(self, size, timeout):
+                    return self.raw.read(size)
+            class Sender:
+                @contextmanager
+                def request(sender, host, path, headers, timeout):
+                    self.assertGreater(timeout, 0)
+                    if host == "api.github.com":
+                        self.assertEqual(headers.get("Authorization"), "Bearer synthetic_LOCAL_ONLY")
+                        if path.endswith("/zip"):
+                            ident = path.split("/")[-2]
+                            yield Response(302, [("Location", "https://archive.example.org/object/"+ident)], b"")
+                        else:
+                            yield Response(200, [("Content-Type", "application/json")], values[path])
+                    else:
+                        self.assertEqual(host, "archive.example.org")
+                        self.assertNotIn("Authorization", headers)
+                        self.assertNotIn("Cookie", headers)
+                        ident = path.split("/")[-1]
+                        yield Response(200, [("Content-Type", "application/zip")],
+                                       values[root+f"/artifacts/{ident}/zip"])
+            provider = readprovider.GitHubReadProvider("fixture/project", 51, 3,
+                         token="synthetic_LOCAL_ONLY", redirect_hosts=("archive.example.org",), sender=Sender())
         with mock.patch.object(socket, "create_connection", side_effect=AssertionError("no network")):
             result = transport.collect(self.root, self.context, planner, provider, selector, 2)
         return result, provider
@@ -116,6 +144,12 @@ class Produce(unittest.TestCase):
         self.assertTrue(result["audit"]["complete"])
         self.assertEqual(result["audit"]["expected"], 4)
         self.assertEqual(len([p for p in provider.calls if p.endswith("/zip")]), 2)
+
+    def test_complete_concrete_provider_chain_with_fake_http_sender(self):
+        result, provider = self.collect(self.plan, self.planner, concrete=True)
+        self.assertIsInstance(provider, readprovider.GitHubReadProvider)
+        self.assertTrue(result["audit"]["complete"])
+        self.assertEqual(result["audit"]["expected"], 4)
 
     def test_global_full_true_all_still_complete(self):
         planner = dict(self.planner, full="true")

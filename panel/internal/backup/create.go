@@ -31,6 +31,7 @@ type Result struct {
 	SHA256   string
 	Manifest Manifest
 	Removed  int
+	delivery deliveryPublication
 }
 
 func (Options) Format(s fmt.State, _ rune) { _, _ = io.WriteString(s, "[backup options redacted]") }
@@ -51,9 +52,10 @@ func Create(ctx context.Context, pool *pgxpool.Pool, rawURL string, options Opti
 	if options.RetentionDays < 7 || options.RetentionDays > 3650 || (options.Output == "" && options.Directory == "") || (options.Output != "" && options.Directory != "") {
 		return Result{}, ErrFile
 	}
+	name := generationName(time.Now())
 	path := options.Output
 	if path == "" {
-		path = filepath.Join(options.Directory, generationName(time.Now()))
+		path = filepath.Join(options.Directory, name)
 	}
 	info, err := os.Lstat(filepath.Dir(path))
 	if err != nil || !info.IsDir() || (runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0) {
@@ -107,11 +109,12 @@ func Create(ctx context.Context, pool *pgxpool.Pool, rawURL string, options Opti
 	if caKey != nil {
 		parts = append(parts, bytesPart(CAKeyPart, caKey), bytesPart(CACertPart, caCert))
 	}
-	sum, err := publish(ctx, path, func(dst io.Writer) error {
+	published, err := publish(ctx, path, func(dst io.Writer) error {
 		var err error
 		manifest, err = Write(ctx, dst, options.Recipients, manifest, parts)
 		return err
 	})
+	sum := published.sha256
 	if err != nil {
 		if sum != "" {
 			return Result{Path: path, SHA256: sum, Manifest: manifest}, err
@@ -129,6 +132,9 @@ func Create(ctx context.Context, pool *pgxpool.Pool, rawURL string, options Opti
 			return result, ErrAudit
 		}
 	}
+	// Failure may return a local path and hash for the operator, but only a
+	// completely successful Create can be prepared for delivery.
+	result.delivery = bindDeliveryPublication(path, name, manifest.CreatedAt, published)
 	return result, nil
 }
 

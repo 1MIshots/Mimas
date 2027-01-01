@@ -216,7 +216,7 @@ jobs:
         env:
           MIMAS_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
           MIMAS_TEST_DATABASE_REQUIRED: '1'
-        run: go test -race -count=1 -v $(go list ./panel/... | grep -v '/panel/e2e$')
+        run: python3 .github/ci/panel_tests.py
       - name: Deployment and restart test (alone; it restarts the shared PostgreSQL)
         env:
           MIMAS_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable

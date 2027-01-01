@@ -26,6 +26,19 @@ func writeDrillFile(t *testing.T, path string, value []byte) {
 	}
 }
 
+// The backup publisher intentionally requires an owner-only output directory.
+// testing.T.TempDir promises cleanup, not permission bits for its leaf directory;
+// Go 1.27 creates that leaf with 0777 subject to the process umask. Keep the
+// archive in a dedicated private child instead of weakening publication checks.
+func drillArchivePath(t *testing.T, workspace string) string {
+	t.Helper()
+	directory := filepath.Join(workspace, "backup")
+	if err := os.Mkdir(directory, 0700); err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(directory, "copy.age")
+}
+
 func runA2(t *testing.T, binary, identityDir string, setup drillSetup, operator drillExchange) drillResult {
 	ctx := t.Context()
 	dir := t.TempDir()
@@ -82,7 +95,7 @@ func runA2(t *testing.T, binary, identityDir string, setup drillSetup, operator 
 	if err != nil {
 		t.Fatal(err)
 	}
-	archive := filepath.Join(dir, "copy.age")
+	archive := drillArchivePath(t, dir)
 	output := keyCommand(t, binary, "backup", "-config", cfg, "-out", archive)
 	data := readDrillFile(t, archive)
 	digest := fmt.Sprintf("%x", sha256.Sum256(data))

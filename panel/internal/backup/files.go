@@ -18,42 +18,52 @@ import (
 var ErrFile = errors.New("backup file could not be safely published or retained")
 var ErrDurability = errors.New("backup file exists, but directory sync failed; durability is unconfirmed; retain the reported file and checksum")
 
-func publish(ctx context.Context, path string, write func(io.Writer) error) (string, error) {
+type archivePublication struct {
+	sha256 string
+	info   os.FileInfo
+}
+
+func publish(ctx context.Context, path string, write func(io.Writer) error) (archivePublication, error) {
 	f, err := os.CreateTemp(filepath.Dir(path), ".mimas-backup-*")
 	if err != nil {
-		return "", ErrFile
+		return archivePublication{}, ErrFile
 	}
 	defer os.Remove(f.Name())
 	defer f.Close()
 	h := sha256.New()
 	if err := write(io.MultiWriter(f, h)); err != nil {
-		return "", err
+		return archivePublication{}, err
 	}
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return archivePublication{}, err
 	}
 	if err := f.Sync(); err != nil {
-		return "", ErrFile
+		return archivePublication{}, ErrFile
+	}
+	info, err := f.Stat()
+	if err != nil {
+		return archivePublication{}, ErrFile
 	}
 	if err := f.Close(); err != nil {
-		return "", ErrFile
+		return archivePublication{}, ErrFile
 	}
 	// Hard-link publication refuses any existing destination, including links.
 	if err := os.Link(f.Name(), path); err != nil {
-		return "", ErrFile
+		return archivePublication{}, ErrFile
 	}
+	published := archivePublication{sha256: hex.EncodeToString(h.Sum(nil)), info: info}
 	if runtime.GOOS != "windows" {
 		d, err := os.Open(filepath.Dir(path))
 		if err != nil {
-			return hex.EncodeToString(h.Sum(nil)), ErrDurability
+			return published, ErrDurability
 		}
 		err = d.Sync()
 		d.Close()
 		if err != nil {
-			return hex.EncodeToString(h.Sum(nil)), ErrDurability
+			return published, ErrDurability
 		}
 	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	return published, nil
 }
 
 // Prune retains all backups from at least days newest distinct UTC dates.

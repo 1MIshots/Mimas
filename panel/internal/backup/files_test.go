@@ -17,13 +17,13 @@ func TestPublishIsPrivateNeverOverwritesAndCleansFailures(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "copy.age")
 	write := func(w io.Writer) error { _, err := io.WriteString(w, "ciphertext"); return err }
-	sum, err := publish(t.Context(), path, write)
+	published, err := publish(t.Context(), path, write)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := sha256.Sum256([]byte("ciphertext"))
-	if sum != hex.EncodeToString(want[:]) {
-		t.Fatal("wrong ciphertext digest")
+	if published.sha256 != hex.EncodeToString(want[:]) || published.info.Size() != int64(len("ciphertext")) {
+		t.Fatal("wrong ciphertext digest or size")
 	}
 	if _, err := publish(t.Context(), path, func(w io.Writer) error { _, err := io.WriteString(w, "replacement"); return err }); err == nil {
 		t.Fatal("existing backup was overwritten")

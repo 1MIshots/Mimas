@@ -195,7 +195,8 @@ def rehearse(root, context, planner, assignments, fixture, selector=None, max_gr
 
 def _read(path, object_only=True):
     raw = producer._read_bytes(path)
-    return transport._json(raw) if object_only else json.loads(raw)
+    # Reuse duplicate-key/nonfinite rejection for top-level lists as well.
+    return transport._json(raw) if object_only else transport._json(b'{"value":' + raw + b'}')["value"]
 
 
 def main(argv=None):

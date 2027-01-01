@@ -77,7 +77,9 @@ planner narrowing, original unrelated-job verdict, all/changed/empty/fallback,
 legacy paths, dirty checkout refusal and sanitized errors. The independent
 review also noticed that Python equality alone accepts integer/float identity
 values; all observed identities now go through the existing strict identity
-validator before comparison.
+validator before comparison. It also found that plain JSON list parsing
+silently accepted a duplicate assignment key; list files now use the same
+strict duplicate-key/nonfinite parser as object files.
 
 One actual harmless local four-label/two-group rehearsal took
 `0.20681954399998403s` wall time, measured by the harness. That is local Git,

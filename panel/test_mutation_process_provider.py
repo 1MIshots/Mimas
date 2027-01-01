@@ -1,6 +1,8 @@
 """Harmless real subprocess fixtures; no socket, API or actual case execution."""
 
+import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import time
@@ -176,3 +178,54 @@ m._worker_main()
             raise RuntimeError("SYNTHETIC_TOKEN")
         with self.assertRaisesRegex(provider.ProviderError, "^" + bounded.ERROR + "$"):
             read(make(_spawn=fail))
+
+    def test_child_pid_remains_owned_until_group_signal(self):
+        children, observed = [], []
+        original = os.killpg
+
+        def spawn(*args, **kwargs):
+            child = spawn_script(frame_script())(*args, **kwargs)
+            children.append(child)
+            # Never reap with poll before killing the reserved group ID.
+            child.poll = lambda: self.fail("poll before group cleanup")
+            return child
+
+        def kill_group(pid, sig):
+            self.assertEqual(pid, children[-1].pid)
+            self.assertEqual(sig, signal.SIGKILL)
+            status = os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+            self.assertIsNotNone(status)
+            self.assertEqual((status.si_code, status.si_status), (os.CLD_EXITED, 0))
+            self.assertIsNone(children[-1].returncode)
+            observed.append(pid)
+            return original(pid, sig)
+
+        with patch.object(bounded.os, "killpg", side_effect=kill_group):
+            self.assertEqual(read(make(_spawn=spawn)), b"{}")
+        self.assertEqual(observed, [children[0].pid])
+        self.assertEqual(children[0].returncode, 0)
+        with self.assertRaises(ChildProcessError):
+            os.waitid(os.P_PID, children[0].pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+
+    def test_no_group_signal_when_child_ownership_lost(self):
+        # Trusted injection simulates an externally reaped child. The adapter
+        # must fail closed instead of signaling a potentially reused PGID.
+        def spawn(*args, **kwargs):
+            child = spawn_script("sys.exit(1)")(*args, **kwargs)
+            child.wait(timeout=1)
+            return child
+
+        with patch.object(bounded.os, "killpg") as kill:
+            with self.assertRaises(provider.ProviderError):
+                read(make(_spawn=spawn))
+            kill.assert_not_called()
+
+    def test_nondefault_sigchld_denied_at_create_and_before_spawn(self):
+        calls = []
+        c = make(_spawn=spawn_script(frame_script(), calls))
+        with patch.object(bounded.signal, "getsignal", return_value=signal.SIG_IGN):
+            with self.assertRaises(ValueError):
+                make(_spawn=spawn_script(frame_script(), calls))
+            with self.assertRaises(provider.ProviderError):
+                read(c)
+        self.assertEqual(calls, [])

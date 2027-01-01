@@ -37,6 +37,16 @@ def _duration(value, maximum):
     return value
 
 
+def _exited(child):
+    """Peek at the owned direct child without freeing its PID/PGID.
+
+    WNOWAIT keeps the leader waitable until the group is killed. No other
+    caller may reap this private child. If ownership was lost, waitid fails
+    before killpg rather than risking a signal to a reused process-group ID.
+    """
+    return os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+
+
 def _worker_main():
     """Fixed subprocess entry point; no credentials on command line or in env."""
     try:
@@ -69,7 +79,8 @@ class ProcessReadProvider:
     construction (not each request), including time spent by the caller.
     _spawn is a trusted test-only Popen-compatible capability, never artifact
     input; it must honor start_new_session/pipe/close_fds semantics and return
-    promptly. Arbitrary callbacks, process creation and host scheduling cannot
+    promptly. The direct child is private to this operation; no outside SIGCHLD
+    handler/reaper may reap it. Arbitrary callbacks, process creation and host scheduling cannot
     be forcibly bounded by Python. The process-group kill covers cooperative
     descendants that remain in that group, not intentional setsid escape.
     On ordinary Linux operation the parent waits at most the elapsed deadline
@@ -78,8 +89,11 @@ class ProcessReadProvider:
     def __init__(self, repository, run_id, run_attempt, *, token=None,
                  redirect_hosts=(), timeout=provider.DEFAULT_TIMEOUT,
                  total_timeout=DEFAULT_TOTAL_TIMEOUT, _spawn=None):
-        if sys.platform != "linux":
-            raise ValueError("process provider requires Linux")
+        if (sys.platform != "linux" or not all(hasattr(os, name) for name in
+                ("waitid", "P_PID", "WEXITED", "WNOHANG", "WNOWAIT", "CLD_EXITED"))):
+            raise ValueError("process provider requires Linux waitid")
+        if signal.getsignal(signal.SIGCHLD) != signal.SIG_DFL:
+            raise ValueError("process provider requires default SIGCHLD")
         _duration(total_timeout, MAX_TOTAL_TIMEOUT)
         # Existing constructor checks the entire origin/path/token policy.
         self._policy = provider.GitHubReadProvider(repository, run_id, run_attempt,
@@ -94,6 +108,8 @@ class ProcessReadProvider:
 
     def _exchange(self, path):
         self._policy._kind(path)  # Reject unscoped paths before launching child.
+        if signal.getsignal(signal.SIGCHLD) != signal.SIG_DFL:
+            raise ValueError("process provider requires default SIGCHLD")
         deadline = min(self._expires, time.monotonic() + self._timeout)
         config = dict(self._config, path=path)
         raw = json.dumps(config, separators=(",", ":")).encode("utf-8")
@@ -119,8 +135,10 @@ class ProcessReadProvider:
                         raise ValueError("process deadline exceeded")
                     # Wait for EOF AND process exit. Do not accept a frame from
                     # a nonzero, still-running or trailing-output child.
-                    if eof and child.poll() is not None:
-                        break
+                    if eof:
+                        status = _exited(child)
+                        if status is not None:
+                            break
                     for key, _ in selector.select(min(remaining, 0.02)):
                         if key.fileobj is child.stdin:
                             try:
@@ -142,7 +160,8 @@ class ProcessReadProvider:
                             output.extend(data)
                             if len(output) > MAX_FRAME_BYTES:
                                 raise ValueError("process output exceeds bound")
-                if child.returncode != 0 or time.monotonic() >= deadline:
+                if (status.si_code != os.CLD_EXITED or status.si_status != 0
+                        or time.monotonic() >= deadline):
                     raise ValueError("unsuccessful process")
             header = len(MAGIC) + 4
             if len(output) < header or output[:len(MAGIC)] != MAGIC:
@@ -153,12 +172,16 @@ class ProcessReadProvider:
             return bytes(output[header:])
         finally:
             if child is not None:
-                # Always kill the group, even after direct-child success: a
-                # leftover child may have closed stdout yet still be running.
+                # Signal before reaping the leader, even on success. A
+                # descendant may have closed stdout but still be running. The
+                # still-waitable leader reserves the PID and prevents PGID
+                # reuse until we have completed the signal attempt.
                 try:
-                    os.killpg(child.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+                    _exited(child)  # Lost ownership: fail without signaling.
+                    try:
+                        os.killpg(child.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
                 finally:
                     for stream in (child.stdin, child.stdout):
                         if stream is not None:

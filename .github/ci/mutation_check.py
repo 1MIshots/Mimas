@@ -5,11 +5,12 @@ Covers the change classifier, the ci-result verdict, the documentation
 checks, the panel mutation selection and the shape of the workflow.
 """
 
-import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+from fixture_copy import prepare_fixture
 
 ROOT = Path(__file__).resolve().parents[2]
 CI, SELECT, WORKFLOW = ".github/ci", "panel", ".github/workflows/ci.yml"
@@ -109,13 +110,7 @@ def main():
     for name, filename, anchor, replacement, suite in CASES:
         with tempfile.TemporaryDirectory(prefix="mimas-ci-mutation-") as directory:
             target = Path(directory)
-            # test_check_docs also reads the repository's own documents.
-            for part in (".github", "agent", "docs", "panel", "web", "CHANGELOG.md", "README.md", "CLAUDE.md"):
-                src, dst = ROOT / part, target / part
-                if src.is_dir():
-                    shutil.copytree(src, dst, ignore=shutil.ignore_patterns("node_modules"))
-                else:
-                    shutil.copyfile(src, dst)
+            prepare_fixture(target, ROOT)
             path = target / filename
             source = path.read_text(encoding="utf-8")
             if source.count(anchor) != 1:

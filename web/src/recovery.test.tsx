@@ -3,10 +3,11 @@
 // copy it came from and what to do. A failed check is shown, never taken
 // for "not in recovery mode".
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import axe from "axe-core";
 import { App } from "./App";
-import { setCsrf } from "./api";
+import { setCsrf, type RecoveryMode } from "./api";
+import { FinishRecovery } from "./finishRecovery";
 import { errorBody, fakePanel, nodesPanel, signIn, type Reply } from "./fakePanel";
 import { formatTime } from "./ui";
 
@@ -295,6 +296,23 @@ async function openChecks(modes: Reply[], responses: Reply[] = [finished], role 
   await screen.findByRole("region", { name: "Условия завершения" });
   return panel;
 }
+// Hold exactly one real fake-panel response until the test releases it. No
+// sleeps: assertions observe a committed busy render before the error arrives.
+function holdNextRecoveryCheck() {
+  const fetch = globalThis.fetch;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let next = true;
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const reply = fetch(input, init);
+    if (next && String(input) === "/api/v1/recovery-mode" && (init?.method ?? "GET") === "GET") {
+      next = false;
+      await held;
+    }
+    return reply;
+  });
+  return async () => { await act(async () => { release(); }); };
+}
 const finishButton = () => screen.getByRole<HTMLButtonElement>("button", { name: "Завершить восстановление" });
 function acceptFinish() {
   fireEvent.click(finishButton());
@@ -348,6 +366,143 @@ describe("finishing recovery", () => {
     fireEvent.click(screen.getByRole("button", { name: "Закрыть сообщение" }));
     expect(screen.queryByText(/Восстановление завершено/)).toBeNull();
   });
+
+  it("moves keyboard focus to the consequences and restores it when cancelling the review", async () => {
+    const panel = await openChecks([checked()]);
+    const opener = finishButton();
+    expect(document.activeElement).not.toBe(opener);
+    opener.focus();
+    expect(document.activeElement).toBe(opener);
+    fireEvent.click(opener);
+    expect(document.activeElement).toBe(screen.getByText(/Недоступные ноды останутся изолированными/));
+    fireEvent.click(screen.getByRole("button", { name: "Отмена" }));
+    expect(document.activeElement).toBe(finishButton());
+    expect(panel.last("POST", finishPath)).toBeUndefined();
+  });
+
+  it("does not steal focus back to the consequences when a preflight fails", async () => {
+    const failed = { status: 500, body: errorBody("internal", "Отчёт недоступен.", "Report unavailable.") };
+    const panel = await openChecks([checked(), failed]);
+    const release = holdNextRecoveryCheck();
+    fireEvent.click(finishButton());
+    const confirm = screen.getByRole<HTMLButtonElement>("button", { name: "Подтвердить завершение" });
+    confirm.focus();
+    fireEvent.click(confirm);
+    expect(confirm.disabled).toBe(true);
+    // jsdom does not reliably blur a newly disabled button like a native
+    // browser can. Model that loss explicitly, after the busy commit.
+    confirm.blur();
+    expect(document.activeElement).toBe(document.body);
+    // Even a second synthetic click must not start another preflight or POST.
+    fireEvent.click(confirm);
+    expect(panel.sent.filter((s) => s.path === "/api/v1/recovery-mode")).toHaveLength(2);
+    expect(panel.last("POST", finishPath)).toBeUndefined();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Обновить условия" }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Отмена" }).disabled).toBe(true);
+    await release();
+    await screen.findByText("Отчёт недоступен.");
+    expect(confirm.disabled).toBe(false);
+    expect(document.activeElement).toBe(confirm);
+    expect(panel.last("POST", finishPath)).toBeUndefined();
+  });
+
+  it.each([false, true])("does not reclaim deliberately moved focus after a delayed preflight (blur=%s)", async (blur) => {
+    const failed = { status: 500, body: errorBody("internal", "Отчёт недоступен.", "Report unavailable.") };
+    const panel = await openChecks([checked(), failed]);
+    const release = holdNextRecoveryCheck();
+    fireEvent.click(finishButton());
+    const confirm = screen.getByRole<HTMLButtonElement>("button", { name: "Подтвердить завершение" });
+    confirm.focus();
+    fireEvent.click(confirm);
+    expect(confirm.disabled).toBe(true);
+    const other = screen.getByRole<HTMLButtonElement>("button", { name: "Выйти" });
+    other.focus();
+    expect(document.activeElement).toBe(other);
+    if (blur) other.blur();
+    await release();
+    await screen.findByText("Отчёт недоступен.");
+    expect(document.activeElement).toBe(blur ? document.body : other);
+    expect(panel.last("POST", finishPath)).toBeUndefined();
+  });
+
+  it("does not focus confirmation after a delayed failure when submission did not own focus", async () => {
+    const failed = { status: 500, body: errorBody("internal", "Отчёт недоступен.", "Report unavailable.") };
+    await openChecks([checked(), failed]);
+    const release = holdNextRecoveryCheck();
+    fireEvent.click(finishButton());
+    const consequences = screen.getByText(/Недоступные ноды останутся изолированными/);
+    const confirm = screen.getByRole<HTMLButtonElement>("button", { name: "Подтвердить завершение" });
+    fireEvent.click(confirm);
+    await release();
+    await screen.findByText("Отчёт недоступен.");
+    expect(document.activeElement).toBe(consequences);
+  });
+
+  it("keeps the TOTP lock and does not restore the earlier confirmation focus on a failed retry", async () => {
+    const failed = { status: 500, body: errorBody("internal", "Отчёт недоступен.", "Report unavailable.") };
+    const panel = await openChecks([checked(), checked(), failed], [confirmRequired]);
+    fireEvent.click(finishButton());
+    const confirm = screen.getByRole<HTMLButtonElement>("button", { name: "Подтвердить завершение" });
+    confirm.focus();
+    fireEvent.click(confirm);
+    const box = within(await screen.findByRole("region", { name: "Подтвердите действие" }));
+    expect(confirm.disabled).toBe(true);
+    box.getByLabelText(/Код из приложения-аутентификатора/).focus();
+    fireEvent.click(confirm);
+    expect(panel.sent.filter((s) => s.path === finishPath)).toHaveLength(1);
+    const release = holdNextRecoveryCheck();
+    await enterTotp();
+    await vi.waitFor(() => expect(panel.sent.filter((s) => s.path === "/api/v1/recovery-mode")).toHaveLength(3));
+    expect(confirm.disabled).toBe(true);
+    fireEvent.click(confirm);
+    expect(panel.sent.filter((s) => s.path === "/api/v1/recovery-mode")).toHaveLength(3);
+    await release();
+    await screen.findByText("Отчёт недоступен.");
+    expect(confirm.disabled).toBe(false);
+    expect(document.activeElement).not.toBe(confirm);
+    expect(panel.sent.filter((s) => s.path === finishPath)).toHaveLength(1);
+  });
+
+  it("blocks a second submit in the same render before the native disabled state commits", async () => {
+    const failed = { status: 500, body: errorBody("internal", "Отчёт недоступен.", "Report unavailable.") };
+    const panel = await openChecks([checked(), failed]);
+    const release = holdNextRecoveryCheck();
+    fireEvent.click(finishButton());
+    const confirm = screen.getByRole<HTMLButtonElement>("button", { name: "Подтвердить завершение" });
+    act(() => {
+      fireEvent.click(confirm);
+      fireEvent.click(confirm);
+    });
+    expect(panel.sent.filter((s) => s.path === "/api/v1/recovery-mode")).toHaveLength(2);
+    await release();
+    await screen.findByText("Отчёт недоступен.");
+    expect(panel.last("POST", finishPath)).toBeUndefined();
+  });
+
+  it.each([finished, { status: 409, body: errorBody("recovery_incomplete", "Не готово", "Not ready") }])(
+    "does not restore the old focus during a successful or conflicting parent refresh ($status)", async (response) => {
+      // Isolate the interval before the parent applies its refresh. App can
+      // unmount the region, which alone would hide an over-eager focus effect.
+      const panel = fakePanel({
+        "GET /api/v1/recovery-mode": [checked()],
+        [`POST ${finishPath}`]: [response],
+      });
+      const refresh = vi.fn();
+      render(<FinishRecovery mode={checked().body as RecoveryMode} role="administrator" refresh={refresh} />);
+      const release = holdNextRecoveryCheck();
+      fireEvent.click(finishButton());
+      const confirm = screen.getByRole<HTMLButtonElement>("button", { name: "Подтвердить завершение" });
+      confirm.focus();
+      fireEvent.click(confirm);
+      expect(confirm.disabled).toBe(true);
+      confirm.blur();
+      await release();
+      await vi.waitFor(() => expect(refresh).toHaveBeenCalledWith(response.status === 409 ? "changed" : "finished"));
+      expect(confirm.disabled).toBe(false);
+      expect(document.activeElement).toBe(document.body);
+      expect(panel.sent.filter((s) => s.path === finishPath)).toHaveLength(1);
+    },
+  );
 
   it("refuses a different restore or new blockers during TOTP and does not retry the POST", async () => {
     for (const changed of [checked(ready, eu1.id), checked({ ...ready, pending_nodes: 1 }), inactive]) {

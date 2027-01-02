@@ -19,21 +19,60 @@ export function NodesScreen({ role, focusNew, onOpen }: { role: Role; focusNew: 
   const [next, setNext] = useState<string | null>(null);
   const [ca, setCa] = useState("");
   const [moreError, setMoreError] = useState<unknown>(null);
-  const { state, reload } = useLoad(async () => {
+  const [moreBusy, setMoreBusy] = useState(false);
+  // Refresh starts a new list generation. Late pages and errors belong only
+  // to the generation that requested them, never to the refreshed list.
+  const generation = useRef(0);
+  const ready = useRef(false);
+  const pendingMore = useRef<object | null>(null);
+  const invalidate = () => {
+    generation.current++;
+    ready.current = false;
+    pendingMore.current = null;
+  };
+  useEffect(() => () => invalidate(), []);
+  const { state, reload: readFirst } = useLoad(async () => {
+    const current = ++generation.current;
+    ready.current = false;
+    pendingMore.current = null;
+    setMoreBusy(false);
+    setMoreError(null);
     const page = await api.nodes(LIST_PAGE, null);
-    setNodes(page.nodes);
-    setNext(page.next_after);
-    setCa(page.ca_fingerprint);
+    if (current === generation.current) {
+      setNodes(page.nodes);
+      setNext(page.next_after);
+      setCa(page.ca_fingerprint);
+      ready.current = true;
+    }
     return page;
   }, []);
+  const reload = () => {
+    // Invalidate synchronously, before useLoad's next effect can begin.
+    invalidate();
+    setMoreBusy(false);
+    setMoreError(null);
+    readFirst();
+  };
   const more = async () => {
+    if (!ready.current || pendingMore.current || next === null) return;
+    const current = generation.current;
+    const request = {};
+    pendingMore.current = request;
+    setMoreBusy(true);
     setMoreError(null);
     try {
       const page = await api.nodes(LIST_PAGE, next);
-      setNodes((list) => [...list, ...page.nodes]);
-      setNext(page.next_after);
+      if (current === generation.current) {
+        setNodes((list) => [...list, ...page.nodes]);
+        setNext(page.next_after);
+      }
     } catch (err) {
-      setMoreError(err);
+      if (current === generation.current) setMoreError(err);
+    } finally {
+      if (pendingMore.current === request) {
+        pendingMore.current = null;
+        setMoreBusy(false);
+      }
     }
   };
   return (
@@ -70,7 +109,7 @@ export function NodesScreen({ role, focusNew, onOpen }: { role: Role; focusNew: 
                 </tbody>
               </table>
               <ErrorNote error={moreError} />
-              {next && <button type="button" onClick={more}>{t("nodes.more")}</button>}
+              {next && <button type="button" onClick={more} disabled={moreBusy}>{t("nodes.more")}</button>}
               {ca && (
                 <p className="muted">
                   {t("nodes.ca")}: <code>{ca}</code>
